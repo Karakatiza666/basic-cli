@@ -5,10 +5,12 @@ import pf.Tcp
 import ws.Ws
 import ws.Server
 
-## WebSocket servers for basic-cli 0.26.0, over `pf.Tcp` and the server driver
-## of roc-websocket.
+## WebSocket servers for basic-cli, over `pf.Tcp` and the server driver of
+## roc-websocket.
 ##
-## Plain `ws://` only: the platform's Tcp has no TLS.
+## Plain `ws://` only: basic-cli has no TLS listener (`Tcp.connect_tls!` is for
+## clients). To serve `wss://`, terminate TLS in front of the server, with a
+## proxy that forwards the plain stream to it.
 ##
 ## Timeouts. `Tcp.Listener.accept!` waits `accept_timeout` (no limit by
 ## default). The request head must arrive within `handshake_timeout` (5 s),

@@ -3,14 +3,21 @@ import pf.Monotonic
 import pf.IOErr
 import pf.Random
 import pf.Tcp
+import pf.Tls
 import ws.Ws
 import ws.Client
-import ws.Handshake
 
-## WebSocket clients for basic-cli 0.26.0, over `pf.Tcp` and the pure client
-## of roc-websocket.
+## WebSocket clients for basic-cli, over `pf.Tcp` and the pure client of
+## roc-websocket. Needs a basic-cli with `Tcp.connect_tls!` and `Tls`.
 ##
-## Plain `ws://` only: the platform's Tcp has no TLS, so `wss://` is `Refused`.
+## `ws://` opens a plain `Tcp.connect!`. `wss://` opens `Tcp.connect_tls!`
+## with the `tls` of the request (`Ws.TlsOptions`): `Default` trusts the bundled
+## WebPKI roots, `AddPem(bytes)` adds a private CA, `DangerAcceptInvalidCerts`
+## accepts any certificate (development only). The server name is the host of
+## the URL. A failed handshake is `TlsFailed({ host, reason, detail })`, PEM
+## bytes with no certificate are `BadPem(msg)` (before any network activity).
+## A TLS failure while reading or writing, after the handshake, is
+## `Tcp(Other(_))`, as for plain Tcp.
 ##
 ## Timeouts. Every `Tcp` read and write holds a timeout (a `Duration`), set
 ## when the connection opens. A read that times out consumes nothing and the
@@ -46,43 +53,36 @@ WsClient :: [].{
 	Error : Client.Error(WsClient.Errors)
 
 	## The platform's own settings, all optional. `connect_timeout` bounds the
-	## Tcp connect (5 s), `read_timeout` each read, and so how long `poll!`
-	## waits (30 s), `write_timeout` each write as a whole (30 s).
+	## whole connect (5 s): the name lookup, the Tcp connect and, for `wss://`,
+	## the TLS handshake. `read_timeout` bounds each read, and so how long
+	## `poll!` waits (30 s), `write_timeout` each write as a whole (30 s).
 	Options : { connect_timeout ?: Duration, read_timeout ?: Duration, write_timeout ?: Duration }
 
-	## Connect to `request.url` (`ws://host[:port]/path`) and do the handshake,
-	## with the default timeouts.
+	## Connect to `request.url` (`ws://host[:port]/path` or
+	## `wss://host[:port]/path`) and do the handshake, with the default
+	## timeouts. For `wss://`, `request.tls` chooses the trusted certificates
+	## (`Default` when omitted); a `ws://` URL ignores it.
 	##
 	## ```roc
 	## opened = WsClient.connect!({ url: "ws://127.0.0.1:9001/", protocols: ["echo"] })?
 	## conn = opened.conn.send!(Text("hi"))?
 	## (conn2, reply) = conn.receive!()?
 	## ```
+	##
+	## ```roc
+	## secure = WsClient.connect!({ url: "wss://example.com/chat", tls: { trust: AddPem(ca_pem) } })?
+	## ```
 	connect! : Ws.ConnectRequest => Try(Ws.Opened(WsClient.Conn), WsClient.Error)
 	connect! = |request| WsClient.connect_with!(request, {})
 
-	## `connect!` with the timeouts of `options`.
+	## `connect!` with the timeouts of `options`. `connect_timeout` also bounds
+	## the TLS handshake of a `wss://` URL.
 	##
 	## ```roc
 	## opened = WsClient.connect_with!({ url: "ws://127.0.0.1:9001/" }, { read_timeout: Duration.millis(200) })?
 	## ```
 	connect_with! : Ws.ConnectRequest, WsClient.Options => Try(Ws.Opened(WsClient.Conn), WsClient.Error)
-	connect_with! = |request, options| {
-		url = Handshake.parse_url(request.url).map_err(|BadUrl(why)| Refused(why))?
-		if url.secure {
-			return Err(Refused("wss:// needs TLS, which basic-cli's Tcp does not have"))
-		}
-		host = url.host.drop_prefix("[").drop_suffix("]")
-		read_timeout = options.?read_timeout ?? Duration.seconds(30)
-		write_timeout = options.?write_timeout ?? Duration.seconds(30)
-		tcp = match Tcp.connect!(host, url.port, { connect_timeout: options.?connect_timeout ?? Duration.seconds(5), io_timeout: read_timeout }) {
-			Ok(conn) => conn
-			Err(Interrupted) => return Err(Interrupted)
-			Err(TcpErr(err)) => return Err(Connect(err))
-		}
-		link = { read: tcp, write: tcp.with_timeout(write_timeout), deadline: None }
-		Client.open!(WsClient.transport, link, request)
-	}
+	connect_with! = |request, options| Client.connect!(WsClient.transport, |endpoint| dial!(endpoint, options), request)
 
 	## The next message, or `TimedOut` when `ms` milliseconds pass first
 	## (`Ws.ReceiveWithin`). The connection keeps every byte it has read, so a
@@ -177,4 +177,47 @@ WsClient :: [].{
 		}
 		Ok($out.take_first(n))
 	}
+}
+
+## Open the link to `endpoint`: `Tcp.connect!` for `Plain`,
+## `Tcp.connect_tls!` for `Tls`. The failures:
+##
+## | basic-cli | here |
+## | --- | --- |
+## | `Interrupted` | `Interrupted` |
+## | `TcpErr(err)` | `Connect(err)` |
+## | `TlsErr({ host, reason, detail })` | `TlsFailed({ host, reason, detail })`, `reason` as the same tag of `Ws.TlsFailure` |
+## | `BadPem(msg)` | `BadPem(msg)` |
+dial! : Client.Endpoint, WsClient.Options => Try(WsClient.Link, Client.Error(WsClient.Errors))
+dial! = |endpoint, options| {
+	read_timeout = options.?read_timeout ?? Duration.seconds(30)
+	write_timeout = options.?write_timeout ?? Duration.seconds(30)
+	connect_timeout = options.?connect_timeout ?? Duration.seconds(5)
+	tcp = match endpoint.tls {
+		Plain =>
+			match Tcp.connect!(endpoint.host, endpoint.port, { connect_timeout, io_timeout: read_timeout }) {
+				Ok(conn) => conn
+				Err(Interrupted) => return Err(Interrupted)
+				Err(TcpErr(err)) => return Err(Connect(err))
+			}
+		Tls({ trust }) =>
+			match Tcp.connect_tls!(endpoint.host, endpoint.port, { connect_timeout, io_timeout: read_timeout, tls: { trust } }) {
+				Ok(conn) => conn
+				Err(Interrupted) => return Err(Interrupted)
+				Err(TcpErr(err)) => return Err(Connect(err))
+				Err(BadPem(message)) => return Err(BadPem(message))
+				Err(TlsErr({ host, reason, detail })) => return Err(TlsFailed({ host, reason: tls_reason(reason), detail }))
+			}
+	}
+	Ok({ read: tcp, write: tcp.with_timeout(write_timeout), deadline: None })
+}
+
+## The `reason` of a `Tls.Err` as the structural reason of `Ws.TlsFailure`,
+## tag by tag (basic-cli's `Tls.Reason` is a nominal type).
+tls_reason : Tls.Reason -> [UnknownIssuer, Expired, NameMismatch, Other]
+tls_reason = |reason| match reason {
+	UnknownIssuer => UnknownIssuer
+	Expired => Expired
+	NameMismatch => NameMismatch
+	Other => Other
 }

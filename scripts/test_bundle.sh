@@ -20,6 +20,13 @@ else
 		sleep 0.1
 	done
 fi
+# TODO(release): until the placeholder header URLs are real (see scripts/all_tests.sh),
+# PF_PLATFORM and WS_PACKAGE name the platform and the package on this machine.
+PF_URL='https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst'
+WS_URL='https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst'
+deps=()
+[[ -z ${PF_PLATFORM:-} ]] || deps+=(--replace-dep "$PF_URL" "$PF_PLATFORM")
+[[ -z ${WS_PACKAGE:-} ]] || deps+=(--replace-dep "$WS_URL" "$WS_PACKAGE")
 for f in examples/*.roc; do
-	"$ROC" check "$f" --replace-dep ./src/main.roc "$url"
+	"$ROC" check "$f" --replace-dep ./src/main.roc "$url" ${deps[@]+"${deps[@]}"}
 done

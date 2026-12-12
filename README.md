@@ -1,15 +1,20 @@
 # roc-basic-cli-websocket
 
-WebSocket clients and servers for [basic-cli](https://github.com/roc-lang/basic-cli)
-0.26.0, built on [roc-websocket](https://github.com/Karakatiza666/roc-websocket).
-Use it in a command-line program to talk to a WebSocket server (`WsClient`) or
-to be one (`WsServer`).
+WebSocket clients and servers for [basic-cli](https://github.com/roc-lang/basic-cli),
+built on [roc-websocket](https://github.com/Karakatiza666/roc-websocket) 0.0.8.
+Use it in a command-line program to talk to a WebSocket server (`WsClient`, over
+`ws://` and `wss://`) or to be one (`WsServer`, over `ws://`).
+
+**Version 0.0.6 needs a basic-cli release that has `Tcp.connect_tls!` and the
+`Tls` module** (basic-cli commit `56641b6`). basic-cli 0.28.1 and older do not
+have them. The release URLs in this file are placeholders until that release
+exists (see "Before the release").
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
-	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.5/AZpgG3RszEahBa67zc9yCJcAKe4MKw5HucDouNpi727b.tar.zst",
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst",
+	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst",
+	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/TODO-HASH.tar.zst",
 }
 
 import pf.OsStr
@@ -32,10 +37,12 @@ Each call returns the updated connection: keep using the newest one.
 
 ## API
 
-- `WsClient.connect! : Ws.ConnectRequest => Try(Ws.Opened(WsClient.Conn), WsClient.Error)`
+- `WsClient.connect! : Ws.ConnectRequest => Try(Ws.Opened(WsClient.Conn), WsClient.Error)`:
+  `ws://` or `wss://` (see "wss:// (TLS)").
 - `WsClient.connect_with! : Ws.ConnectRequest, WsClient.Options => ...`, the same with
   the platform's timeouts. `WsClient.Options = { connect_timeout ?: Duration, read_timeout ?: Duration, write_timeout ?: Duration }`
-  (`Duration` is `pf.Duration`; defaults 5 s, 30 s, 30 s).
+  (`Duration` is `pf.Duration`; defaults 5 s, 30 s, 30 s). `connect_timeout` bounds the
+  whole connect: the name lookup, the Tcp connect and, for `wss://`, the TLS handshake.
 - `WsClient.Conn = Client.Conn(WsClient.Link, WsClient.Errors)`, with the methods
   `send!`, `receive!`, `poll!`, `close!`, `ping!`, `pong!`, `send_frame!`,
   `receive_frame!`.
@@ -46,7 +53,9 @@ Each call returns the updated connection: keep using the newest one.
   `Ws.close_and_wait!`, `Ws.drive!`, `Ws.messages`.
 - `WsClient.Errors = [Tcp(IOErr), Connect(IOErr), Entropy(IOErr), Interrupted]`, the
   platform's tags (`IOErr` is `pf.IOErr`); `WsClient.Error = Client.Error(WsClient.Errors)`
-  is the whole error union.
+  is the whole error union. It has the shared tags of roc-websocket 0.0.8 as well:
+  `BadUrl(Str)`, `Unsupported(Str)`, `TlsFailed(Ws.TlsFailure)` and `BadPem(Str)`
+  (see "wss:// (TLS)").
 - `WsClient.connect`, the `Ws.Connect` feature record.
 - `WsClient.transport`, `WsClient.random_bytes!`: the parts.
 
@@ -56,13 +65,49 @@ connection has ended, `Closing` from `send!` and the other senders after
 messages on their way, then ends with `Closed`). `opened.extensions` is
 `Reported(list)` (this client gives `Reported([])`) or `NotReported`.
 
+## wss:// (TLS)
+
+`WsClient.connect!` opens `wss://` URLs with `Tcp.connect_tls!`. The request
+has an optional `tls` field (`Ws.TlsOptions`), which a `ws://` URL ignores.
+
+```roc
+ca_pem = Path.from_os_str(ca_file).read_bytes!()?
+opened = WsClient.connect!({ url: "wss://chat.internal:8443/", tls: { trust: AddPem(ca_pem) } })?
+```
+
+| `tls.trust` | Server certificates accepted |
+| --- | --- |
+| `Default` (also no `tls`) | Those that chain to the WebPKI roots bundled in basic-cli. The operating system's store is not read. |
+| `AddPem(bytes)` | The bundled roots and every `CERTIFICATE` in the PEM bytes (a private CA, a self-signed certificate). |
+| `DangerAcceptInvalidCerts` | Any certificate for any name, expired or not. Development only. |
+
+The server name is always the host of the URL: it is sent as SNI (not for an IP
+address) and the certificate must be valid for it.
+
+| Error | When |
+| --- | --- |
+| `BadUrl(Str)` | The URL is not a valid `ws://` or `wss://` URL. Nothing is sent. |
+| `BadPem(Str)` | The bytes of `AddPem` have no certificate. Nothing is sent. |
+| `TlsFailed({ host, reason, detail })` | The handshake failed. `reason` is `UnknownIssuer`, `Expired`, `NameMismatch` or `Other`; `detail` is rustls's text (for display only). |
+| `Connect(IOErr)` | The Tcp connect failed, or `connect_timeout` passed (also during the handshake: `Connect(TimedOut)`). |
+| `Tcp(IOErr)` | A read or write failed after the handshake, including a TLS failure (`Tcp(Other(_))`) and a peer that closes with no `close_notify`. |
+| `Unsupported(Str)` | Not given by this adapter: basic-cli can apply every `trust`. |
+| `Refused(Str)` | The server did not accept the upgrade. |
+
+After the handshake a TLS connection is a `Tcp.Connection`: a read that times
+out consumes nothing, so `poll!` and `receive_within!` mean what they mean over
+`ws://`.
+
+`WsServer` is `ws://` only: basic-cli has no TLS listener. To serve `wss://`,
+terminate TLS in front of the server (a proxy that forwards the plain stream).
+
 ## Server
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
-	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.5/AZpgG3RszEahBa67zc9yCJcAKe4MKw5HucDouNpi727b.tar.zst",
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst",
+	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst",
+	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/TODO-HASH.tar.zst",
 }
 
 import pf.Duration
@@ -140,7 +185,7 @@ released. Once a call gives `Closed`, drop the connection (and the result of
 | `End` | `Err(EndOfInput)` |
 | `TimedOut` | `Err(TcpErr(TimedOut))` after `read_timeout` |
 | `Ws.Random.random_bytes!` | `Random.seed_u64!`, 8 bytes per call |
-| `Ws.Connect` | `Tcp.connect!` with `connect_timeout` |
+| `Ws.Connect` | `Client.connect!` with `dial!`: `Tcp.connect!` for `ws://`, `Tcp.connect_tls!` for `wss://`, both with `connect_timeout` |
 | `poll!` | `Ok(TimedOut)` when one read times out with no bytes (an idle deadline: any frame, a Ping included, restarts it) |
 | `Ws.ReceiveWithin.receive_within!(c, ms)` | `Conn.map_link` puts a total deadline in the link, then `poll!`; `read_up_to!` reads with the time left and gives `TimedOut` when none is left |
 
@@ -170,12 +215,43 @@ A write that times out may have sent a prefix of its bytes: it is the error
 
 - **One thread, no readiness primitive.** `serve_many!` polls each
   connection in turn; latency grows with the number of idle connections.
-- **`ws://` only.** The platform's Tcp has no TLS. `wss://` is `Refused`.
+- **`WsServer` is `ws://` only.** basic-cli has no TLS listener; terminate TLS in front.
+- **TLS settings.** Only `trust` (`Default`, `AddPem`, `DangerAcceptInvalidCerts`): no client
+  certificate, no pinning, no other server name than the host of the URL.
 - **No cancellation.** A signal during a call is the error `Interrupted`.
 - Randomness comes from `Random.seed_u64!`, the operating system's entropy
   source, as the key and the masks need.
 
 ## Changes
+
+### 0.0.6
+
+Added: `wss://` for `WsClient`, on roc-websocket 0.0.8 and a basic-cli release
+that has `Tcp.connect_tls!`. **Not released yet**: the dependency URLs are
+placeholders (see "Before the release").
+
+| Item | Change |
+| --- | --- |
+| `Ws.ConnectRequest` | New optional field `tls : { trust ?: Ws.Trust }` (roc-websocket 0.0.8). |
+| `WsClient.connect!`, `connect_with!` | Open `wss://` with `Tcp.connect_tls!`. A `ws://` URL ignores `tls`. |
+| `connect_timeout` | Also bounds the TLS handshake of `wss://` (basic-cli's rule). |
+| Errors | `wss://` is no longer `Refused("wss:// needs TLS ...")`. New tags in `WsClient.Error`: `TlsFailed(Ws.TlsFailure)`, `BadPem(Str)`, `Unsupported(Str)` (never given by this adapter), `BadUrl(Str)`. A bad URL is `BadUrl`, no longer `Refused`: a `match` on `Refused` for a bad URL must change. `WsClient.Errors` is unchanged. |
+| URL parsing | The adapter no longer parses URLs: `Client.connect!` does (roc-websocket 0.0.8). |
+| `WsServer` | No change. Documented: no TLS listener, terminate TLS in front. |
+
+| Dependency | Before | Now |
+| --- | --- | --- |
+| basic-cli | 0.28.1 | the release after 0.28.1 that has `Tcp.connect_tls!` (not yet released; built here from commit `56641b6`) |
+| roc-websocket | 0.0.7 | 0.0.8 (not yet released; built here from branch `tls-0.0.8`) |
+
+New e2e tests (`scripts/all_tests.sh --e2e`), against a local `wss://` echo
+server with a self-signed certificate (`tests/echo_server.py` in TLS mode,
+`tests/tls/`): `AddPem` opens; no `tls` gives `TlsFailed` with `UnknownIssuer`;
+`DangerAcceptInvalidCerts` opens, also for another name; `AddPem` with a wrong
+host gives `NameMismatch`; `AddPem` of bytes with no certificate gives `BadPem`;
+a bad URL gives `BadUrl`; a `ws://` URL ignores `tls`; and, against
+`tests/silent_server.py`, `connect_timeout` bounds the handshake
+(`Connect(TimedOut)` after 500 ms).
 
 ### 0.0.5
 
@@ -267,6 +343,16 @@ client example and `tests/server_test.py`, raw sockets and, when `$PYTHON` has t
 `websockets` package, that independent client:
 `PYTHON=/path/to/venv/bin/python ROC=/path/to/roc scripts/all_tests.sh --e2e`.
 
+`--e2e` also runs the `wss://` cases (`client tls port case [cert.pem]`, `client tls-silent port`):
+`tests/echo_server.py port cert.pem key.pem` serves TLS with the self-signed
+certificate of `tests/tls/` (valid for the name `localhost`, 10 years; its key is
+public test data), and `tests/silent_server.py` accepts connections and never
+answers. Each server stops after at most 300 s (the silent one after 60 s).
+
+Until the release URLs exist, name the platform and the package on your machine
+(see "Before the release"):
+`PF_PLATFORM=/path/to/basic-cli/platform/main.roc WS_PACKAGE=/path/to/roc-websocket/src/main.roc ROC=... scripts/all_tests.sh --e2e`.
+
 `examples/client.roc` has `echo [port]` (the Python stdlib test server in `tests/`),
 `slow [port]` (`poll!` across a 500 ms read timeout, then `receive_within!`), `deadline [port]` (a total `receive_within!` against `tests/ping_server.py`, which pings every second) and `surreal` (JSON `ping` and
 `version` RPCs to SurrealDB at `ws://127.0.0.1:8000/rpc`; `--e2e` runs it when
@@ -279,3 +365,20 @@ release notes of each [release](https://github.com/Karakatiza666/roc-basic-cli-w
 ROC=/path/to/roc scripts/bundle.sh 0.0.5  # dist/<hash>.tar.zst and its release URL
 ROC=/path/to/roc scripts/test_bundle.sh   # checks the examples against the bundle
 ```
+
+## Before the release
+
+The headers of `src/main.roc`, `examples/client.roc` and `examples/server.roc` hold
+two placeholder URLs (each marked `TODO(release)`). A bundle with them cannot be
+used. Before 0.0.6:
+
+| Where | Placeholder | Set to |
+| --- | --- | --- |
+| `src/main.roc` line 9, `examples/client.roc` line 28, `examples/server.roc` line 29 | `pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst"` | the URL of the basic-cli release that has `Tcp.connect_tls!` |
+| `src/main.roc` line 10, `examples/client.roc` line 29, `examples/server.roc` line 30 | `ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst"` | the URL of the roc-websocket 0.0.8 release |
+| `scripts/all_tests.sh`, `scripts/test_bundle.sh` | `PF_URL`, `WS_URL`, `--replace-dep` lines | delete them (and `PF_PLATFORM`, `WS_PACKAGE`) |
+| this file | the two placeholder URLs in both examples and the `cli_ws` URL (`0.0.6/TODO-HASH`) | the real URLs |
+| `.roc-version` | `nightly-2026-11-15-f25da45` | the nightly of that basic-cli release |
+
+Build a local basic-cli for tests: `git worktree add <dir> 56641b6`, then in it
+`python3 scripts/build.py --target x64musl` with Zig 0.17.0 on `PATH` (Cargo 1.97.1).

@@ -10,15 +10,29 @@
 ##                        after about 3 s, then a message sent after 1.5 s is delivered.
 ##   client surreal       sends JSON `ping` and `version` RPCs to SurrealDB at
 ##                        ws://127.0.0.1:8000/rpc.
+##   client tls port case [cert.pem]
+##                        wss:// against tests/echo_server.py in TLS mode (it serves
+##                        tests/tls/localhost-cert.pem), one trust setting per case:
+##                        pem (AddPem of cert.pem), default (no `tls`), danger
+##                        (DangerAcceptInvalidCerts), mismatch (AddPem, but the host is
+##                        127.0.0.1, not the certificate's `localhost`), badpem (AddPem
+##                        of bytes with no certificate), danger-ip (DangerAcceptInvalidCerts
+##                        at 127.0.0.1), badurl, plainurl (a ws:// URL with `tls` set, which
+##                        it ignores; give it the port of a plain echo server). Prints one line.
+##   client tls-silent port  a wss:// connect with a 500 ms connect_timeout to
+##                        tests/silent_server.py, which never answers the handshake.
 app [main!] {
 	cli_ws: "../src/main.roc",
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
+	# TODO(release): both URLs below are placeholders. Set them to the basic-cli release that
+	# has Tcp.connect_tls! and to roc-websocket 0.0.8 (see README, "Before the release").
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst",
+	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst",
 }
 
 import pf.Duration
 import pf.Monotonic
 import pf.OsStr
+import pf.Path
 import pf.Stdout
 import pf.Stderr
 import ws.Ws
@@ -36,7 +50,10 @@ main! = |args| {
 			["deadline"] => deadline!("9003")
 			["deadline", port] => deadline!(port)
 			["surreal"] => surreal!({})
-			_ => Ok("usage: client echo [port] | slow [port] | surreal\n")
+			["tls", port, case] => Ok("${tls!(port, case, "")}\n")
+			["tls", port, case, pem_file] => Ok("${tls!(port, case, pem_file)}\n")
+			["tls-silent", port] => Ok("${tls_silent!(port)}\n")
+			_ => Ok("usage: client echo [port] | slow [port] | deadline [port] | surreal | tls port case [cert.pem] | tls-silent port\n")
 		}
 	match result {
 		Ok(text) => {
@@ -174,4 +191,60 @@ deadline! = |port| {
 	second_ms = second_start.elapsed!().to_millis()
 	_ = Ws.close_and_wait!(WsClient.ops, c3, 1000, "")?
 	Ok("first: ${Str.inspect(first)} after ${first_ms.to_str()} ms\nsecond: ${Str.inspect(second)} after ${second_ms.to_str()} ms\n")
+}
+
+## Open `request`, echo one message and close, over `wss://` or `ws://`.
+tls_echo! : Ws.ConnectRequest => Try(Str, WsClient.Error)
+tls_echo! = |request| {
+	opened = WsClient.connect!(request)?
+	sent = opened.conn.send!(Text("hello over tls"))?
+	(conn, reply) = sent.receive!()?
+	closure = Ws.close_and_wait!(WsClient.ops, conn, 1000, "")?
+	Ok("opened, echo: ${show(reply)}, closed: ${Str.inspect(closure)}")
+}
+
+## One line for one trust setting against the TLS echo server of
+## `tests/echo_server.py` (see the header). `pem_file` is the certificate
+## the server presents.
+tls! : Str, Str, Str => Str
+tls! = |port, case, pem_file| {
+	pem =
+		if pem_file == "" {
+			[]
+		} else {
+			match Path.from_os_str(OsStr.from_str(pem_file)).read_bytes!() {
+				Ok(bytes) => bytes
+				Err(err) => return "cannot read ${pem_file}: ${Str.inspect(err)}"
+			}
+		}
+	localhost = "wss://localhost:${port}/"
+	result =
+		match case {
+			"pem" => tls_echo!({ url: localhost, tls: { trust: AddPem(pem) } })
+			"default" => tls_echo!({ url: localhost })
+			"danger" => tls_echo!({ url: localhost, tls: { trust: DangerAcceptInvalidCerts } })
+			"mismatch" => tls_echo!({ url: "wss://127.0.0.1:${port}/", tls: { trust: AddPem(pem) } })
+			"danger-ip" => tls_echo!({ url: "wss://127.0.0.1:${port}/", tls: { trust: DangerAcceptInvalidCerts } })
+			"badpem" => tls_echo!({ url: localhost, tls: { trust: AddPem("this is not a PEM file".to_utf8()) } })
+			"badurl" => tls_echo!({ url: "https://localhost:${port}/" })
+			"plainurl" => tls_echo!({ url: "ws://127.0.0.1:${port}/", tls: { trust: DangerAcceptInvalidCerts } })
+			_ => return "unknown case ${case}"
+		}
+	match result {
+		Ok(line) => "${case}: ${line}"
+		Err(err) => "${case}: failed: ${Str.inspect(err)}"
+	}
+}
+
+## A `wss://` connect to a server that never answers: `connect_timeout`
+## bounds the handshake, so the connect fails after about 500 ms.
+tls_silent! : Str => Str
+tls_silent! = |port| {
+	start = Monotonic.now!()
+	result = WsClient.connect_with!({ url: "wss://127.0.0.1:${port}/", tls: { trust: DangerAcceptInvalidCerts } }, { connect_timeout: Duration.millis(500) })
+	ms = start.elapsed!().to_millis()
+	match result {
+		Ok(_) => "tls-silent: opened"
+		Err(err) => "tls-silent: failed after ${ms.to_str()} ms: ${Str.inspect(err)}"
+	}
 }

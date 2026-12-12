@@ -10,23 +10,38 @@
 # client example and tests/server_test.py, each on a port the system chooses. $PYTHON (default
 # python3) runs the tests; with the `websockets` package installed in it, they
 # include the checks through that independent client.
+# With --e2e it also runs the wss:// cases (tests/echo_server.py in TLS mode with
+# the self-signed certificate of tests/tls, and tests/silent_server.py).
+#
+# TODO(release): the header URLs of src/main.roc and the examples are placeholders
+# until the basic-cli release with Tcp.connect_tls! and roc-websocket 0.0.8 exist.
+# Until then, name the platform and the package on this machine:
+#   PF_PLATFORM=/path/to/basic-cli/platform/main.roc WS_PACKAGE=/path/to/roc-websocket/src/main.roc
+# (a local basic-cli built from commit 56641b6 or newer: python3 scripts/build.py).
+# Each is passed to `roc` as --replace-dep for the placeholder URL.
 set -euo pipefail
 ROC="${ROC:-roc}"
 cd "$(dirname "$0")/.."
 
+PF_URL='https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst'
+WS_URL='https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst'
+deps=()
+[[ -z ${PF_PLATFORM:-} ]] || deps+=(--replace-dep "$PF_URL" "$PF_PLATFORM")
+[[ -z ${WS_PACKAGE:-} ]] || deps+=(--replace-dep "$WS_URL" "$WS_PACKAGE")
+
 "$ROC" version
 "$ROC" fmt --check src examples
-"$ROC" check src/main.roc
+"$ROC" check src/main.roc ${deps[@]+"${deps[@]}"}
 for f in examples/*.roc; do
-	"$ROC" check "$f"
+	"$ROC" check "$f" ${deps[@]+"${deps[@]}"}
 done
 
 if [[ "${1:-}" == "--e2e" ]]; then
 	out="$PWD/.cache/e2e"
 	mkdir -p "$out"
 	PYTHON="${PYTHON:-python3}"
-	"$ROC" build examples/client.roc --output="$out/client"
-	"$ROC" build examples/server.roc --output="$out/server"
+	"$ROC" build examples/client.roc --output="$out/client" ${deps[@]+"${deps[@]}"}
+	"$ROC" build examples/server.roc --output="$out/server" ${deps[@]+"${deps[@]}"}
 	python3 -I tests/echo_server.py 9001 2>"$out/server.log" &
 	server=$!
 	servers=("$server")
@@ -65,6 +80,62 @@ if [[ "${1:-}" == "--e2e" ]]; then
 	else
 		echo "SurrealDB not on 127.0.0.1:8000: skipped"
 	fi
+
+	# wss://, against the plain-Python TLS echo server (self-signed certificate for
+	# `localhost`). Each case prints one line. The servers stop after 300 s at most.
+	wait_for_port() {
+		for _ in $(seq 50); do
+			(: >"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return 0
+			sleep 0.1
+		done
+		echo "nothing on 127.0.0.1:$1" >&2
+		exit 1
+	}
+	timeout 300 python3 -I tests/echo_server.py 9443 tests/tls/localhost-cert.pem tests/tls/localhost-key.pem 2>"$out/tls_server.log" &
+	servers+=("$!")
+	wait_for_port 9443
+	tls() { "$out/client" tls 9443 "$1" tests/tls/localhost-cert.pem; }
+	# AddPem(cert) trusts the private certificate; the connection echoes.
+	pem="$(tls pem)"
+	echo "$pem"
+	grep -q '^pem: opened, echo: Text("hello over tls"), closed: { by: Us, clean: True, code: 1000' <<<"$pem"
+	# with no `tls` (Default roots) the certificate has an unknown issuer.
+	default="$(tls default)"
+	echo "$default"
+	grep -q '^default: failed: TlsFailed({ detail: .*, host: "localhost", reason: UnknownIssuer })$' <<<"$default"
+	# DangerAcceptInvalidCerts opens, for the right name and for another.
+	danger="$(tls danger)"
+	echo "$danger"
+	grep -q '^danger: opened, echo: Text("hello over tls")' <<<"$danger"
+	grep -q '^danger-ip: opened, echo: Text("hello over tls")' <<<"$(tls danger-ip)"
+	# AddPem still checks the name: 127.0.0.1 is not `localhost`.
+	mismatch="$(tls mismatch)"
+	echo "$mismatch"
+	grep -q '^mismatch: failed: TlsFailed({ detail: .*, host: "127.0.0.1", reason: NameMismatch })$' <<<"$mismatch"
+	# PEM bytes with no certificate are BadPem, before any network activity.
+	badpem="$(tls badpem)"
+	echo "$badpem"
+	grep -q '^badpem: failed: BadPem("' <<<"$badpem"
+	# a bad URL is BadUrl.
+	badurl="$(tls badurl)"
+	echo "$badurl"
+	grep -q '^badurl: failed: BadUrl("' <<<"$badurl"
+	# a ws:// URL ignores `tls`: against the plain echo server it opens.
+	plainurl="$("$out/client" tls 9001 plainurl)"
+	echo "$plainurl"
+	grep -q '^plainurl: opened, echo: Text("hello over tls")' <<<"$plainurl"
+	# connect_timeout bounds the TLS handshake: a server that never
+	# answers gives Connect(TimedOut) after about 500 ms.
+	timeout 60 python3 -I tests/silent_server.py 9444 2>"$out/silent_server.log" &
+	servers+=("$!")
+	wait_for_port 9444
+	silent="$("$out/client" tls-silent 9444)"
+	echo "$silent"
+	grep -q '^tls-silent: failed after [0-9]* ms: Connect(TimedOut)$' <<<"$silent"
+	in_range "$(sed -n 's/^tls-silent: failed after \([0-9]*\) ms: .*$/\1/p' <<<"$silent")" 400 2000
+	kill "${servers[-1]}"
+	# Both handshakes the client rejected are in the server's log.
+	grep -q 'tls handshake failed' "$out/tls_server.log"
 
 	# Start the Roc server in a mode on a free port: its log is $out/<log>.log
 	# and its port $port. (A server closes TCP first, so its port is left in

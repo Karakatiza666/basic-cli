@@ -24,8 +24,10 @@
 ## Each closure is printed as a line `closed: <closure>`.
 app [main!] {
 	cli_ws: "../src/main.roc",
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.7/EBNZjRmQ5PZiJAE5UMUFePtQFdb1FnsQX1qagVuiCwM9.tar.zst",
+	# TODO(release): both URLs below are placeholders. Set them to the basic-cli release that
+	# has Tcp.connect_tls! and to roc-websocket 0.0.8 (see README, "Before the release").
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst",
+	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst",
 }
 
 import pf.Duration
