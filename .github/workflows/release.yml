@@ -48,6 +48,12 @@ jobs:
           dry_run: ${{ github.event_name != 'workflow_dispatch' }}
           github_token: ${{ github.token }}
 
+  build-windows-host:
+    name: Build Windows x64 host
+    needs: [rust-version, release-info]
+    runs-on: windows-2025
+
+    steps:
       - name: Checkout
         uses: actions/checkout@v7
 
