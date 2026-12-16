@@ -12,36 +12,23 @@
 # include the checks through that independent client.
 # With --e2e it also runs the wss:// cases (tests/echo_server.py in TLS mode with
 # the self-signed certificate of tests/tls, and tests/silent_server.py).
-#
-# TODO(release): the header URLs of src/main.roc and the examples are placeholders
-# until the basic-cli release with Tcp.connect_tls! and roc-websocket 0.0.8 exist.
-# Until then, name the platform and the package on this machine:
-#   PF_PLATFORM=/path/to/basic-cli/platform/main.roc WS_PACKAGE=/path/to/roc-websocket/src/main.roc
-# (a local basic-cli built from commit 56641b6 or newer: python3 scripts/build.py).
-# Each is passed to `roc` as --replace-dep for the placeholder URL.
 set -euo pipefail
 ROC="${ROC:-roc}"
 cd "$(dirname "$0")/.."
 
-PF_URL='https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst'
-WS_URL='https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst'
-deps=()
-[[ -z ${PF_PLATFORM:-} ]] || deps+=(--replace-dep "$PF_URL" "$PF_PLATFORM")
-[[ -z ${WS_PACKAGE:-} ]] || deps+=(--replace-dep "$WS_URL" "$WS_PACKAGE")
-
 "$ROC" version
 "$ROC" fmt --check src examples
-"$ROC" check src/main.roc ${deps[@]+"${deps[@]}"}
+"$ROC" check src/main.roc
 for f in examples/*.roc; do
-	"$ROC" check "$f" ${deps[@]+"${deps[@]}"}
+	"$ROC" check "$f"
 done
 
 if [[ "${1:-}" == "--e2e" ]]; then
 	out="$PWD/.cache/e2e"
 	mkdir -p "$out"
 	PYTHON="${PYTHON:-python3}"
-	"$ROC" build examples/client.roc --output="$out/client" ${deps[@]+"${deps[@]}"}
-	"$ROC" build examples/server.roc --output="$out/server" ${deps[@]+"${deps[@]}"}
+	"$ROC" build examples/client.roc --output="$out/client"
+	"$ROC" build examples/server.roc --output="$out/server"
 	python3 -I tests/echo_server.py 9001 2>"$out/server.log" &
 	server=$!
 	servers=("$server")

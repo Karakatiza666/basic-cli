@@ -1,20 +1,18 @@
 # roc-basic-cli-websocket
 
 WebSocket clients and servers for [basic-cli](https://github.com/roc-lang/basic-cli),
-built on [roc-websocket](https://github.com/Karakatiza666/roc-websocket) 0.0.8.
+built on [roc-websocket](https://github.com/Karakatiza666/roc-websocket) 0.0.9.
 Use it in a command-line program to talk to a WebSocket server (`WsClient`, over
 `ws://` and `wss://`) or to be one (`WsServer`, over `ws://`).
 
-**Version 0.0.6 needs a basic-cli release that has `Tcp.connect_tls!` and the
-`Tls` module** (basic-cli commit `56641b6`). basic-cli 0.28.1 and older do not
-have them. The release URLs in this file are placeholders until that release
-exists (see "Before the release").
+Version 0.0.6 needs basic-cli 0.29.0 or newer, for `Tcp.connect_tls!` and the
+`Tls` module.
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst",
-	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst",
-	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/TODO-HASH.tar.zst",
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.9/6x7K92Jb2rHE9oVei1DSqTwfjNm9UBwzF2ewEkpBKH62.tar.zst",
+	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/43d75dC7FnDEyYLGwrxPtasPnCm1WPnrjhvZxxQW7ohH.tar.zst",
 }
 
 import pf.OsStr
@@ -105,9 +103,9 @@ terminate TLS in front of the server (a proxy that forwards the plain stream).
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst",
-	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst",
-	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/TODO-HASH.tar.zst",
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.9/6x7K92Jb2rHE9oVei1DSqTwfjNm9UBwzF2ewEkpBKH62.tar.zst",
+	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/43d75dC7FnDEyYLGwrxPtasPnCm1WPnrjhvZxxQW7ohH.tar.zst",
 }
 
 import pf.Duration
@@ -226,9 +224,9 @@ A write that times out may have sent a prefix of its bytes: it is the error
 
 ### 0.0.6
 
-Added: `wss://` for `WsClient`, on roc-websocket 0.0.8 and a basic-cli release
-that has `Tcp.connect_tls!`. **Not released yet**: the dependency URLs are
-placeholders (see "Before the release").
+Added: `wss://` for `WsClient`, on roc-websocket 0.0.9 and basic-cli 0.29.0
+(`Tcp.connect_tls!`). basic-cli 0.29.0 also checks cleanly on Roc nightlies from
+2026-12-13, which report a warning in `Path.roc` of 0.28.1.
 
 | Item | Change |
 | --- | --- |
@@ -241,8 +239,13 @@ placeholders (see "Before the release").
 
 | Dependency | Before | Now |
 | --- | --- | --- |
-| basic-cli | 0.28.1 | the release after 0.28.1 that has `Tcp.connect_tls!` (not yet released; built here from commit `56641b6`) |
-| roc-websocket | 0.0.7 | 0.0.8 (not yet released; built here from branch `tls-0.0.8`) |
+| basic-cli | 0.28.1 | 0.29.0 |
+| roc-websocket | 0.0.7 | 0.0.9 |
+| Roc (`.roc-version`) | `nightly-2026-11-15-f25da45` | `nightly-2026-12-16-0107675` |
+
+roc-basic-webserver-websocket 0.0.4 still uses roc-websocket 0.0.7. See the
+rule under 0.0.5: every adapter of a program must use the same roc-websocket
+version.
 
 New e2e tests (`scripts/all_tests.sh --e2e`), against a local `wss://` echo
 server with a self-signed certificate (`tests/echo_server.py` in TLS mode,
@@ -349,36 +352,15 @@ certificate of `tests/tls/` (valid for the name `localhost`, 10 years; its key i
 public test data), and `tests/silent_server.py` accepts connections and never
 answers. Each server stops after at most 300 s (the silent one after 60 s).
 
-Until the release URLs exist, name the platform and the package on your machine
-(see "Before the release"):
-`PF_PLATFORM=/path/to/basic-cli/platform/main.roc WS_PACKAGE=/path/to/roc-websocket/src/main.roc ROC=... scripts/all_tests.sh --e2e`.
-
 `examples/client.roc` has `echo [port]` (the Python stdlib test server in `tests/`),
 `slow [port]` (`poll!` across a 500 ms read timeout, then `receive_within!`), `deadline [port]` (a total `receive_within!` against `tests/ping_server.py`, which pings every second) and `surreal` (JSON `ping` and
 `version` RPCs to SurrealDB at `ws://127.0.0.1:8000/rpc`; `--e2e` runs it when
 SurrealDB answers on that port).
 
-The release URL (`<hash>` above) is printed by `scripts/bundle.sh 0.0.5` and in the
+The release URL (`<hash>` above) is printed by `scripts/bundle.sh 0.0.6` and in the
 release notes of each [release](https://github.com/Karakatiza666/roc-basic-cli-websocket/releases).
 
 ```sh
-ROC=/path/to/roc scripts/bundle.sh 0.0.5  # dist/<hash>.tar.zst and its release URL
+ROC=/path/to/roc scripts/bundle.sh 0.0.6  # dist/<hash>.tar.zst and its release URL
 ROC=/path/to/roc scripts/test_bundle.sh   # checks the examples against the bundle
 ```
-
-## Before the release
-
-The headers of `src/main.roc`, `examples/client.roc` and `examples/server.roc` hold
-two placeholder URLs (each marked `TODO(release)`). A bundle with them cannot be
-used. Before 0.0.6:
-
-| Where | Placeholder | Set to |
-| --- | --- | --- |
-| `src/main.roc` line 9, `examples/client.roc` line 28, `examples/server.roc` line 29 | `pf: platform "https://github.com/roc-lang/basic-cli/releases/download/TODO-RELEASE/TODO-HASH.tar.zst"` | the URL of the basic-cli release that has `Tcp.connect_tls!` |
-| `src/main.roc` line 10, `examples/client.roc` line 29, `examples/server.roc` line 30 | `ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.8/TODO-HASH.tar.zst"` | the URL of the roc-websocket 0.0.8 release |
-| `scripts/all_tests.sh`, `scripts/test_bundle.sh` | `PF_URL`, `WS_URL`, `--replace-dep` lines | delete them (and `PF_PLATFORM`, `WS_PACKAGE`) |
-| this file | the two placeholder URLs in both examples and the `cli_ws` URL (`0.0.6/TODO-HASH`) | the real URLs |
-| `.roc-version` | `nightly-2026-11-15-f25da45` | the nightly of that basic-cli release |
-
-Build a local basic-cli for tests: `git worktree add <dir> 56641b6`, then in it
-`python3 scripts/build.py --target x64musl` with Zig 0.17.0 on `PATH` (Cargo 1.97.1).
