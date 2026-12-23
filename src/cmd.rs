@@ -152,7 +152,9 @@ fn command_config(cmd: Cmd, roc_host: &RocHost) -> io::Result<Config> {
             MaxBytesOrNoLimitTag::NoLimit => None,
         },
         pending_limit: usize::try_from(cmd.pending_limit).unwrap_or(usize::MAX),
+        pause_when_full: cmd.pause_when_full,
         manage_tree: cmd.manage_tree,
+        end_with_parent: cmd.end_with_parent,
     })
 }
 
@@ -384,7 +386,7 @@ fn unit_result(result: Result<(), ChildError>) -> ChildUnitResult {
 /// Borrow the child behind a handle for one hosted call, then drop the
 /// reference the call was passed.
 fn with_child<T>(handle: *mut u64, f: impl FnOnce(&Child) -> T) -> T {
-    let result = f(unsafe { crate::resources::resource_mut::<Child>(handle) });
+    let result = f(unsafe { crate::resources::resource_ref::<Child>(handle) });
     crate::resources::release(handle, roc_host());
     result
 }
@@ -452,10 +454,14 @@ fn replace_process(path: &std::path::Path, args: &[std::ffi::OsString]) -> io::E
     pointers.push(std::ptr::null());
     // No fork and no process-global setup: an error leaves the running Roc
     // program, its terminal, its environment and its resource owners intact.
-    unsafe {
-        libc::execv(strings[0].as_ptr(), pointers.as_ptr());
-    }
-    io::Error::last_os_error()
+    // Handlers end with the program, but the new one keeps this thread's mask,
+    // and a task blocks signals.
+    crate::runtime::with_original_signals(|| {
+        unsafe {
+            libc::execv(strings[0].as_ptr(), pointers.as_ptr());
+        }
+        io::Error::last_os_error()
+    })
 }
 
 #[cfg(windows)]
@@ -497,8 +503,9 @@ pub extern "C" fn hosted_child_pid(handle: *mut u64) -> u32 {
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_child_stop(_handle: *mut u64, _grace_nanos: u64) -> ChildUnitResult {
-    todo!("Child.stop!")
+pub extern "C" fn hosted_child_stop(handle: *mut u64, grace_nanos: u64) -> ChildUnitResult {
+    let grace = Duration::from_nanos(grace_nanos);
+    unit_result(with_child(handle, |child| child.stop(grace)))
 }
 
 #[no_mangle]
@@ -675,6 +682,19 @@ mod exec_tests {
                     replace_process(std::path::Path::new("/bin/sh"), &args)
                 );
             }
+            Ok("from-a-task") => {
+                let task = std::thread::spawn(|| {
+                    crate::runtime::block_signals();
+                    // Failure leaves the thread as it was.
+                    replace_process(std::path::Path::new("/missing-basic-cli-executable"), &[]);
+                    let mut mask = unsafe { std::mem::zeroed() };
+                    unsafe { libc::pthread_sigmask(0, std::ptr::null(), &mut mask) };
+                    assert_eq!(unsafe { libc::sigismember(&mask, libc::SIGHUP) }, 1);
+                    let args = ["-c".into(), "kill -TERM $$; exit 9".into()];
+                    replace_process(std::path::Path::new("/bin/sh"), &args)
+                });
+                panic!("replacement failed: {}", task.join().unwrap());
+            }
             Ok("format") => {
                 let directory = tempfile::tempdir().unwrap();
                 let path = directory.path().join("without-shebang");
@@ -735,6 +755,13 @@ mod exec_tests {
         )));
         assert!(text.contains("stdin:input preserved\n"));
         assert_eq!(output.stderr, b"stderr preserved\n");
+    }
+
+    #[test]
+    fn a_program_that_a_task_changes_into_gets_every_signal() {
+        use std::os::unix::process::ExitStatusExt;
+        let output = helper("from-a-task").output().unwrap();
+        assert_eq!(output.status.signal(), Some(libc::SIGTERM));
     }
 
     #[test]
@@ -890,6 +917,7 @@ mod ownership_tests {
         assert_eq!(config.output_limit, Some(7));
         assert_eq!(config.pending_limit, 9);
         assert!(config.manage_tree);
+        assert!(!config.pause_when_full && !config.end_with_parent);
         finish(host, 8);
     }
 

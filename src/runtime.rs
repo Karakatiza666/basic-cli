@@ -42,14 +42,18 @@ pub(crate) fn handle() -> &'static Handle {
     })
 }
 
+/// The signals that were blocked when the program started: usually none.
+#[cfg(unix)]
+static ORIGINAL_MASK: OnceLock<libc::sigset_t> = OnceLock::new();
+
 /// Leave the signals an app can catch to the main thread, whose system calls
-/// must return `EINTR` for them. No thread that calls this starts
-/// processes, so no child inherits the mask.
+/// must return `EINTR` for them. A program that such a thread starts would
+/// inherit this: see `with_original_signals`.
 #[cfg(unix)]
 pub(crate) fn block_signals() {
-    // SAFETY: `signals` is initialized by `sigemptyset` before any other use,
-    // and the mask only affects the calling thread.
-    unsafe {
+    // SAFETY: both sets are initialized before any other use, and the mask only
+    // affects the calling thread.
+    let former = unsafe {
         let mut signals = std::mem::zeroed();
         libc::sigemptyset(&mut signals);
         for signal in [
@@ -62,7 +66,28 @@ pub(crate) fn block_signals() {
         ] {
             libc::sigaddset(&mut signals, signal);
         }
-        libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+        let mut former = std::mem::zeroed();
+        libc::pthread_sigmask(libc::SIG_BLOCK, &signals, &mut former);
+        former
+    };
+    // Threads inherit the mask, but only from one that has been here.
+    ORIGINAL_MASK.get_or_init(|| former);
+}
+
+/// Undo `block_signals` on this thread while `start` starts another program. The
+/// system still prefers the main thread for a signal that comes meanwhile.
+#[cfg(unix)]
+pub(crate) fn with_original_signals<T>(start: impl FnOnce() -> T) -> T {
+    let Some(original) = ORIGINAL_MASK.get() else {
+        return start();
+    };
+    // SAFETY: as in `block_signals`.
+    unsafe {
+        let mut own = std::mem::zeroed();
+        libc::pthread_sigmask(libc::SIG_SETMASK, original, &mut own);
+        let started = start();
+        libc::pthread_sigmask(libc::SIG_SETMASK, &own, std::ptr::null_mut());
+        started
     }
 }
 
