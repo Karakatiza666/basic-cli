@@ -23,15 +23,18 @@ import Wait
 ##
 ## ## Canceling
 ##
-## In a canceled task each blocking effect returns `Err(Interrupted)`, at once
+## In a canceled task each effect that can wait returns `Err(Interrupted)`, at once
 ## and from then on. That is what a caught signal does in `main!`, so code that
 ## passes `Interrupted` on with `?` works in both. A task that awaits the
 ## canceled one gets `Err(Canceled)`, and is not stopped itself.
 ##
+## Effects on files and directories are the exception: a canceled task still
+## completes each of them, and starts the next. End a long loop over files with
+## an effect that does stop, such as `Duration.zero.sleep!()?`.
+##
 ## A caught signal interrupts `main!` only; its scopes then end the tasks. A
-## computation that calls no effect cannot be stopped, and neither can one read
-## or write of a file. While `main!` waits for such a task, a second Ctrl-C ends
-## the program at once.
+## computation that calls no effect cannot be stopped either. While `main!`
+## waits for a task that does not stop, a second Ctrl-C ends the program at once.
 ##
 ## ## Sharing
 ##
