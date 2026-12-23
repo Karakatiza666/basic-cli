@@ -52,6 +52,8 @@ Releases have a host for each of these targets, and CI runs the tests on all of 
 | `arm64musl` | Linux (musl) | ARM64 |
 | `x64win` | Windows | x86-64 |
 
+For WebSocket clients and servers, there is the package in [websocket](websocket/).
+
 To build the platform host from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Examples

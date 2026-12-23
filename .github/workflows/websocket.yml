@@ -1,0 +1,154 @@
+# Tests the package in websocket/, and releases it as `websocket-X.Y.Z` if a version is given.
+name: WebSocket package
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/websocket.yml'
+      - 'websocket/**'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Publish this version, for example 0.1.0 or 0.1.0-rc1. Empty: only test"
+        required: false
+        type: string
+
+# Do not add permissions here! Configure them at the job level!
+permissions: {}
+
+env:
+  ROC_NIGHTLY: nightly-2026-12-16-0107675
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the version and the branch
+        if: inputs.release_version != ''
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]] || { echo "Not X.Y.Z or X.Y.Z-rcN: $VERSION" >&2; exit 1; }
+          if [[ "$GITHUB_REF" != refs/heads/threaded-cli && "$VERSION" != *-rc* ]]; then
+            echo "Only the branch threaded-cli can release $VERSION" >&2
+            exit 1
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/websocket-$VERSION")" ]; then
+            echo "websocket-$VERSION is published already" >&2
+            exit 1
+          fi
+      - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55 # main: extract Windows zips with 7z (#15)
+        with:
+          version: nightly
+          nightly-tag: ${{ env.ROC_NIGHTLY }}
+          cache: 'false'
+      - name: Check and bundle
+        working-directory: websocket
+        run: |
+          roc fmt --check package examples tests
+          roc test package/WebSocket.roc
+          mkdir dist
+          roc bundle package/main.roc --output-dir dist
+          roc docs package/main.roc --output=websocket-docs
+          tar -czf dist/websocket-docs.tar.gz websocket-docs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: websocket
+          path: websocket/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        # Add macos-26 and macos-26-intel with a platform release that has their hosts.
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55 # main: extract Windows zips with 7z (#15)
+        with:
+          version: nightly
+          nightly-tag: ${{ env.ROC_NIGHTLY }}
+          cache: 'false'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: websocket
+          path: websocket/dist
+      - name: Test the bundle
+        shell: bash
+        working-directory: websocket
+        run: python tests/run.py --package dist/*.tar.zst
+
+  autobahn:
+    name: Autobahn test suite
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55 # main: extract Windows zips with 7z (#15)
+        with:
+          version: nightly
+          nightly-tag: ${{ env.ROC_NIGHTLY }}
+          cache: 'false'
+      - uses: actions/download-artifact@v8
+        with:
+          name: websocket
+          path: websocket/dist
+      - name: Test the bundle
+        working-directory: websocket
+        run: python3 tests/autobahn.py --package dist/*.tar.zst
+
+  release:
+    needs: [test, autobahn]
+    if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: websocket
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/websocket-$VERSION/$(basename dist/*.tar.zst)"
+          platform=$(sed -n 's/.*pf: platform "\(.*\)".*/\1/p' websocket/package/main.roc)
+          {
+            echo "WebSocket clients and servers for [threaded-cli](https://github.com/$GITHUB_REPOSITORY/tree/threaded-cli)."
+            echo
+            echo '```roc'
+            echo 'app [main!] {'
+            echo "	pf: platform \"$platform\","
+            echo "	websocket: \"$url\","
+            echo '}'
+            echo '```'
+            echo
+            echo "The app must name exactly this platform release. Use Roc \`$ROC_NIGHTLY\` or later."
+            echo
+            echo "See the [README](https://github.com/$GITHUB_REPOSITORY/tree/websocket-$VERSION/websocket)."
+          } > notes.md
+          options=()
+          case "$VERSION" in *-*) options=(--prerelease) ;; esac
+          # The latest release of the repository stays that of the platform.
+          gh release create "websocket-$VERSION" dist/*.tar.zst dist/websocket-docs.tar.gz \
+            --target "$GITHUB_SHA" --title "websocket $VERSION" --notes-file notes.md --latest=false "${options[@]}"
