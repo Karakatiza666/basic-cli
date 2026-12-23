@@ -699,6 +699,16 @@
       ]
     },
     {
+      "path": "examples/tasks.roc",
+      "cases": [
+        {
+          "name": "happy",
+          "live_handles": 0,
+          "stdout_contains": ["Breakfast: tea and toast\nNo roast today.\n13 words\n"]
+        }
+      ]
+    },
+    {
       "path": "examples/temp-dir.roc",
       "cases": [{ "name": "happy", "regex": ["The temp dir path is .+"] }]
     },
@@ -1055,6 +1065,69 @@
           "temp_cwd": true,
           "live_handles": 0,
           "stdout_contains": ["UnixSocket buffering, streams and explicit pathname cleanup: ok\n"]
+        }
+      ]
+    },
+    {
+      "path": "tests/tasks.roc",
+      "cases": [
+        {
+          "name": "results-stopping-and-shared-values",
+          "platforms": { "windows": { "enabled": false } },
+          "timeout": 60,
+          "live_handles": 0,
+          "stdout_contains": ["results: ok\nstopping: ok\nshared: ok\nawaiting each other: ok\n"],
+          "stderr_contains": ["worker failed: OutOfPaper\n"]
+        },
+        {
+          "name": "a-signal-interrupts-main-only",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["signal"],
+          "live_handles": 0,
+          "stdout_contains": ["main: Err(Interrupted) [Interrupt]\ntask: Ok({})\ndone\n"]
+        },
+        {
+          "name": "a-signal-wins-over-a-result",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["signal-in-await"],
+          "exit_code": 130,
+          "live_handles": 0
+        },
+        {
+          "name": "the-second-signal-ends-a-computation",
+          "platforms": { "windows": { "enabled": false } },
+          "valgrind": false,
+          "args": ["insist"],
+          "exit_code": 130,
+          "stderr_contains": ["Waiting for 1 task to stop. Press Ctrl-C again to end the program now."]
+        },
+        {
+          "name": "the-second-signal-while-a-scope-ends",
+          "platforms": { "windows": { "enabled": false } },
+          "valgrind": false,
+          "args": ["insist-before"],
+          "exit_code": 130,
+          "stderr_contains": ["Waiting for 1 task to stop."]
+        },
+        {
+          "name": "a-crash-in-a-task-ends-the-program",
+          "args": ["crash"],
+          "exit_code": 1,
+          "expect_crash": true,
+          "contains": ["broken"]
+        }
+      ]
+    },
+    {
+      "path": "tests/tasks-stress.roc",
+      "cases": [
+        {
+          "name": "values-shared-by-threads",
+          "args": ["3"],
+          "valgrind": false,
+          "timeout": 100,
+          "live_handles": 0,
+          "stdout_contains": ["ok"]
         }
       ]
     },

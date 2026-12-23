@@ -19,7 +19,7 @@ def platform_url(repo: str, version: str, bundles_path: Path) -> str:
     bundles = json.loads(bundles_path.read_text(encoding="utf-8"))
     if len(bundles) != 1:
         raise SystemExit(f"expected exactly one release bundle, found {len(bundles)}")
-    return f"https://github.com/{repo}/releases/download/{version}/{bundles[0]['artifact_file']}"
+    return f"https://github.com/{repo}/releases/download/threaded-cli-{version}/{bundles[0]['artifact_file']}"
 
 
 def render(template: str, values: dict[str, str]) -> str:

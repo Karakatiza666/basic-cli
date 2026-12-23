@@ -1,4 +1,4 @@
-# Using a published basic-cli release with Nix
+# Using a published threaded-cli release with Nix
 
 `nix build .` and `nix build .#platform` unpack the published platform release, and `nix build .#bundle` fetches its original `.tar.zst` archive. Both use the URL and SHA-256 in [`release.json`](release.json) without rebuilding this checkout's Rust hosts. The archive includes every supported platform target.
 
@@ -10,7 +10,7 @@ Create `flake.nix` in your application directory:
 
 ```nix
 {
-  inputs.basic-cli.url = "github:roc-lang/basic-cli";
+  inputs.basic-cli.url = "github:Karakatiza666/basic-cli/threaded-cli";
 
   outputs = { basic-cli, ... }:
     let
@@ -43,7 +43,7 @@ app [main!] { pf: platform "@platformUrl@" }
 
 import pf.Stdout
 
-main! = |_args| Stdout.line!("Hello from basic-cli!")
+main! = |_args| Stdout.line!("Hello from threaded-cli!")
 ```
 
 Run `nix build` and then `./result/bin/hello`. Commit `flake.lock` to pin `basic-cli` and its inputs. On other hosts, set `system` to `aarch64-linux` or `aarch64-darwin`; Intel macOS uses `x86_64-darwin` with `basic-cli.inputs.nixpkgs-x86-darwin` for `pkgs`.

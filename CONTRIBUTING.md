@@ -1,6 +1,8 @@
 # Contributing
 
-Thanks for helping improve `basic-cli`.
+Thanks for helping improve `threaded-cli`.
+
+It lives in a fork of `basic-cli`. Work on the `threaded-cli` branch: `main` only tracks upstream. To take over upstream's changes, merge `main` into `threaded-cli`.
 
 CI uses a pinned Roc nightly from [`roc-lang/nightlies`](https://github.com/roc-lang/nightlies). For local work, match the `nightly-tag` pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) so your compiler matches the committed host ABI. Download the archive for that tag and OS from [`roc-lang/nightlies` releases](https://github.com/roc-lang/nightlies/releases).
 
@@ -53,6 +55,7 @@ CI pins a specific nightly so the compiler and committed host ABI glue stay in s
 3. Run `./ci/regenerate_glue.sh` to refresh `src/roc_platform_abi.rs`.
 4. Reconcile `src/lib.rs` and host modules if generated names or layouts changed.
 5. Run the Rust checks under [Verification](#verification) and `./scripts/test.py`.
+6. Run `tests/tasks-stress.roc` with an argument of 20 on x86-64 and ARM64, built with `--opt=dev`, `size` and `speed`. It finds compilers that do not count references atomically.
 
 ## Verification
 
@@ -73,7 +76,7 @@ git fetch origin tag 0.30.0-net.1
 git checkout 0.30.0-net.1 -- .github/workflows
 ```
 
-Check `git diff --staged` before committing: this also undoes any later change to the workflows, such as a newer Roc nightly. `scripts/` needs no change, because `--omit-targets` and `--smoke` do nothing unless they are passed. Then update this section, the paragraph above it, the `Release` paragraphs [below](#release-tooling-and-workflow) and "Supported targets" in `README.md`. Pushing workflow files needs a token with the `workflow` scope: `gh auth refresh -h github.com -s workflow`.
+Check `git diff --staged` before committing: this also undoes any later change to the workflows. Take back the `nightly-tag`s, and in `release.yml` the steps that publish `threaded-cli-X.Y.Z` tags. `scripts/` needs no change, because `--omit-targets` and `--smoke` do nothing unless they are passed. Then update this section, the paragraph above it, the `Release` paragraphs [below](#release-tooling-and-workflow) and "Supported targets" in `README.md`. Pushing workflow files needs a token with the `workflow` scope: `gh auth refresh -h github.com -s workflow`.
 
 **For good, in part.** Each disabled piece is still in its file, commented out or conditional:
 
@@ -107,6 +110,7 @@ Run the full local suite before opening release or CI-facing changes:
 
 ```sh
 ./scripts/test.py
+./scripts/test.py --only tasks --only http   # only the apps with one of these words in their path
 ```
 
 Set `ROC` to test with a specific compiler without editing `PATH`, or pass `--no-build` to reuse an already built host:
@@ -234,7 +238,22 @@ Run the release-tooling regression tests with:
 python3 -m unittest scripts/test_check_release_version.py scripts/test_check_release_branch.py scripts/test_check_version_bump.py scripts/test_update_nix_release.py scripts/test_check_roc_nightly.py scripts/test_windows_runtime.py scripts/test_third_party_notices.py scripts/test_linker_inputs.py
 ```
 
-Stable releases must be dispatched from the default branch. To publish a branch candidate, dispatch the `Release` workflow on that branch with an `X.Y.Z-rcN` version (or `X.Y.Z-net.N` for a release of this fork). Branch candidates run the same build and bundle check, publish a GitHub prerelease with `docs.tar.gz`, and skip default-branch follow-up PRs and GitHub Pages publication. Commit the matching Cargo version on the candidate branch before dispatching so the release tag points to versioned sources.
+Releases are dispatched from the `threaded-cli` branch. The tag is `threaded-cli-X.Y.Z`, because this repository also has upstream's `X.Y.Z` tags:
+
+```sh
+gh workflow run release.yml -R <owner>/basic-cli --ref threaded-cli -f release_version=X.Y.Z
+```
+
+1. Commit the matching version in `Cargo.toml` and `Cargo.lock` (`python3 scripts/check_release_version.py X.Y.Z --update`), the User-Agent in `platform/Http.roc` and `scripts/http_oracle.py`, and the notes in `docs/releases/X.Y.Z.md`. Without notes, GitHub generates them.
+2. Dispatch the workflow. Another branch can only publish `X.Y.Z-rcN`, as a prerelease, and `main` nothing.
+3. Point the examples and Nix at the release, and commit that:
+
+   ```sh
+   ./scripts/update_app_platform_urls.py --platform-url <bundle URL> examples
+   python3 scripts/update_nix_release.py --version X.Y.Z --url <bundle URL>
+   ```
+
+The steps of upstream that open follow-up PRs and publish GitHub Pages only run on the default branch, so they do not run here.
 
 The `Release` workflow tests the bundle only with `./scripts/test.py --smoke --bundle-path <bundle>` on Linux, which links a few apps for every target in the bundle and runs the Linux x64 ones. The upstream steps that ran the full suite are commented out in `release.yml` (see [Bringing back the full CI](#bringing-back-the-full-ci)). Releases of this fork leave out macOS, so apps that use a release URL cannot be built for it: on a Mac, build the platform from source. `release.yml` says how to include it again.
 
@@ -285,6 +304,8 @@ New public APIs are reviewed against these rules. A proposal states its decision
 ### Cooperative stop requests and OS-specific effects
 
 - Cooperative cancellation returns bare `Interrupted` beside the module's normal errors and takes precedence over a simultaneously expired timeout. Pending caught events stay sticky until `Signal.poll!()` acknowledges them.
+- `Interrupted` means that this caller must stop: a caught signal in `main!`, or a canceled task. Only `Task.Fut.await!` returns `Canceled`, about another task.
+- Any handle may be used by several tasks at once. In the host, `resource_ref` gives `&T` and each kind brings its own locks: calls of one kind take turns (`park::Turn`), and a call that waits holds nothing that another kind of call needs. Get `signals::cancelled()` on the Roc thread that made the call, because on a host thread there is no caller to ask.
 - Register signal handlers before acquiring resources. Interrupted reads keep unread bytes; interrupted writes can make partial progress. Return only after any worker acknowledges cancellation so it cannot write later. Cleanup operations must remain available while an event is pending.
 - Keep shared APIs portable. Obtain opaque OS evidence from `System.target!` and require it explicitly for Unix-only operations; do not add pure witness factories, codecs, or environment-based target detection.
 
@@ -348,7 +369,7 @@ Examples intentionally kept out of CI while an API or compiler blocker is tracke
 Generate platform docs from `platform/main.roc` (the package applications consume):
 
 ```sh
-ROC_DOCS_URL_ROOT=/basic-cli/main roc docs --output=generated-docs platform/main.roc
+roc docs --output=generated-docs platform/main.roc
 ```
 
 Preview generated docs locally:
@@ -358,4 +379,4 @@ cd generated-docs
 simple-http-server --nocache --index
 ```
 
-The `Release` workflow attaches `docs.tar.gz`, reconstructs the versioned docs site from release assets, deploys it to GitHub Pages, and opens a follow-up PR updating `Cargo.toml`, `Cargo.lock`, checked-in examples, and `nix/release.json`. The `Deploy docs to Pages` workflow reconstructs released docs and adds freshly generated `main` docs without committing generated HTML to the repository.
+The `Release` workflow attaches the generated docs to the release as `docs.tar.gz`.

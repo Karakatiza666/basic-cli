@@ -13,7 +13,7 @@ in
       passthru = old.passthru // {
         inherit tag source;
         compilerVersion = tag;
-        compilerCommit = "03dce412cc30ec237e4829b633f98549d01faf14";
+        compilerCommit = "010767593460d314ea4bb5a3bd459859c31672a0";
       };
       meta = old.meta // {
         changelog = "https://github.com/roc-lang/nightlies/releases/tag/${tag}";
