@@ -62,7 +62,13 @@ Env :: [].{
 	## Change the process current working directory.
 	##
 	## Returns `Err(InvalidCwd(err))` when the path cannot be used as a working
-	## directory. The process-wide change remains in effect until changed again.
+	## directory. The change remains in effect until changed again.
+	##
+	## The process has one working directory, so this affects all tasks: a relative
+	## path that another [Task](../Task/) uses at the same moment may mean the old
+	## or the new directory. Change it before starting tasks, or join paths
+	## instead, and give a child process its own with
+	## [`cwd`](../Cmd/#Cmd.Command.cwd).
 	set_cwd! : Path.Path => Try({}, [InvalidCwd(IOErr)])
 	set_cwd! = |path|
 		Host.env_set_cwd!(Path.to_raw(path))

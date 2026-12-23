@@ -1484,17 +1484,15 @@ pub extern "C" fn hosted_file_read_utf8(path: UnixBytesOrUtf8OrWindowsU16s) -> F
 // Buffered file readers
 //
 // The `Host.FileReader` backing `File.Reader` is represented by the generated
-// glue as `*mut u64`: a boxed u64 holding a raw `*mut BufReader<fs::File>`. The box is refcounted
+// glue as `*mut u64`: a boxed u64 holding a raw `*mut FileReader`. The box is refcounted
 // through resources::box_resource; allocator finalization closes the file on
 // the last release, including final releases performed by compiled Roc.
 // ----------------------------------------------------------------------------
 
-fn box_file_reader(reader: BufReader<fs::File>, roc_host: &RocHost) -> io::Result<*mut u64> {
-    resources::box_resource(reader, roc_host)
-}
-
-unsafe fn file_reader_ref<'a>(handle: *mut u64) -> &'a mut BufReader<fs::File> {
-    unsafe { resources::resource_mut(handle) }
+/// The cursor and buffer of a reader, for one call. The caller holds a reference
+/// to the handle until it has dropped this.
+unsafe fn take_file_reader<'a>(handle: *mut u64) -> park::Taken<'a, BufReader<fs::File>> {
+    unsafe { resources::resource_ref::<file_reader::FileReader>(handle) }.take()
 }
 
 fn release_file_reader(handle: *mut u64, roc_host: &RocHost) {
@@ -1513,12 +1511,7 @@ pub extern "C" fn hosted_file_open_reader(
     };
     match fs::File::open(&path) {
         Ok(file) => {
-            let reader = if capacity == 0 {
-                BufReader::new(file)
-            } else {
-                BufReader::with_capacity(capacity as usize, file)
-            };
-            match box_file_reader(reader, roc_host) {
+            match resources::box_resource(file_reader::FileReader::new(file, capacity), roc_host) {
                 Ok(handle) => try_file_reader_ok(handle),
                 Err(error) => try_file_reader_err(file_io_err_from_io(&error, roc_host)),
             }
@@ -1536,7 +1529,7 @@ pub extern "C" fn hosted_file_open_reader(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_file_read_line(handle: *mut u64) -> HostFileReadLineResult {
     let host = roc_host();
-    let result = file_reader::read_line(unsafe { file_reader_ref(handle) });
+    let result = file_reader::read_line(&mut *unsafe { take_file_reader(handle) });
     let result = file_reader_read_result(result, host);
     release_file_reader(handle, host);
     result
@@ -1551,7 +1544,7 @@ pub unsafe extern "C" fn hosted_file_read_until(
     delimiter: u8,
 ) -> HostFileReadUntilResult {
     let host = roc_host();
-    let result = file_reader::read_until(unsafe { file_reader_ref(handle) }, delimiter);
+    let result = file_reader::read_until(&mut *unsafe { take_file_reader(handle) }, delimiter);
     let result = file_reader_read_result(result, host);
     release_file_reader(handle, host);
     result
@@ -1566,7 +1559,7 @@ pub unsafe extern "C" fn hosted_file_read_up_to(
     count: u64,
 ) -> HostFileReadUpToResult {
     let host = roc_host();
-    let result = file_reader::read_up_to(unsafe { file_reader_ref(handle) }, count);
+    let result = file_reader::read_up_to(&mut *unsafe { take_file_reader(handle) }, count);
     let result = file_reader_read_result(result, host);
     release_file_reader(handle, host);
     result
@@ -1581,7 +1574,7 @@ pub unsafe extern "C" fn hosted_file_read_exactly(
     count: u64,
 ) -> HostFileReadExactlyResult {
     let host = roc_host();
-    let result = match file_reader::read_exactly(unsafe { file_reader_ref(handle) }, count) {
+    let result = match file_reader::read_exactly(&mut *unsafe { take_file_reader(handle) }, count) {
         Ok(bytes) => HostFileReadExactlyResult {
             tag: HostFileReadExactlyResultTag::Ok,
             payload: HostFileReadExactlyResultPayload {
@@ -1624,7 +1617,7 @@ pub unsafe extern "C" fn hosted_file_reader_position(
     handle: *mut u64,
 ) -> HostFileReaderPositionResult {
     let host = roc_host();
-    let result = match file_reader::position(unsafe { file_reader_ref(handle) }) {
+    let result = match file_reader::position(&mut *unsafe { take_file_reader(handle) }) {
         Ok(position) => try_file_size_ok(position),
         Err(error) => try_file_size_err(file_io_err_from_io(&error, host)),
     };
@@ -1648,7 +1641,7 @@ pub unsafe extern "C" fn hosted_file_reader_seek(
             CurrentOrEndOrStartTag::End => io::SeekFrom::End(*from.payload.end),
         }
     };
-    let result = match file_reader::seek(unsafe { file_reader_ref(handle) }, from) {
+    let result = match file_reader::seek(&mut *unsafe { take_file_reader(handle) }, from) {
         Ok(position) => try_file_size_ok(position),
         Err(error) => try_file_size_err(file_io_err_from_io(&error, host)),
     };
@@ -2261,25 +2254,38 @@ pub extern "C" fn roc_realloc(
 
 /// # Safety
 ///
-/// `bytes` must point to `len` readable bytes.
+/// `bytes` must point to `len` readable bytes of valid UTF-8.
 #[no_mangle]
 pub unsafe extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
-    unsafe { DefaultHandlers::roc_dbg(roc_host_ptr(), bytes, len) };
+    debug_line("[ROC DBG] ", unsafe {
+        std::slice::from_raw_parts(bytes, len)
+    });
 }
 
 /// # Safety
 ///
-/// `bytes` must point to `len` readable bytes.
+/// `bytes` must point to `len` readable bytes of valid UTF-8.
 #[no_mangle]
 pub unsafe extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
-    unsafe { DefaultHandlers::roc_expect_failed(roc_host_ptr(), bytes, len) };
+    debug_line("[ROC EXPECT] ", unsafe {
+        std::slice::from_raw_parts(bytes, len)
+    });
+}
+
+/// Like `Stderr.line!`, so that it is not mixed with the lines of other tasks,
+/// but also for a caller that has to stop.
+fn debug_line(prefix: &str, message: &[u8]) {
+    let line = [prefix.as_bytes(), message].concat();
+    let patience = std::time::Duration::from_secs(1);
+    // Nowhere is left to report that stderr does not work.
+    let _ = native_stdio::line_despite_signal(native_stdio::Stream::Stderr, &line, patience);
 }
 
 /// # Safety
 ///
-/// `bytes` must point to `len` readable bytes.
+/// `bytes` must point to `len` readable bytes of valid UTF-8.
 #[no_mangle]
 pub unsafe extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     // The default handler exits the process, so control never returns to

@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,13 @@ const ONE_STOP: u32 = 1 << 8;
 static CAUGHT: AtomicU8 = AtomicU8::new(0);
 static CHANGED: Wakers = Wakers::new();
 static SETUP: Mutex<()> = Mutex::new(());
+
+/// Hold this to change the handlers of signals that `catch` can replace. `tty`
+/// looks at a handler before it changes it, and another thread may be in
+/// `catch` meanwhile.
+pub(crate) fn lock_handlers() -> MutexGuard<'static, ()> {
+    SETUP.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Called by native handlers, so it may only touch the atomic.
 fn publish(bit: u8) {
@@ -160,7 +167,7 @@ pub(crate) fn catch(requested: u8) -> io::Result<()> {
     if requested == 0 {
         return Ok(());
     }
-    let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
+    let _setup = lock_handlers();
     sys::initialize()?;
     let old = CAUGHT.load(Ordering::Acquire);
     let additional = requested & !old;

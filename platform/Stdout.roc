@@ -7,6 +7,11 @@ import Host
 ## a closed pipe returns `Err(StdoutErr(BrokenPipe))`, and a pending caught
 ## signal returns `Err(Interrupted)`. When the process has no standard output
 ## handle, writes succeed without writing anything.
+##
+## Several tasks can write at once. Each call writes all of its text before
+## another one begins, so lines are not mixed. Only a call that is interrupted
+## while nobody reads the output (on Windows, any that is interrupted) can leave
+## part of its text.
 Stdout :: [].{
 
 	## Write a string to standard output followed by `\n`.

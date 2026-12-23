@@ -145,7 +145,13 @@ impl<T> Turn<T> {
                 value = self.value.lock() => Ok(self.taken(value)),
             }
         };
-        block_on(deadline, turn).unwrap_or_else(|| Err(io::ErrorKind::TimedOut.into()))
+        let turn = block_on(deadline, turn).unwrap_or_else(|| Err(io::ErrorKind::TimedOut.into()));
+        if turn.is_err() {
+            // The turn may have come just as the wait ended, and been free
+            // again unnoticed by those who wait in `poll_take`.
+            self.freed.wake();
+        }
+        turn
     }
 
     /// For cleanup, and for operations that a canceled caller still completes.
@@ -272,5 +278,27 @@ mod tests {
             drop(held);
             waiting.join().unwrap();
         });
+    }
+
+    #[test]
+    fn a_turn_that_nobody_wanted_any_more_wakes_a_readiness_check() {
+        // The one that waits is told to stop just as its turn comes.
+        for _ in 0..500 {
+            let turn = Turn::new(());
+            let held = turn.take(None).unwrap();
+            let token = crate::signals::Token::new();
+            std::thread::scope(|scope| {
+                scope.spawn(|| crate::signals::with_token(token.clone(), || drop(turn.take(None))));
+                let checking = scope.spawn(|| {
+                    let deadline = Some(Instant::now() + Duration::from_secs(5));
+                    block_on(deadline, poll_fn(|cx| turn.poll_take(cx).map(|_| ())))
+                });
+                std::thread::sleep(Duration::from_micros(200));
+                token.mark();
+                drop(held);
+                token.wake();
+                assert!(checking.join().unwrap().is_some());
+            });
+        }
     }
 }
