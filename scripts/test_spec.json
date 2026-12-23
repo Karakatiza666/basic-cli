@@ -1006,7 +1006,7 @@
         {
           "name": "same-rules-as-the-host",
           "args": ["{root}/tests/redirect-urls.txt"],
-          "contains": ["76 redirect URLs agree"]
+          "contains": ["86 redirect URLs agree"]
         }
       ]
     },

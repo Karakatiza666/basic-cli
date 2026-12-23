@@ -137,11 +137,8 @@ impl std::fmt::Display for Url {
 }
 impl Url {
     pub(crate) fn parse(input: &str) -> Result<Self, ParseErr> {
-        let (scheme, rest) = input.split_once("://").ok_or(if input.contains(':') {
-            MissingAuthority
-        } else {
-            MissingScheme
-        })?;
+        let (scheme, rest) = split_scheme(input).ok_or(MissingScheme)?;
+        let rest = rest.strip_prefix("//").ok_or(MissingAuthority)?;
         let scheme = match scheme.to_ascii_lowercase().as_str() {
             "http" => Scheme::Http,
             "https" => Scheme::Https,
@@ -178,15 +175,9 @@ impl Url {
                 }
             ));
         }
-        // A colon in the first path segment denotes a scheme, including those we reject.
-        if location
-            .split_once(':')
-            .is_some_and(|(before, _)| !before.contains(['/', '?', '#']))
-        {
+        // Including a scheme that we reject.
+        if split_scheme(location).is_some() {
             return Self::parse(location);
-        }
-        if location.contains("://") {
-            return Err(MissingScheme);
         }
         let (raw_path, query) = split_suffix(location);
         let path = component(raw_path, true)?;
@@ -214,6 +205,13 @@ impl Url {
     pub(crate) fn same_origin(&self, other: &Self) -> bool {
         self.scheme == other.scheme && self.host == other.host && self.port == other.port
     }
+}
+/// The scheme of `reference` and what follows its colon. A colon in the path, the query or the
+/// fragment ends no scheme.
+fn split_scheme(reference: &str) -> Option<(&str, &str)> {
+    reference
+        .split_once(':')
+        .filter(|(before, _)| !before.contains(['/', '?', '#']))
 }
 /// The path and query of `suffix`, leaving out its fragment.
 fn split_suffix(suffix: &str) -> (&str, Option<&str>) {

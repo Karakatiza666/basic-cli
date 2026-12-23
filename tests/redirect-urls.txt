@@ -19,7 +19,12 @@ http://h.example/a/b?q=1 -> /c? -> http://h.example/c?
 http://h.example -> c -> http://h.example/c
 http://h.example/a//b/../c -> d -> http://h.example/a/d
 http://h.example/a -> /x//y -> http://h.example/x/y
-http://h.example/a -> x?next=http://other.example/ -> MissingScheme
+http://h.example/a -> x?next=http://other.example/ -> http://h.example/x?next=http://other.example/
+https://h.example/a/b -> /login?next=http://other.example/&x=//y -> https://h.example/login?next=http://other.example/&x=//y
+http://h.example/a -> ?next=ftp://other.example/ -> http://h.example/a?next=ftp://other.example/
+http://h.example/a -> b#http://other.example/ -> http://h.example/b
+http://h.example/a -> b/http://other.example/ -> http://h.example/b/http:/other.example/
+http://h.example/a -> /http://other.example/ -> http://h.example/http:/other.example/
 http://h.example/a -> /x:y -> http://h.example/x:y
 http://h.example/a -> ./x:y -> http://h.example/x:y
 https://h.example:8443/a -> /c -> https://h.example:8443/c
@@ -54,6 +59,13 @@ http://h.example/a -> /b"c -> InvalidCharacter(34)
 http://h.example/a -> /b?<c> -> InvalidCharacter(60)
 http://h.example/a -> /b?c?d -> http://h.example/b?c?d
 http://h.example/a -> /b#c#d -> http://h.example/b
+
+# Only text before the first `/`, `?` or `#` is a scheme, and it always is one
+http://h.example/a -> http://other.example?next=/b:c -> http://other.example/?next=/b:c
+http://h.example/a -> //other.example?next=http://h.example/ -> http://other.example/?next=http://h.example/
+http://h.example/a -> x:y?next=http://other.example/ -> MissingAuthority
+http://h.example/a -> x.y://other.example/?next=http://h.example/ -> UnsupportedScheme("x.y")
+http://h.example/a -> ://other.example/ -> UnsupportedScheme("")
 
 # Rejected
 http://h.example/a -> ftp://h.example/b -> UnsupportedScheme("ftp")
