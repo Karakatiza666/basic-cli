@@ -24,6 +24,7 @@ mod listener;
 mod native_stdio;
 mod process_service;
 mod resources;
+mod runtime;
 mod signals;
 mod socket;
 mod unix_socket;
