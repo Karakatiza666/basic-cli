@@ -1,6 +1,7 @@
 import http.Header
 import http.Method
 import http.Request
+import IOErr
 import Resource
 import Tls
 import Url
@@ -11,7 +12,7 @@ InternalHttp :: [].{
 
 	## Transport errors returned by the host while sending a request, following
 	## its redirects or reading its body.
-	TransportErr : [Interrupted, Timeout, NetworkError, BadBody, Other(List(U8)), RedirectLimitExceeded(U64), InvalidRedirectUrl(Url.ParseErr), AmbiguousRedirectLocation, InsecureRedirect, TlsErr(Tls.Err), BadPem(Str)]
+	TransportErr : [Interrupted, Timeout, NetworkError(IOErr), BadBody, Other(List(U8)), RedirectLimitExceeded(U64), InvalidRedirectUrl(Url.ParseErr), AmbiguousRedirectLocation, InsecureRedirect, TlsErr(Tls.Err), BadPem(Str)]
 
 	# Generated Rust glue uses tuple headers at the host ABI boundary.
 	HostHeaderTuple : (Str, Str)

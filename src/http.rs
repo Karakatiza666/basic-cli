@@ -862,7 +862,7 @@ pub unsafe extern "C" fn hosted_http_pending_result(
 ///
 /// As `hosted_http_pending_result`.
 unsafe fn http_pending_result(handle: *mut u64, roc_host: &RocHost) -> HostHttpPendingResultResult {
-    let exchange = unsafe { resources::resource_ref::<Exchange>(handle) };
+    let exchange = unsafe { resources::resource_mut::<Exchange>(handle) };
     let result = match exchange.result(roc_host) {
         Ok(response) => HostHttpPendingResultResult {
             payload: HostHttpPendingResultResultPayload {
@@ -918,7 +918,7 @@ pub unsafe extern "C" fn hosted_http_read_body(
     amount: ChunkOrToEnd,
 ) -> HostHttpReadBodyResult {
     let roc_host = roc_host();
-    let body = unsafe { resources::resource_ref::<StreamingBody>(handle) };
+    let body = unsafe { resources::resource_mut::<StreamingBody>(handle) };
     let result = match amount.tag {
         ChunkOrToEndTag::Chunk => match body.read_chunk() {
             Ok(Some(chunk)) => read_body_ok(&chunk, roc_host),
@@ -2624,7 +2624,7 @@ mod tests {
         // The default roots do not, and the failure names its cause rather
         // than arriving as `Failure::Other`.
         assert_eq!(
-            failure_of(https_get("localhost", &Trust::Default)),
+            failure_of(https_get("localhost", &Trust::Bundled)),
             ("localhost".to_string(), Reason::UnknownIssuer)
         );
 
@@ -2708,9 +2708,10 @@ mod tests {
         trust: Trust,
         host: &RocHost,
     ) -> HostHttpStartResult {
-        type TrustTag = AddPemOrDangerAcceptInvalidCertsOrDefaultTag;
-        type TrustPayload = AddPemOrDangerAcceptInvalidCertsOrDefaultPayload;
+        type TrustTag = AddPemOrBundledOrDangerAcceptInvalidCertsOrSystemTag;
+        type TrustPayload = AddPemOrBundledOrDangerAcceptInvalidCertsOrSystemPayload;
         let (tag, payload) = match trust {
+            Trust::System => (TrustTag::System, TrustPayload { system: [] }),
             Trust::AddPem(pem) => (
                 TrustTag::AddPem,
                 TrustPayload {
@@ -2723,7 +2724,7 @@ mod tests {
                     danger_accept_invalid_certs: [],
                 },
             ),
-            Trust::Default => (TrustTag::Default, TrustPayload { default: [] }),
+            Trust::Bundled => (TrustTag::Bundled, TrustPayload { bundled: [] }),
         };
         http_start(
             roc_request(3, "", uri, &[], host),
@@ -2733,7 +2734,7 @@ mod tests {
                     tag: AfterOrNoTimeoutTag::NoTimeout,
                 },
                 max_redirects: 0,
-                trust: AddPemOrDangerAcceptInvalidCertsOrDefault { payload, tag },
+                trust: AddPemOrBundledOrDangerAcceptInvalidCertsOrSystem { payload, tag },
                 body,
                 queue,
             },
@@ -2764,7 +2765,7 @@ mod tests {
     }
 
     fn body_of(response: &HostHttpPendingResultOk) -> &'static mut StreamingBody {
-        unsafe { resources::resource_ref::<StreamingBody>(response.body) }
+        unsafe { resources::resource_mut::<StreamingBody>(response.body) }
     }
 
     #[test]
@@ -2774,7 +2775,7 @@ mod tests {
         for queue in [false, true] {
             let uri = server.uri("/");
             let started_result =
-                hosted_start(&uri, CollectOrStream::Collect, queue, Trust::Default, &host);
+                hosted_start(&uri, CollectOrStream::Collect, queue, Trust::Bundled, &host);
             let handle = started(started_result);
             for _ in 0..2 {
                 let response = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
@@ -2801,7 +2802,7 @@ mod tests {
                 .unwrap();
             assert!(peer_closed(&mut stream));
         });
-        let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Default, &host);
+        let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Bundled, &host);
         let handle = started(start);
         let first = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
         let second = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
@@ -2821,9 +2822,9 @@ mod tests {
                 .unwrap();
             assert!(peer_closed(&mut stream));
         });
-        let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Default, &host);
+        let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Bundled, &host);
         let handle = started(start);
-        let exchange = unsafe { resources::resource_ref::<Exchange>(handle) };
+        let exchange = unsafe { resources::resource_mut::<Exchange>(handle) };
         runtime::handle().block_on(poll_fn(|cx| exchange.poll_ready(cx)));
         resources::release(handle, &host);
         server.join().unwrap();
@@ -2835,14 +2836,14 @@ mod tests {
         let server = Server::http(|_, stream| ok(stream));
         let uri = server.uri("/");
         let signal = PendingSignal::new();
-        let blocking = hosted_start(&uri, CollectOrStream::Collect, false, Trust::Default, &host);
+        let blocking = hosted_start(&uri, CollectOrStream::Collect, false, Trust::Bundled, &host);
         assert_eq!(blocking.tag, HostHttpStartResultTag::Err);
         assert_eq!(unsafe { blocking.payload.err.tag }, HttpErrTag::Interrupted);
         thread::sleep(Duration::from_millis(50));
         assert_eq!(server.connections(), 0);
 
         // `start!` sends, and only its wait is interrupted.
-        let start = hosted_start(&uri, CollectOrStream::Collect, true, Trust::Default, &host);
+        let start = hosted_start(&uri, CollectOrStream::Collect, true, Trust::Bundled, &host);
         let handle = started(start);
         assert_eq!(
             hosted_result(handle, &host).err(),
@@ -2864,7 +2865,7 @@ mod tests {
         // The PEM is reported for plain HTTP too, so a bad CA file does not hide behind it.
         for (uri, trust, expected) in [
             (server.uri("/"), pem(), None),
-            (server.uri("/"), Trust::Default, Some(HttpErrTag::TlsErr)),
+            (server.uri("/"), Trust::Bundled, Some(HttpErrTag::TlsErr)),
             (server.uri("/"), bad(), Some(HttpErrTag::BadPem)),
             (
                 "http://127.0.0.1:1/".into(),

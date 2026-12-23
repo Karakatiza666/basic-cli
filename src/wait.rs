@@ -9,7 +9,7 @@
 //! resource with the given `Context`. If it also becomes ready at some moment
 //! without a wake of its own, add that moment to `due`.
 use crate::http::{Exchange, StreamingBody};
-use crate::resources::resource_ref;
+use crate::resources::{resource_mut, resource_ref};
 use crate::roc_host;
 use crate::roc_platform_abi::*;
 use crate::socket::Goal;
@@ -20,8 +20,8 @@ use std::pin::pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-type Source = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead;
-type SourceTag = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag;
+type Source = AlwaysOrAtOrChildReadOrHttpBodyOrHttpPendingOrTaskDoneOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead;
+type SourceTag = AlwaysOrAtOrChildReadOrHttpBodyOrHttpPendingOrTaskDoneOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag;
 
 /// When a source becomes ready by time alone. `None` is never.
 fn due(source: &Source) -> Option<Instant> {
@@ -31,7 +31,7 @@ fn due(source: &Source) -> Option<Instant> {
             .checked_add(Duration::from_nanos(unsafe { *source.payload.at })),
         // The request deadline ends a body also when nothing arrives.
         SourceTag::HttpBody => {
-            unsafe { resource_ref::<StreamingBody>(*source.payload.http_body) }.deadline()
+            unsafe { resource_mut::<StreamingBody>(*source.payload.http_body) }.deadline()
         }
         _ => None,
     }
@@ -47,26 +47,33 @@ fn poll_source(source: &Source, cx: &mut Context<'_>) -> Poll<()> {
         match source.tag {
             SourceTag::Always => Poll::Ready(()),
             SourceTag::At => Poll::Pending,
+            SourceTag::TaskDone => {
+                resource_ref::<crate::task::TaskHandle>(*source.payload.task_done).poll_ended(cx)
+            }
+            SourceTag::ChildRead => {
+                resource_ref::<crate::process_service::Child>(*source.payload.child_read)
+                    .poll_readable(cx)
+            }
             SourceTag::HttpPending => {
-                resource_ref::<Exchange>(*source.payload.http_pending).poll_ready(cx)
+                resource_mut::<Exchange>(*source.payload.http_pending).poll_ready(cx)
             }
             SourceTag::HttpBody => {
-                resource_ref::<StreamingBody>(*source.payload.http_body).poll_ready(cx)
+                resource_mut::<StreamingBody>(*source.payload.http_body).poll_ready(cx)
             }
             SourceTag::TcpAccept => {
-                resource_ref::<crate::listener::Listener>(*source.payload.tcp_accept).poll_ready(cx)
+                resource_mut::<crate::listener::Listener>(*source.payload.tcp_accept).poll_ready(cx)
             }
             SourceTag::TcpRead => {
                 let read = &source.payload.tcp_read;
-                resource_ref::<crate::tcp::Connection>(read._0).poll_ready(goal(&read._1), cx)
+                resource_mut::<crate::tcp::Connection>(read._0).poll_ready(goal(&read._1), cx)
             }
             SourceTag::UnixAccept => {
-                resource_ref::<crate::unix_socket::Listener>(*source.payload.unix_accept)
+                resource_mut::<crate::unix_socket::Listener>(*source.payload.unix_accept)
                     .poll_ready(cx)
             }
             SourceTag::UnixRead => {
                 let read = &source.payload.unix_read;
-                resource_ref::<crate::unix_socket::Connection>(read._0)
+                resource_mut::<crate::unix_socket::Connection>(read._0)
                     .poll_ready(goal(&read._1), cx)
             }
         }
@@ -93,7 +100,7 @@ fn goal(goal: &BytesOrExactlyOrUntil) -> Goal {
 fn skip_queue(sources: &[Source]) {
     // SAFETY: as in `poll_source`.
     let request =
-        |source: &Source| unsafe { resource_ref::<Exchange>(*source.payload.http_pending) };
+        |source: &Source| unsafe { resource_mut::<Exchange>(*source.payload.http_pending) };
     let mut requests = sources
         .iter()
         .filter(|source| source.tag == SourceTag::HttpPending);
@@ -162,7 +169,7 @@ pub extern "C" fn hosted_wait_any(sources: RocList<Source>) -> HostWaitAnyResult
     let result = wait_any(sources.as_slice());
     // Only now, outside `block_on`: the list may hold the last references.
     unsafe {
-        decref_list_of_always_or_at_or_http_body_or_http_pending_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(
+        decref_list_of_always_or_at_or_child_read_or_http_body_or_http_pending_or_task_done_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(
             sources,
             roc_host(),
         )
@@ -188,7 +195,7 @@ pub(crate) mod testing {
     use super::*;
 
     type Payload =
-        AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
+        AlwaysOrAtOrChildReadOrHttpBodyOrHttpPendingOrTaskDoneOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
 
     /// The index of the source that ends a wait for these requests, or then
     /// these bodies, or then `after`.
@@ -232,9 +239,9 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
 
     type Payload =
-        AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
+        AlwaysOrAtOrChildReadOrHttpBodyOrHttpPendingOrTaskDoneOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
     type TcpReadPayload =
-        AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload;
+        AlwaysOrAtOrChildReadOrHttpBodyOrHttpPendingOrTaskDoneOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload;
 
     const ALWAYS: Source = Source {
         payload: Payload { always: [] },
@@ -416,7 +423,7 @@ mod tests {
             let (listener, address) = listen_on_loopback();
             let listener = box_resource(listener, &host).unwrap();
             assert_eq!(wait_any(&[accept(listener), after(20)]), Ok(1));
-            unsafe { resource_ref::<crate::listener::Listener>(listener) }.close();
+            unsafe { resource_mut::<crate::listener::Listener>(listener) }.close();
             assert_eq!(wait_any(&[accept(listener), after(10_000)]), Ok(0));
             // The registration does not keep the port.
             drop(TcpListener::bind(address).unwrap());

@@ -127,7 +127,7 @@ enum Reply {
 }
 
 /// A request and where its answer goes. Dropping it unanswered is a `503`.
-struct Exchange {
+pub(crate) struct Exchange {
     request: Request,
     reply: oneshot::Sender<Reply>,
 }
@@ -948,10 +948,61 @@ pub extern "C" fn hosted_http_server_listen(
     }
 }
 
+/// TODO(server): the body of a `Stream` reply.
+pub(crate) struct BodyWriter;
+
 #[no_mangle]
 pub extern "C" fn hosted_http_server_next(handle: *mut u64) -> HostHttpServerNextResult {
     let roc_host = roc_host();
-    let request = unsafe { resources::resource_ref::<Server>(handle) }.next();
+    let _ = (handle, roc_host);
+    todo!("exchanges")
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_reply(_handle: *mut u64, _reply: FailOrRespondOrServeDir) {
+    todo!("exchanges")
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_spawn(
+    _scope: *mut u64,
+    _handle: *mut u64,
+    _body: RocErasedCallable,
+) {
+    todo!("HttpServer.start!: use `crate::task::spawn`")
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_stream(
+    _handle: *mut u64,
+    _response: RocResponse,
+) -> HostHttpExchangeStreamResult {
+    todo!("Stream")
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_upgrade(
+    _handle: *mut u64,
+    _response: RocResponse,
+) -> HostHttpExchangeUpgradeResult {
+    todo!("Upgrade")
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_body_write(
+    _handle: *mut u64,
+    _bytes: RocListWith<u8, false>,
+) -> HostHttpBodyWriteResult {
+    todo!("Stream")
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_body_end(_handle: *mut u64, _end: CompleteOrCut) {
+    todo!("Stream")
+}
+
+/* TODO(server): the parts of the former hosted functions, to reuse.
+    let request = unsafe { resources::resource_mut::<Server>(handle) }.next();
     resources::release(handle, roc_host);
     let Some(request) = request else {
         return HostHttpServerNextResult {
@@ -1012,13 +1063,15 @@ fn convert_reply(reply: FailOrRespondOrServeDir, roc_host: &RocHost) -> Result<R
 #[no_mangle]
 pub extern "C" fn hosted_http_server_reply(handle: *mut u64, reply: FailOrRespondOrServeDir) {
     let roc_host = roc_host();
-    let server = unsafe { resources::resource_ref::<Server>(handle) };
+    let server = unsafe { resources::resource_mut::<Server>(handle) };
     match convert_reply(reply, roc_host) {
         Ok(reply) => server.reply(reply),
         Err(problem) => server.fail(&problem),
     }
     resources::release(handle, roc_host);
 }
+
+*/
 
 #[cfg(test)]
 mod tests {

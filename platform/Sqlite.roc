@@ -85,6 +85,12 @@ Sqlite :: [].{
 
 	## A connection to one database.
 	##
+	## It belongs to the [Task] that opened it, or to `main!`. In any other task
+	## every method, [Db.rows] included, fails with `Err(SqliteErr(OtherTask))`
+	## and leaves the connection as it is. Open a connection for each task that
+	## needs one; with several writers, use WAL mode and `busy_timeout`. Queries
+	## and decoders are plain values that all tasks can use.
+	##
 	## The connection closes when the last reference to the `Db` and to every
 	## unfinished [Db.rows] stream made from it is released.
 	## [`Db.close!`](#Sqlite.Db.close!) closes it earlier and reports any close
@@ -113,7 +119,8 @@ Sqlite :: [].{
 		close! = |db|
 			match Host.sqlite_close!(db.host) {
 				Ok({}) => Ok({})
-				Err(failure) => Err(SqliteErr(failed(failure)))
+				Err(Failed(failure)) => Err(SqliteErr(failed(failure)))
+				Err(OtherTask) => Err(SqliteErr(OtherTask))
 			}
 
 		## Run one statement that returns no rows, such as an `INSERT`,
@@ -470,6 +477,7 @@ Sqlite :: [].{
 		WrongParamCount({ expected : U64, given : U64 }),
 		ReturnsRows,
 		MultipleStatements,
+		OtherTask,
 	].{
 
 		## Compare two errors, so results that contain one work with `==`.
@@ -485,6 +493,7 @@ Sqlite :: [].{
 				WrongParamCount({ expected, given }) => "wrong number of parameter values: the statement needs ${expected.to_str()}, but ${given.to_str()} were given"
 				ReturnsRows => "the statement returns rows; run it with query_one!, query_all! or rows"
 				MultipleStatements => "the SQL text holds more than one statement; run it with execute_script!"
+				OtherTask => "the connection belongs to the task that opened it"
 			}
 	}
 
@@ -791,6 +800,7 @@ next_cells! = |cursor|
 		Err(Done) => Err(Done)
 		Err(Interrupted) => Err(Interrupted)
 		Err(Closed) => Err(Closed)
+		Err(OtherTask) => Err(SqliteErr(OtherTask))
 		Err(Failed(failure)) => Err(SqliteErr(failed(failure)))
 	}
 
@@ -816,6 +826,7 @@ widen_problem = |problem|
 		WrongParamCount(counts) => SqliteErr(WrongParamCount(counts))
 		ReturnsRows => SqliteErr(ReturnsRows)
 		MultipleStatements => SqliteErr(MultipleStatements)
+		OtherTask => SqliteErr(OtherTask)
 	}
 
 failed : InternalSqlite.Failure -> Sqlite.Err

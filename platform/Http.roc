@@ -1,5 +1,6 @@
 import Duration
 import Host
+import IOErr
 import InternalHttp
 import InternalWait
 import Resource
@@ -32,7 +33,7 @@ import http.Response
 ##
 ## Requests use HTTP/1 only, and request bodies are sent in full (not
 ## streamed). HTTPS validates server certificates using [Tls.Trust] defaults
-## (bundled WebPKI roots, ignoring the OS trust store and `SSL_CERT_FILE`).
+## (the operating system's roots; `SSL_CERT_FILE` and `SSL_CERT_DIR` replace them).
 ##
 ## Connections are reused: a finished request without a body leaves its
 ## connection open for up to 30 seconds for the next one to the same scheme, host,
@@ -52,6 +53,9 @@ Http :: [].{
 	## Failures while sending a request, reading its body, or following redirects.
 	##
 	## - `Timeout`: the request deadline or streaming `idle_timeout` expired.
+	## - `NetworkError(err)`: the server could not be reached or the connection
+	##   failed, with the same causes as [`Tcp.connect!`](../Tcp/#Tcp.connect!), such
+	##   as `ConnectionRefused` or `NotFound` for a name that does not resolve.
 	## - `BadBody`: the response body stream failed or ended prematurely.
 	## - `Other(bytes)`: another transport or protocol error message (UTF-8).
 	## - `RedirectLimitExceeded(max)`: more than `max` redirects were received.
@@ -62,7 +66,7 @@ Http :: [].{
 	##   may be a redirect hop.
 	## - `BadPem(message)`: unusable `AddPem` trust roots, reported before any
 	##   network activity.
-	TransportErr : [Timeout, NetworkError, BadBody, Other(List(U8)), RedirectLimitExceeded(U64), InvalidRedirectUrl(Url.ParseErr), AmbiguousRedirectLocation, InsecureRedirect, TlsErr(Tls.Err), BadPem(Str)]
+	TransportErr : [Timeout, NetworkError(IOErr), BadBody, Other(List(U8)), RedirectLimitExceeded(U64), InvalidRedirectUrl(Url.ParseErr), AmbiguousRedirectLocation, InsecureRedirect, TlsErr(Tls.Err), BadPem(Str)]
 
 	## Options for [`Http.send!`](#Http.send!) and the buffered request helpers.
 	## `{}` selects the defaults.
@@ -79,7 +83,7 @@ Http :: [].{
 	##
 	## `tls` chooses which server certificates HTTPS accepts on the first request
 	## and on every redirect hop, including cross-origin hops; `{}` uses the
-	## bundled WebPKI roots.
+	## operating system's roots.
 	SendOptions := { max_redirects : U64 ?? 0, tls : Tls.Options ?? {} }
 
 	## Validate and send an HTTP request, buffering the full response body in memory.
@@ -441,7 +445,7 @@ transport_error = |error|
 	match error {
 		Interrupted => Interrupted
 		Timeout => HttpErr(Timeout)
-		NetworkError => HttpErr(NetworkError)
+		NetworkError(err) => HttpErr(NetworkError(err))
 		BadBody => HttpErr(BadBody)
 		Other(message) => HttpErr(Other(message))
 		RedirectLimitExceeded(max) => HttpErr(RedirectLimitExceeded(max))
@@ -497,7 +501,7 @@ begin! = |request, options, body, turn, finish!| {
 
 expect Http.SendOptions.{}.max_redirects == 0
 expect Http.StreamingOptions.{}.max_redirects == 0
-expect Http.SendOptions.{}.tls.trust == Default
+expect Http.SendOptions.{}.tls.trust == System
 expect Http.StreamingOptions.{ tls: { trust: DangerAcceptInvalidCerts } }.tls.trust == DangerAcceptInvalidCerts
 
 ## Apply request defaults once, before redirect rewriting can remove body headers.

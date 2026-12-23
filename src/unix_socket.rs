@@ -94,7 +94,7 @@ fn with_connection<T>(
     roc_host: &RocHost,
     operation: impl FnOnce(&mut Connection) -> T,
 ) -> T {
-    let result = operation(unsafe { crate::resources::resource_ref::<Connection>(handle) });
+    let result = operation(unsafe { crate::resources::resource_mut::<Connection>(handle) });
     crate::resources::release(handle, roc_host);
     result
 }
@@ -340,7 +340,7 @@ pub extern "C" fn hosted_unix_socket_accept(
     wait: AfterOrNoTimeout,
 ) -> HostUnixSocketAcceptResult {
     let host = roc_host();
-    let listener = unsafe { crate::resources::resource_ref::<Listener>(handle) };
+    let listener = unsafe { crate::resources::resource_mut::<Listener>(handle) };
     let wait = match wait.tag {
         AfterOrNoTimeoutTag::After => Some(unsafe { *wait.payload.after }),
         AfterOrNoTimeoutTag::NoTimeout => None,
@@ -386,7 +386,7 @@ pub extern "C" fn hosted_unix_socket_listener_close(
     handle: *mut u64,
 ) -> HostUnixSocketListenerCloseResult {
     let host = roc_host();
-    unsafe { crate::resources::resource_ref::<Listener>(handle) }
+    unsafe { crate::resources::resource_mut::<Listener>(handle) }
         .socket
         .take();
     crate::resources::release(handle, host);

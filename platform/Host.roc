@@ -27,6 +27,8 @@ Host :: [].{
 		output_limit : [NoLimit, MaxBytes(U64)],
 		pending_limit : U64,
 		manage_tree : Bool,
+		pause_when_full : Bool,
+		end_with_parent : Bool,
 		envs : List(NativeOsStr),
 		program : NativeOsStr,
 	}
@@ -73,12 +75,12 @@ Host :: [].{
 	sleep_nanos! : U64 => Try({}, [Interrupted])
 
 	sqlite_open! : NativePath, [ReadWriteCreate, ReadWrite, ReadOnly], U64 => Try(Resource.SqliteDb, [Interrupted, Failed(InternalSqlite.Failure)])
-	sqlite_close! : Resource.SqliteDb => Try({}, InternalSqlite.Failure)
+	sqlite_close! : Resource.SqliteDb => Try({}, [OtherTask, Failed(InternalSqlite.Failure)])
 	sqlite_execute! : Resource.SqliteDb, Str, List(InternalSqlite.Value) => Try({}, InternalSqlite.Problem)
 	sqlite_execute_script! : Resource.SqliteDb, Str => Try({}, InternalSqlite.Problem)
 	sqlite_query! : Resource.SqliteDb, Str, List(InternalSqlite.Value) => Try(Resource.SqliteRows, InternalSqlite.Problem)
 	sqlite_columns! : Resource.SqliteRows => List(Str)
-	sqlite_next! : Resource.SqliteRows => Try(List(InternalSqlite.Cell), [Done, Closed, Interrupted, Failed(InternalSqlite.Failure)])
+	sqlite_next! : Resource.SqliteRows => Try(List(InternalSqlite.Cell), [Done, Closed, Interrupted, OtherTask, Failed(InternalSqlite.Failure)])
 
 	stderr_line! : Str => Try({}, [Interrupted, StderrErr(IOErr)])
 	stderr_write! : Str => Try({}, [Interrupted, StderrErr(IOErr)])
@@ -182,8 +184,8 @@ Host :: [].{
 	# next non-empty chunk of at most 64 KiB, `ToEnd(max)` is everything unread,
 	# or `ReadLimitExceeded` once more than `max` bytes of it have arrived.
 	http_read_body! : Resource.HttpResponse, [Chunk, ToEnd(U64)] => Try(List(U8), [EndOfBody, ReadLimitExceeded, HttpErr(InternalHttp.TransportErr)])
-	signal_catch! : List([Interrupt, Terminate(System.Unix), User1(System.Unix), User2(System.Unix), WindowResize(System.Unix)]) => Try({}, [SignalErr(IOErr)])
-	signal_poll! : () => List([Interrupt, Terminate, User1, User2, WindowResize])
+	signal_catch! : List([Interrupt, Terminate(System.Unix), Hangup(System.Unix), User1(System.Unix), User2(System.Unix), WindowResize(System.Unix)]) => Try({}, [SignalErr(IOErr)])
+	signal_poll! : () => List([Interrupt, Terminate, Hangup, User1, User2, WindowResize])
 	signal_interrupted_exit_code! : () => I32
 
 	ExecFailure : [Interrupted, Failed(IOErr)]
@@ -211,16 +213,56 @@ Host :: [].{
 	# reading of `monotonic_now!`. A `ReadGoal` names the read that must not
 	# wait: `Bytes` is `read_up_to`, and `Until` is `read_until` or `read_line`.
 	ReadGoal : [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]
-	WaitFor : [HttpPending(Resource.HttpPending), HttpBody(Resource.HttpResponse), Always, At(U64), TcpAccept(Resource.TcpListener), TcpRead(Resource.TcpConnection, ReadGoal), UnixAccept(Resource.UnixSocketListener), UnixRead(Resource.UnixSocketConnection, ReadGoal)]
+	WaitFor : [ChildRead(Resource.Child), TaskDone(Resource.Task), HttpPending(Resource.HttpPending), HttpBody(Resource.HttpResponse), Always, At(U64), TcpAccept(Resource.TcpListener), TcpRead(Resource.TcpConnection, ReadGoal), UnixAccept(Resource.UnixSocketListener), UnixRead(Resource.UnixSocketConnection, ReadGoal)]
 	wait_any! : List(WaitFor) => Try(U64, [Interrupted, NoSources])
 
 	# The HTTP server behind `HttpServer`. `http_server_next!` waits for the next
-	# complete request, and `http_server_reply!` answers the request it returned
-	# last. `Fail` and a reply that cannot be sent as given are answered with a
-	# bare 500 and described on stderr.
+	# complete request. Its exchange takes one answer: a reply, a stream or an
+	# upgrade. Released without one, it is answered with a bare 500. `Fail` and a
+	# response that cannot be sent as given are described on stderr too.
 	HttpServerRequest : { method : Str, uri : Str, headers : List(InternalHttp.HostHeaderTuple), body : List(U8) }
-	HttpServerReply : [Respond(InternalHttp.ResponseToHost), ServeDir(NativePath), Fail(Str)]
+	HttpServerNext : { request : HttpServerRequest, exchange : Resource.HttpExchange }
+	HttpServerReply : [Respond(InternalHttp.ResponseToHost), ServeDir({ directory : NativePath, headers : List(InternalHttp.HostHeaderTuple) }), Fail(Str)]
 	http_server_listen! : Str, U16, U64, U64 => Try({ server : Resource.HttpServer, port : U16 }, [HttpServerErr(IOErr)])
-	http_server_next! : Resource.HttpServer => Try(HttpServerRequest, [Interrupted])
-	http_server_reply! : Resource.HttpServer, HttpServerReply => {}
+	http_server_next! : Resource.HttpServer => Try(HttpServerNext, [Interrupted])
+	http_exchange_reply! : Resource.HttpExchange, HttpServerReply => {}
+	# Send the head and what `ResponseToHost.body` holds. `Interrupted`: there is
+	# nobody to write to, because the client has gone, the request was `HEAD`, or
+	# the response was unusable and has been reported.
+	http_exchange_stream! : Resource.HttpExchange, InternalHttp.ResponseToHost => Try(Resource.HttpBodyWriter, [Interrupted])
+	http_exchange_upgrade! : Resource.HttpExchange, InternalHttp.ResponseToHost => Try(Resource.TcpConnection, [Interrupted])
+	# Run the closure in a task of the scope that is canceled when the client goes.
+	# If the system gives no thread, the request is answered with a 503.
+	http_exchange_spawn! : Resource.TaskScope, Resource.HttpExchange, Box((Resource.TaskScope => {})) => {}
+	http_body_write! : Resource.HttpBodyWriter, List(U8) => Try({}, [Interrupted])
+	http_body_end! : Resource.HttpBodyWriter, [Complete, Cut] => {}
+
+	child_stop! : Resource.Child, U64 => Try({}, [Closed, CmdErr(CmdErr)])
+
+	# Tasks: see `src/task.rs`. A type variable appears only inside a `Box`: the
+	# host passes such a value on and never looks inside.
+	scope_open! : () => Resource.TaskScope
+	scope_close! : Resource.TaskScope => {}
+	# The closure gets the scope that belongs to the task, and leaves its result
+	# with `task_finish!`, as a thunk so that the host can drop one nobody takes.
+	task_spawn! : Resource.TaskScope, Box((Resource.TaskScope => {})) => Resource.Task
+	task_finish! : Box(({} -> a)) => {}
+	task_join! : Resource.Task => Try([Ended, NeverBegan], [Interrupted])
+	# Only after `task_join!` returned `Ended`. It can be called again.
+	task_result! : Resource.Task => Box(({} -> a))
+	task_cancel! : Resource.Task => {}
+
+	# Shared values. `cell_take!` locks the cell until `cell_put!` or
+	# `cell_put_back!` on the same thread, with only pure code in between.
+	# `cell_take_new!` first waits for a version other than the one seen.
+	cell_new! : Box(a), Box(({} => {})) => Resource.Cell
+	# The value of the cell whose `drop!` closure the host is running.
+	cell_dying! : () => Box(a)
+	cell_take! : Resource.Cell => Box(a)
+	cell_put! : Resource.Cell, Box(a) => {}
+	cell_put_back! : Resource.Cell, Box(a) => {}
+	cell_take_new! : Resource.Cell, [Unseen, Version(U64)], [Never, At(U64)] => Try({ value : Box(a), version : U64 }, [Interrupted, TimedOut])
+
+	# Sort the `CERTIFICATE` sections of PEM bytes into usable and refused ones.
+	pem_check! : List(U8) => { usable : List(U8), refused : List({ number : U64, why : Str }) }
 }

@@ -162,7 +162,7 @@ pub extern "C" fn hosted_tcp_listen(
 #[no_mangle]
 pub extern "C" fn hosted_tcp_local_port(handle: *mut u64) -> HostTcpLocalPortResult {
     let host = roc_host();
-    let listener = unsafe { resources::resource_ref::<Listener>(handle) };
+    let listener = unsafe { resources::resource_mut::<Listener>(handle) };
     let port = listener.socket().and_then(|socket| {
         Ok(socket
             .local_addr()?
@@ -198,7 +198,7 @@ pub extern "C" fn hosted_tcp_accept(
         AfterOrNoTimeoutTag::After => Some(unsafe { *wait.payload.after }),
         AfterOrNoTimeoutTag::NoTimeout => None,
     };
-    let listener = unsafe { resources::resource_ref::<Listener>(handle) };
+    let listener = unsafe { resources::resource_mut::<Listener>(handle) };
     let connection = listener.accept(wait_nanos).and_then(|stream| {
         crate::tcp::connection_result(Ok(stream), host).map_err(ListenerError::Io)
     });
@@ -223,7 +223,7 @@ pub extern "C" fn hosted_tcp_accept(
 #[no_mangle]
 pub extern "C" fn hosted_tcp_listener_close(handle: *mut u64) -> HostTcpListenerCloseResult {
     let host = roc_host();
-    let listener = unsafe { resources::resource_ref::<Listener>(handle) };
+    let listener = unsafe { resources::resource_mut::<Listener>(handle) };
     listener.close();
     resources::release(handle, host);
     HostTcpListenerCloseResult {

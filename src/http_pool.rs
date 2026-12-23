@@ -757,11 +757,11 @@ mod tests {
         // taking, and is not taken.
         get(&Trust::DangerAcceptInvalidCerts).unwrap();
         assert_eq!(pool.idle(), 1);
-        assert!(rejected(&Trust::Default));
+        assert!(rejected(&Trust::Bundled));
         let pem = Trust::AddPem(LOCALHOST_PEM.to_vec());
         get(&pem).unwrap();
         assert_eq!(pool.idle(), 1);
-        assert!(rejected(&Trust::Default));
+        assert!(rejected(&Trust::Bundled));
         assert_eq!(server.connections(), 4);
 
         get(&pem).unwrap();

@@ -13,30 +13,34 @@ import System
 ## If `main!` returns `Err(Interrupted)`, the platform restores terminal raw
 ## mode and exits with `128 + signal` on Unix (defaulting to `130` if no signal
 ## is still pending) or `130` on Windows. When multiple signals are pending on
-## Unix, exit-code precedence is `Terminate`, `Interrupt`, `User1`, `User2`,
+## Unix, exit-code precedence is `Terminate`, `Interrupt`, `Hangup`, `User1`, `User2`,
 ## `WindowResize`. Forced termination (`SIGKILL` on Unix, `TerminateProcess` on
 ## Windows) cannot be caught.
 Signal :: [].{
 
 	## A signal kind reported by [`poll!`](#Signal.poll!).
-	Kind : [Interrupt, Terminate, User1, User2, WindowResize]
+	Kind : [Interrupt, Terminate, Hangup, User1, User2, WindowResize]
 
 	## A signal to catch with [`catch!`](#Signal.catch!).
 	##
 	## `Interrupt` is available on all supported platforms; the Unix-only
 	## signals require a [System.Unix] witness.
-	Request : [Interrupt, Terminate(System.Unix), User1(System.Unix), User2(System.Unix), WindowResize(System.Unix)]
+	Request : [Interrupt, Terminate(System.Unix), Hangup(System.Unix), User1(System.Unix), User2(System.Unix), WindowResize(System.Unix)]
 
 	## Register signals to catch for the lifetime of this process.
 	##
 	## - `Interrupt` catches `SIGINT` on Unix and Ctrl-C on Windows.
 	## - `Terminate(unix)` catches `SIGTERM` (including systemd's default stop signal).
+	## - `Hangup(unix)` catches `SIGHUP`, sent when the terminal closes. A program
+	##   started with SIGHUP ignored, as `nohup` does, keeps ignoring it.
 	## - `User1(unix)` and `User2(unix)` catch `SIGUSR1` and `SIGUSR2`.
 	## - `WindowResize(unix)` catches `SIGWINCH`.
 	##
 	## Passing an empty list or repeating an already-caught signal does nothing.
 	## Repeated deliveries of the same signal coalesce into one pending event and
-	## never force process exit.
+	## do not end the process, with one exception: while `main!` waits in
+	## [`Task.scope!`](../Task/#Task.scope!) for tasks that do not stop, a second
+	## `Interrupt` or `Terminate` does.
 	catch! : List(Request) => Try({}, [SignalErr(IOErr)])
 	catch! = |requests|
 		match Host.signal_catch!(requests) {
@@ -47,8 +51,10 @@ Signal :: [].{
 	## Return and clear all pending signals.
 	##
 	## Each pending [Kind] appears at most once, ordered `Interrupt`, `Terminate`,
-	## `User1`, `User2`, `WindowResize`. An effect returning `Err(Interrupted)`
+	## `Hangup`, `User1`, `User2`, `WindowResize`. An effect returning `Err(Interrupted)`
 	## does not clear pending signals on its own.
+	##
+	## Only `main!` sees signals. In a task the list is always empty.
 	poll! : () => List(Kind)
 	poll! = || Host.signal_poll!()
 }

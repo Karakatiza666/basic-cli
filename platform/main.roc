@@ -11,7 +11,7 @@ platform ""
 		## error to stderr) on any other `Err`.
 		main! : List(OsStr) => Try({}, [Exit(I32), Interrupted, ..])
 	}
-	exposes [Cmd, Duration, Env, File, Http, HttpServer, IOErr, Locale, Monotonic, OsStr, Path, Random, Signal, Sleep, Sqlite, Stderr, Stdin, Stdout, System, Tcp, Tls, Tty, UnixSocket, Url, Utc, Wait]
+	exposes [Cmd, Duration, Env, File, Http, HttpServer, IOErr, Lines, Locale, Monotonic, OsStr, Path, Pem, Random, Shared, Signal, Sleep, Sqlite, Stderr, Stdin, Stdout, System, Task, Tcp, Tls, Tty, UnixSocket, Url, Utc, Wait]
 	packages {
 		# HTTP data types (Method, Request, Response) come from the shared
 		# roc-lang/http package so apps and other packages using it see the same
@@ -20,12 +20,19 @@ platform ""
 	}
 	provides { "roc_main": main_for_host! }
 	hosted {
+		"hosted_cell_dying": Host.cell_dying!,
+		"hosted_cell_new": Host.cell_new!,
+		"hosted_cell_put": Host.cell_put!,
+		"hosted_cell_put_back": Host.cell_put_back!,
+		"hosted_cell_take": Host.cell_take!,
+		"hosted_cell_take_new": Host.cell_take_new!,
 		"hosted_child_close": Host.child_close!,
 		"hosted_child_close_stdin": Host.child_close_stdin!,
 		"hosted_child_kill": Host.child_kill!,
 		"hosted_child_pid": Host.child_pid!,
 		"hosted_child_poll": Host.child_poll!,
 		"hosted_child_read": Host.child_read!,
+		"hosted_child_stop": Host.child_stop!,
 		"hosted_child_wait": Host.child_wait!,
 		"hosted_child_write": Host.child_write!,
 		"hosted_cmd_exec": Host.cmd_exec!,
@@ -72,11 +79,16 @@ platform ""
 		"hosted_file_writer_flush": Host.file_writer_flush!,
 		"hosted_file_writer_write_bytes": Host.file_writer_write_bytes!,
 		"hosted_file_writer_write_utf8": Host.file_writer_write_utf8!,
+		"hosted_http_body_end": Host.http_body_end!,
+		"hosted_http_body_write": Host.http_body_write!,
+		"hosted_http_exchange_reply": Host.http_exchange_reply!,
+		"hosted_http_exchange_spawn": Host.http_exchange_spawn!,
+		"hosted_http_exchange_stream": Host.http_exchange_stream!,
+		"hosted_http_exchange_upgrade": Host.http_exchange_upgrade!,
 		"hosted_http_pending_result": Host.http_pending_result!,
 		"hosted_http_read_body": Host.http_read_body!,
 		"hosted_http_server_listen": Host.http_server_listen!,
 		"hosted_http_server_next": Host.http_server_next!,
-		"hosted_http_server_reply": Host.http_server_reply!,
 		"hosted_http_start": Host.http_start!,
 		"hosted_locale_all": Host.locale_all!,
 		"hosted_locale_get": Host.locale_get!,
@@ -89,8 +101,11 @@ platform ""
 		"hosted_path_set_permissions": Host.path_set_permissions!,
 		"hosted_path_symlink": Host.path_symlink!,
 		"hosted_path_type": Host.path_type!,
+		"hosted_pem_check": Host.pem_check!,
 		"hosted_random_seed_u32": Host.random_seed_u32!,
 		"hosted_random_seed_u64": Host.random_seed_u64!,
+		"hosted_scope_close": Host.scope_close!,
+		"hosted_scope_open": Host.scope_open!,
 		"hosted_signal_catch": Host.signal_catch!,
 		"hosted_signal_interrupted_exit_code": Host.signal_interrupted_exit_code!,
 		"hosted_signal_poll": Host.signal_poll!,
@@ -113,6 +128,11 @@ platform ""
 		"hosted_stdout_write": Host.stdout_write!,
 		"hosted_stdout_write_bytes": Host.stdout_write_bytes!,
 		"hosted_system_target": System.target!,
+		"hosted_task_cancel": Host.task_cancel!,
+		"hosted_task_finish": Host.task_finish!,
+		"hosted_task_join": Host.task_join!,
+		"hosted_task_result": Host.task_result!,
+		"hosted_task_spawn": Host.task_spawn!,
 		"hosted_tcp_accept": Host.tcp_accept!,
 		"hosted_tcp_connect": Host.tcp_connect!,
 		"hosted_tcp_connect_tls": Host.tcp_connect_tls!,
@@ -156,14 +176,18 @@ import Http
 import HttpServer
 import IOErr
 import InternalSqlite
+import Lines
 import Locale
 import Monotonic
 import OsStr
 import Path
+import Pem
 import Random
+import Shared
 import Signal
 import Sleep
 import System
+import Task
 import Sqlite
 import Stdin
 import Stdout

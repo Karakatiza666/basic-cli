@@ -924,12 +924,13 @@ type RocValueTag = BytesOrIntegerOrNullOrRealOrStringTag;
 type RocCell = BytesOrIntegerOrNullOrRealOrText;
 type RocCellTag = BytesOrIntegerOrNullOrRealOrTextTag;
 type RocCellPayload = BytesOrIntegerOrNullOrRealOrTextPayload;
-type RocFailure = HostSqliteCloseErr;
-type RocProblem = ClosedOrFailedOrInterruptedOrMultipleStatementsOrReturnsRowsOrWrongParamCount;
+type RocFailure = FailedOrOtherTaskFailed;
+type RocProblem =
+    ClosedOrFailedOrInterruptedOrMultipleStatementsOrOtherTaskOrReturnsRowsOrWrongParamCount;
 type RocProblemTag =
-    ClosedOrFailedOrInterruptedOrMultipleStatementsOrReturnsRowsOrWrongParamCountTag;
+    ClosedOrFailedOrInterruptedOrMultipleStatementsOrOtherTaskOrReturnsRowsOrWrongParamCountTag;
 type RocProblemPayload =
-    ClosedOrFailedOrInterruptedOrMultipleStatementsOrReturnsRowsOrWrongParamCountPayload;
+    ClosedOrFailedOrInterruptedOrMultipleStatementsOrOtherTaskOrReturnsRowsOrWrongParamCountPayload;
 
 fn params_from_roc(values: &[RocValue]) -> Vec<Param<'_>> {
     values
@@ -1070,12 +1071,12 @@ fn query_err(problem: &Problem, roc_host: &RocHost) -> HostSqliteQueryResult {
 }
 
 fn next_err(
-    tag: ClosedOrDoneOrFailedOrInterruptedTag,
-    payload: ClosedOrDoneOrFailedOrInterruptedPayload,
+    tag: ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag,
+    payload: ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload,
 ) -> HostSqliteNextResult {
     HostSqliteNextResult {
         payload: HostSqliteNextResultPayload {
-            err: ManuallyDrop::new(ClosedOrDoneOrFailedOrInterrupted { payload, tag }),
+            err: ManuallyDrop::new(ClosedOrDoneOrFailedOrInterruptedOrOtherTask { payload, tag }),
         },
         tag: HostSqliteNextResultTag::Err,
     }
@@ -1126,7 +1127,7 @@ pub extern "C" fn hosted_sqlite_open(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_sqlite_close(handle: *mut u64) -> HostSqliteCloseResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_ref(handle) };
+    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
     let result = match db.0.close() {
         Ok(()) => HostSqliteCloseResult {
             payload: HostSqliteCloseResultPayload { ok: [] },
@@ -1134,7 +1135,12 @@ pub unsafe extern "C" fn hosted_sqlite_close(handle: *mut u64) -> HostSqliteClos
         },
         Err(failure) => HostSqliteCloseResult {
             payload: HostSqliteCloseResultPayload {
-                err: ManuallyDrop::new(roc_failure(&failure, roc_host)),
+                err: ManuallyDrop::new(HostSqliteCloseErr {
+                    payload: HostSqliteCloseErrPayload {
+                        failed: ManuallyDrop::new(roc_failure(&failure, roc_host)),
+                    },
+                    tag: HostSqliteCloseErrTag::Failed,
+                }),
             },
             tag: HostSqliteCloseResultTag::Err,
         },
@@ -1153,7 +1159,7 @@ pub unsafe extern "C" fn hosted_sqlite_execute(
     params: RocList<RocValue>,
 ) -> HostSqliteExecuteResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_ref(handle) };
+    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
     let result =
         db.0.execute(sql.as_str(), &params_from_roc(params.as_slice()));
     unsafe {
@@ -1173,7 +1179,7 @@ pub unsafe extern "C" fn hosted_sqlite_execute_script(
     sql: RocStr,
 ) -> HostSqliteExecuteResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_ref(handle) };
+    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
     let result = db.0.execute_script(sql.as_str());
     unsafe { sql.decref(roc_host) };
     crate::resources::release(handle, roc_host);
@@ -1187,7 +1193,7 @@ pub unsafe extern "C" fn hosted_sqlite_rollback_cleanup(
     handle: *mut u64,
 ) -> HostSqliteRollbackCleanupResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_ref(handle) };
+    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
     let result = execute_result(db.0.rollback_cleanup(), roc_host);
     crate::resources::release(handle, roc_host);
     result
@@ -1203,7 +1209,7 @@ pub unsafe extern "C" fn hosted_sqlite_query(
     params: RocList<RocValue>,
 ) -> HostSqliteQueryResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_ref(handle) };
+    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
     let cursor =
         db.0.query(sql.as_str(), &params_from_roc(params.as_slice()));
     unsafe {
@@ -1233,7 +1239,7 @@ pub unsafe extern "C" fn hosted_sqlite_query(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_sqlite_columns(handle: *mut u64) -> RocList<RocStr> {
     let roc_host = roc_host();
-    let rows: &mut SqliteRows = unsafe { crate::resources::resource_ref(handle) };
+    let rows: &mut SqliteRows = unsafe { crate::resources::resource_mut(handle) };
     let names = rows.0.column_names();
     let list = unsafe { RocList::<RocStr>::allocate(names.len(), roc_host) };
     for (index, name) in names.iter().enumerate() {
@@ -1253,7 +1259,7 @@ pub unsafe extern "C" fn hosted_sqlite_columns(handle: *mut u64) -> RocList<RocS
 #[no_mangle]
 pub unsafe extern "C" fn hosted_sqlite_next(handle: *mut u64) -> HostSqliteNextResult {
     let roc_host = roc_host();
-    let rows: &mut SqliteRows = unsafe { crate::resources::resource_ref(handle) };
+    let rows: &mut SqliteRows = unsafe { crate::resources::resource_mut(handle) };
     let result = match rows.0.step() {
         Ok(true) => {
             let count = rows.0.column_count();
@@ -1270,20 +1276,20 @@ pub unsafe extern "C" fn hosted_sqlite_next(handle: *mut u64) -> HostSqliteNextR
             }
         }
         Ok(false) => next_err(
-            ClosedOrDoneOrFailedOrInterruptedTag::Done,
-            ClosedOrDoneOrFailedOrInterruptedPayload { done: [] },
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Done,
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload { done: [] },
         ),
         Err(StepError::Interrupted) => next_err(
-            ClosedOrDoneOrFailedOrInterruptedTag::Interrupted,
-            ClosedOrDoneOrFailedOrInterruptedPayload { interrupted: [] },
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Interrupted,
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload { interrupted: [] },
         ),
         Err(StepError::Closed) => next_err(
-            ClosedOrDoneOrFailedOrInterruptedTag::Closed,
-            ClosedOrDoneOrFailedOrInterruptedPayload { closed: [] },
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Closed,
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload { closed: [] },
         ),
         Err(StepError::Failed(failure)) => next_err(
-            ClosedOrDoneOrFailedOrInterruptedTag::Failed,
-            ClosedOrDoneOrFailedOrInterruptedPayload {
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Failed,
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload {
                 failed: ManuallyDrop::new(roc_failure(&failure, roc_host)),
             },
         ),

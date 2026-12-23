@@ -31,9 +31,9 @@ type ChildUnitResultTag = HostChildKillResultTag;
 
 // Generated aliases for the error-only [Failed(IOErr), Interrupted] result
 // of Host.cmd_exec!, kept independent of the generator's numbered type name.
-type ExecFailure = FailedOrInterrupted;
-type ExecFailureTag = FailedOrInterruptedTag;
-type ExecFailurePayload = FailedOrInterruptedPayload;
+type ExecFailure = HostCmdExec;
+type ExecFailureTag = HostCmdExecTag;
+type ExecFailurePayload = HostCmdExecPayload;
 
 fn take_arg_list(
     list: &RocList<NativeOsStr>,
@@ -231,9 +231,11 @@ fn same_command(cmd: HostCmdSpawnArgs) -> Cmd {
         args: cmd.args,
         clear_envs: cmd.clear_envs,
         cwd: cmd.cwd,
+        end_with_parent: cmd.end_with_parent,
         envs: cmd.envs,
         manage_tree: cmd.manage_tree,
         output_limit: cmd.output_limit,
+        pause_when_full: cmd.pause_when_full,
         pending_limit: cmd.pending_limit,
         program: cmd.program,
         stderr: cmd.stderr,
@@ -382,7 +384,7 @@ fn unit_result(result: Result<(), ChildError>) -> ChildUnitResult {
 /// Borrow the child behind a handle for one hosted call, then drop the
 /// reference the call was passed.
 fn with_child<T>(handle: *mut u64, f: impl FnOnce(&Child) -> T) -> T {
-    let result = f(unsafe { crate::resources::resource_ref::<Child>(handle) });
+    let result = f(unsafe { crate::resources::resource_mut::<Child>(handle) });
     crate::resources::release(handle, roc_host());
     result
 }
@@ -492,6 +494,11 @@ pub extern "C" fn hosted_cmd_exec(
 #[no_mangle]
 pub extern "C" fn hosted_child_pid(handle: *mut u64) -> u32 {
     with_child(handle, |child| child.pid())
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_child_stop(_handle: *mut u64, _grace_nanos: u64) -> ChildUnitResult {
+    todo!("Child.stop!")
 }
 
 #[no_mangle]
@@ -780,7 +787,7 @@ mod ownership_tests {
         let frees = FREES.with(|frees| std::mem::take(&mut *frees.borrow_mut()));
         assert_eq!(frees.len(), expected);
         for (ptr, alignment) in frees {
-            DefaultAllocators::roc_dealloc(&mut host, ptr, alignment);
+            unsafe { DefaultAllocators::roc_dealloc(&mut host, ptr, alignment) };
         }
     }
     fn utf8(value: &str, host: &RocHost) -> NativeOsStr {
@@ -833,6 +840,8 @@ mod ownership_tests {
                 },
             },
             clear_envs: true,
+            end_with_parent: false,
+            pause_when_full: false,
             manage_tree: true,
             stderr: CaptureOrFileOrInheritOrMergeWithStdoutOrNullOrPipeOrTee {
                 tag: CaptureOrFileOrInheritOrMergeWithStdoutOrNullOrPipeOrTeeTag::MergeWithStdout,

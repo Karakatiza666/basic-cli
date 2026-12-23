@@ -71,7 +71,7 @@ jobs:
       - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55 # main: extract Windows zips with 7z (#15)
         with:
           version: nightly
-          nightly-tag: nightly-2026-11-13-03dce41
+          nightly-tag: nightly-2026-12-16-0107675
           cache: 'false'
       - name: Install Rust toolchain
         run: |
@@ -132,7 +132,7 @@ jobs:
       - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55 # main: extract Windows zips with 7z (#15)
         with:
           version: nightly
-          nightly-tag: nightly-2026-11-13-03dce41
+          nightly-tag: nightly-2026-12-16-0107675
           cache: 'false'
       - name: Install Rust toolchain
         shell: bash
@@ -182,7 +182,7 @@ jobs:
       - uses: roc-lang/setup-roc@c4ad532054c48a3a67f9eba42371d9b02e0dee55 # main: extract Windows zips with 7z (#15)
         with:
           version: nightly
-          nightly-tag: nightly-2026-11-13-03dce41
+          nightly-tag: nightly-2026-12-16-0107675
           cache: 'false'
       - name: Install Rust toolchain
         shell: bash

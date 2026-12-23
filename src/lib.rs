@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 mod allocator;
+mod cell;
 mod cmd;
 mod dns;
 mod file_reader;
@@ -26,6 +27,7 @@ mod http_server;
 mod http_url;
 mod listener;
 mod native_stdio;
+mod park;
 mod process_service;
 mod registration;
 mod resources;
@@ -43,6 +45,7 @@ mod roc_platform_abi;
 mod sqlite;
 mod stack_overflow;
 mod static_files;
+mod task;
 mod tcp;
 mod tls;
 mod tty;
@@ -1491,7 +1494,7 @@ fn box_file_reader(reader: BufReader<fs::File>, roc_host: &RocHost) -> io::Resul
 }
 
 unsafe fn file_reader_ref<'a>(handle: *mut u64) -> &'a mut BufReader<fs::File> {
-    unsafe { resources::resource_ref(handle) }
+    unsafe { resources::resource_mut(handle) }
 }
 
 fn release_file_reader(handle: *mut u64, roc_host: &RocHost) {
@@ -2239,7 +2242,7 @@ pub extern "C" fn hosted_utc_now() -> HostUtcNowResult {
 
 #[no_mangle]
 pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> {
-    DefaultAllocators::roc_alloc(roc_host_ptr(), length, alignment)
+    unsafe { DefaultAllocators::roc_alloc(roc_host_ptr(), length, alignment) }
 }
 
 #[no_mangle]
@@ -2259,13 +2262,13 @@ pub extern "C" fn roc_realloc(
 #[no_mangle]
 pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
-    DefaultHandlers::roc_dbg(roc_host_ptr(), bytes, len);
+    unsafe { DefaultHandlers::roc_dbg(roc_host_ptr(), bytes, len) };
 }
 
 #[no_mangle]
 pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
-    DefaultHandlers::roc_expect_failed(roc_host_ptr(), bytes, len);
+    unsafe { DefaultHandlers::roc_expect_failed(roc_host_ptr(), bytes, len) };
 }
 
 #[no_mangle]
@@ -2273,7 +2276,14 @@ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     // The default handler exits the process, so control never returns to
     // rust_main. Restore first so the crash message is not printed in raw mode.
     tty::restore();
-    DefaultHandlers::roc_crashed(roc_host_ptr(), bytes, len);
+    unsafe { DefaultHandlers::roc_crashed(roc_host_ptr(), bytes, len) };
+}
+
+/// End the program as `roc_crashed` does, for a failure of the host that an app
+/// cannot handle.
+pub(crate) fn crash(message: &str) -> ! {
+    roc_crashed(message.as_ptr(), message.len());
+    std::process::exit(1)
 }
 
 #[cfg(unix)]
@@ -2378,7 +2388,6 @@ pub fn rust_main(argc: i32, argv: *const *const c_char) -> i32 {
     stack_overflow::install_for_current_thread();
     let mut roc_host = resources::make_host();
     set_roc_host(&mut roc_host);
-    resources::bind_host_thread();
 
     let (program_name, args) = split_program_name(collect_process_args(argc, argv));
     set_program_name(program_name);
@@ -2464,6 +2473,7 @@ pub extern "C" fn hosted_signal_catch(
         bits |= match request.tag {
             HostSignalCatchArg0Tag::Interrupt => signals::INTERRUPT,
             HostSignalCatchArg0Tag::Terminate => signals::TERMINATE,
+            HostSignalCatchArg0Tag::Hangup => signals::HANGUP,
             HostSignalCatchArg0Tag::User1 => signals::USER1,
             HostSignalCatchArg0Tag::User2 => signals::USER2,
             HostSignalCatchArg0Tag::WindowResize => signals::WINDOW_RESIZE,
@@ -2497,6 +2507,7 @@ pub extern "C" fn hosted_signal_poll() -> RocListWith<HostSignalPoll, false> {
     for (bit, event) in [
         (signals::INTERRUPT, HostSignalPoll::Interrupt),
         (signals::TERMINATE, HostSignalPoll::Terminate),
+        (signals::HANGUP, HostSignalPoll::Hangup),
         (signals::USER1, HostSignalPoll::User1),
         (signals::USER2, HostSignalPoll::User2),
         (signals::WINDOW_RESIZE, HostSignalPoll::WindowResize),

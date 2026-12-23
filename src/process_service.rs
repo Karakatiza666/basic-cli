@@ -266,6 +266,10 @@ impl Child {
             Ok(None)
         }
     }
+    /// Ready when `read` would not wait.
+    pub(crate) fn poll_readable(&self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        todo!("Child.when_ready")
+    }
     pub fn kill(&self) -> Result<(), ChildError> {
         self.check_open()?;
         self.shared.forwarding.cancel();

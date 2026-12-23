@@ -35,5 +35,6 @@ InternalSqlite :: [].{
 		WrongParamCount({ expected : U64, given : U64 }),
 		ReturnsRows,
 		MultipleStatements,
+		OtherTask,
 	]
 }

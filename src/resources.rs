@@ -41,19 +41,18 @@
 //!
 //! # Threads
 //!
-//! Roc runs only on the thread that calls `roc_main`, and resource values are
-//! not required to be `Send`, so handles are created, used and destroyed on
-//! that thread; debug builds assert it once `bind_host_thread` has been called.
-//! The slot bookkeeping is nevertheless behind a mutex, uncontended in a
-//! running program, so that the parallel `cargo test` harness, where every test
-//! thread plays the host, stays sound. Frees of ordinary memory never take it.
+//! Every thread that runs Roc (`main!` and tasks) creates, uses and destroys
+//! handles, and several may use one handle at the same time. So a resource is
+//! `Send` and `Sync`, `resource_ref` gives a shared reference, and each kind
+//! brings its own locks (usually `park::Turn`). A call that waits must not hold
+//! one that a different kind of call on the same handle needs. The slot
+//! bookkeeping is behind a mutex, which frees of ordinary memory never take.
 use crate::roc_platform_abi::*;
 use std::ffi::c_void;
 use std::io;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::thread::ThreadId;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A Rust type owned by a Roc handle. Implemented only by `resource_kinds!`,
 /// which keeps the mapping between kinds and types one-to-one: the destructor
@@ -90,14 +89,19 @@ macro_rules! resource_kinds {
 }
 
 resource_kinds! {
+    Cell => crate::cell::Cell,
     Child => crate::process_service::Child,
     FileReader => std::io::BufReader<std::fs::File>,
     FileWriter => crate::file_writer::FileWriter,
+    HttpBodyWriter => crate::http_server::BodyWriter,
+    HttpExchange => crate::http_server::Exchange,
     HttpPending => crate::http::Exchange,
     HttpResponse => crate::http::StreamingBody,
     HttpServer => crate::http_server::Server,
     SqliteDb => crate::sqlite::SqliteDb,
     SqliteRows => crate::sqlite::SqliteRows,
+    Task => crate::task::TaskHandle,
+    TaskScope => crate::task::ScopeHandle,
     TcpConnection => crate::tcp::Connection,
     TcpListener => crate::listener::Listener,
     UnixSocketConnection => crate::unix_socket::Connection,
@@ -417,26 +421,6 @@ impl Drop for Heap {
 
 static HEAP: Heap = Heap::new(SLOTS_PER_KIND);
 
-static HOST_THREAD: OnceLock<ThreadId> = OnceLock::new();
-
-/// Record the calling thread as the one Roc runs on. Debug builds then assert
-/// that handles are only created, borrowed and destroyed on it.
-pub fn bind_host_thread() {
-    let _ = HOST_THREAD.set(std::thread::current().id());
-}
-
-#[inline]
-fn debug_assert_host_thread() {
-    #[cfg(debug_assertions)]
-    if let Some(host_thread) = HOST_THREAD.get() {
-        assert_eq!(
-            std::thread::current().id(),
-            *host_thread,
-            "basic-cli host bug: resource handle used off the host thread"
-        );
-    }
-}
-
 unsafe fn drop_payload<T>(payload: u64) {
     let raw = payload as *mut T;
     if !raw.is_null() {
@@ -450,7 +434,6 @@ unsafe fn drop_payload<T>(payload: u64) {
 /// Fails, dropping `value`, if the kind's address range is full or the
 /// operating system refuses the memory.
 pub fn box_resource<T: Resource>(value: T, _host: &RocHost) -> io::Result<*mut u64> {
-    debug_assert_host_thread();
     let slot = HEAP.take_slot(T::KIND)?;
     unsafe {
         let payload = slot.add(HEADER_BYTES).cast::<u64>();
@@ -466,15 +449,20 @@ pub fn box_resource<T: Resource>(value: T, _host: &RocHost) -> io::Result<*mut u
 /// # Safety
 ///
 /// The caller must hold a reference to the handle for as long as the borrow
-/// lives, and must not create overlapping borrows of the same handle.
-pub unsafe fn resource_ref<'a, T: Resource>(handle: *mut u64) -> &'a mut T {
-    debug_assert_host_thread();
+/// lives.
+pub unsafe fn resource_ref<'a, T: Resource>(handle: *mut u64) -> &'a T {
     if let Err(reason) = HEAP.check_handle(handle as usize, T::KIND) {
         panic!(
             "basic-cli host bug: {handle:p} is not a live {} handle: {reason}",
             T::KIND.name()
         );
     }
+    unsafe { &*(handle.read() as *const T) }
+}
+
+/// TODO(threads): remove once every kind has its own locks.
+pub unsafe fn resource_mut<'a, T: Resource>(handle: *mut u64) -> &'a mut T {
+    let _ = unsafe { resource_ref::<T>(handle) };
     unsafe { &mut *(handle.read() as *mut T) }
 }
 
@@ -487,7 +475,7 @@ pub fn release(handle: *mut u64, host: &RocHost) {
 /// handle allocation, and free ordinary memory otherwise.
 pub extern "C" fn dealloc(host: *mut RocHost, ptr: *mut c_void, alignment: usize) {
     if !destroy_if_resource(ptr) {
-        DefaultAllocators::roc_dealloc(host, ptr, alignment);
+        unsafe { DefaultAllocators::roc_dealloc(host, ptr, alignment) };
     }
 }
 
@@ -497,7 +485,6 @@ fn destroy_if_resource(ptr: *mut c_void) -> bool {
     // release other handles, or open new ones.
     match HEAP.free_slot(ptr as usize) {
         Some((kind, payload)) => {
-            debug_assert_host_thread();
             unsafe { DESTRUCTORS[kind](payload) };
             true
         }
@@ -513,7 +500,7 @@ pub extern "C" fn realloc(
     alignment: usize,
 ) -> NonNull<c_void> {
     assert_not_resource(ptr);
-    DefaultAllocators::roc_realloc(host, ptr, new_length, alignment)
+    unsafe { DefaultAllocators::roc_realloc(host, ptr, new_length, alignment) }
 }
 
 fn assert_not_resource(ptr: *mut c_void) {
@@ -565,15 +552,15 @@ pub fn report_live_handles_if_requested() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
-    use std::rc::Rc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
 
     /// Counts drops. Each `N` is its own kind, so tests that assert on a
     /// kind's counters or slots do not disturb one another when run in parallel.
-    pub struct Probe<const N: usize>(Rc<Cell<usize>>);
+    pub struct Probe<const N: usize>(Arc<AtomicUsize>);
     impl<const N: usize> Drop for Probe<N> {
         fn drop(&mut self) {
-            self.0.set(self.0.get() + 1);
+            self.0.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -588,11 +575,11 @@ mod tests {
         }
     }
 
-    fn probe<const N: usize>(host: &RocHost) -> (*mut u64, Rc<Cell<usize>>)
+    fn probe<const N: usize>(host: &RocHost) -> (*mut u64, Arc<AtomicUsize>)
     where
         Probe<N>: Resource,
     {
-        let count = Rc::new(Cell::new(0));
+        let count = Arc::new(AtomicUsize::new(0));
         (
             box_resource(Probe::<N>(count.clone()), host).unwrap(),
             count,
@@ -622,9 +609,9 @@ mod tests {
         assert_eq!(unsafe { handle.cast::<isize>().sub(1).read() }, 3);
         release(handle, &host);
         release(handle, &host);
-        assert_eq!(count.get(), 0);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
         release(handle, &host);
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
 
         let ordinary =
             unsafe { allocate_box(size_of::<u64>(), align_of::<u64>(), false, &host) } as *mut u64;
@@ -645,9 +632,9 @@ mod tests {
         let (handle, count) = probe::<0>(&host);
         unsafe { incref_box(handle.cast(), 1) };
         release(handle, &host);
-        assert_eq!(count.get(), 0);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
         release(handle, &host);
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -656,7 +643,7 @@ mod tests {
         let (handle, count) = probe::<0>(&host);
         // Compiled Roc frees the allocation directly after decrementing to zero.
         dealloc(&mut host, allocation_base(handle), align_of::<u64>());
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -672,7 +659,7 @@ mod tests {
         )
         .unwrap();
         release(outer, &host);
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -680,7 +667,7 @@ mod tests {
         let host = make_host();
         let (handle, count) = probe::<0>(&host);
         let value = unsafe { resource_ref::<Probe<0>>(handle) };
-        assert!(Rc::ptr_eq(&value.0, &count));
+        assert!(Arc::ptr_eq(&value.0, &count));
         release(handle, &host);
     }
 
@@ -695,7 +682,7 @@ mod tests {
         assert!(message.contains("is not a live TestB handle"), "{message}");
         assert!(message.contains("another kind"), "{message}");
         release(handle, &host);
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -704,7 +691,7 @@ mod tests {
         let host = make_host();
         let (handle, count) = probe::<2>(&host);
         release(handle, &host);
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
         assert_eq!(
             HEAP.check_handle(handle as usize, Kind::TestC),
             Err("it has already been freed")
@@ -751,7 +738,7 @@ mod tests {
             destroy_if_resource(base as *mut c_void);
         });
         assert!(message.contains("not a live TestD handle"), "{message}");
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -809,9 +796,9 @@ mod tests {
         assert_eq!(a_location.offset_in_slot, 0);
         assert_eq!(HEAP.kind_bytes, SLOTS_PER_KIND * SLOT_BYTES);
         release(nested, &host);
-        assert_eq!(count.get(), 0);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
         release(a, &host);
-        assert_eq!(count.get(), 1);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
     #[test]

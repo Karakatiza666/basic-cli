@@ -459,6 +459,11 @@ Tcp :: [].{
 			Err(TlsErr(err)) => Err(TlsErr(err))
 			Err(BadPem(message)) => Err(BadPem(message))
 		}
+
+	# For the platform itself: `HttpServer` makes a connection of an upgraded
+	# request. Apps cannot name the type of the handle.
+	from_host : Resource.TcpConnection, Duration -> Connection
+	from_host = |host, io_timeout| Connection.{ host, timeout: io_timeout, line_limit: default_line_limit }
 }
 
 expect default_line_limit == 1_048_576

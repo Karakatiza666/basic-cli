@@ -7,6 +7,8 @@ import System
 import Path
 import Duration
 import File
+import InternalWait
+import Wait
 
 ## Build and run child processes with native-safe programs, arguments, and
 ## environment values.
@@ -115,6 +117,8 @@ Cmd :: [].{
 		output_limit_value: MaxBytes(16777216),
 		pending_limit_value: 1048576,
 		manage_tree_value: False,
+		pause_when_full_value: False,
+		end_with_parent_value: False,
 	}
 
 	## Run a command with inherited standard streams and require exit code 0.
@@ -375,6 +379,28 @@ Cmd :: [].{
 				Err(CmdErr(err)) => Err(CmdErr(from_host_err(err, child.program)))
 			}
 
+		## Ask the child to end, and kill it if it still runs after `grace`: on
+		## Unix SIGTERM, then SIGKILL, to all its processes with
+		## [Command.manage_tree]. On Windows it is killed at once.
+		##
+		## This waits at most `grace` and a moment for the kill. A caught signal
+		## or a canceled task does not interrupt it, so it can be used to clean
+		## up. Output that arrives meanwhile stays readable, and
+		## [`wait!`](#Cmd.Child.wait!) gives the status.
+		stop! : Child, Duration => Try({}, [CmdErr(Cmd.Err), Closed])
+		stop! = |child, grace|
+			match Host.child_stop!(child.host, grace.to_nanos()) {
+				Ok({}) => Ok({})
+				Err(Closed) => Err(Closed)
+				Err(CmdErr(err)) => Err(CmdErr(from_host_err(err, child.program)))
+			}
+
+		## Ready when [`read!`](#Cmd.Child.read!) would not wait: a chunk is there,
+		## or the child has ended and all its output has been read. It then stays
+		## ready for good: leave it out of the next wait.
+		when_ready : Child, a -> Wait.Source(a)
+		when_ready = |child, value| InternalWait.source(ChildRead(child.host), value)
+
 		## Close a piped standard input so the child sees the end of its input.
 		## Closing it again does nothing.
 		close_stdin! : Child => Try({}, [CmdErr(Cmd.Err), Closed])
@@ -386,7 +412,9 @@ Cmd :: [].{
 			}
 
 		## Kill a child that is still running, reap it, and close the handle for
-		## every reference to it. Closing again does nothing.
+		## every reference to it. With [Command.manage_tree] this also kills what is
+		## left of its group after the child itself has exited. Closing again does
+		## nothing.
 		close! : Child => Try({}, [CmdErr(Cmd.Err)])
 		close! = |child|
 			match Host.child_close!(child.host) {
@@ -459,6 +487,8 @@ CommandConfig :: {
 	output_limit_value : [NoLimit, MaxBytes(U64)],
 	pending_limit_value : U64,
 	manage_tree_value : Bool,
+	pause_when_full_value : Bool,
+	end_with_parent_value : Bool,
 }.{
 
 	## Add a single argument to the command. Arguments are passed directly to
@@ -598,6 +628,28 @@ CommandConfig :: {
 	manage_tree : CommandConfig, Bool -> CommandConfig
 	manage_tree = |cmd, enabled| { ..cmd, manage_tree_value: enabled }
 
+	## Make a child that gets ahead of its reader wait instead of killing it.
+	## Once [`pending_limit`](#Cmd.Command.pending_limit) bytes of `Pipe` output
+	## are unread, the host stops reading the pipe, so the child blocks in its
+	## next write until [`Child.read!`](#Cmd.Child.read!) makes room. Disabled by
+	## default.
+	##
+	## A child that is never read then never ends: read until `EndOfInput`, or end
+	## it with [`stop!`](#Cmd.Child.stop!), before `wait!`.
+	pause_when_full : CommandConfig, Bool -> CommandConfig
+	pause_when_full = |cmd, enabled| { ..cmd, pause_when_full_value: enabled }
+
+	## On Linux, let the system kill the child when this program ends in any way,
+	## a crash or `SIGKILL` included. It covers the child itself, not the processes
+	## that the child starts, and not a program that runs with other privileges.
+	## macOS has no equal, so there this does nothing.
+	##
+	## Without it the child of a program that was killed runs on, and only sees
+	## the end of a piped standard input. A normal exit, `Interrupted` included,
+	## always ends the children.
+	end_with_parent : CommandConfig, System.Unix -> CommandConfig
+	end_with_parent = |cmd, _| { ..cmd, end_with_parent_value: True }
+
 	# A tag union that crosses the host boundary is closed by design, so the
 	# four entry points below, like the `Cmd.Child` methods, rebuild the error they
 	# forward from the host. That gives callers an open union, which `?` can
@@ -719,7 +771,7 @@ CommandConfig :: {
 				other => Str.inspect(other)
 			}
 
-		"Cmd.Command({ program: ${Str.inspect(cmd.program)}, args: ${Str.inspect(cmd.args)}, env_names: ${Str.inspect(env_names)}, clear_envs: ${Str.inspect(cmd.clear_envs)}, cwd: ${Str.inspect(cmd.cwd_value)}, stdin: ${stdin_text}, stdout: ${Str.inspect(cmd.stdout_value)}, stderr: ${Str.inspect(cmd.stderr_value)}, timeout: ${Str.inspect(cmd.timeout_value)}, output_limit: ${Str.inspect(cmd.output_limit_value)}, pending_limit: ${Str.inspect(cmd.pending_limit_value)}, manage_tree: ${Str.inspect(cmd.manage_tree_value)} })"
+		"Cmd.Command({ program: ${Str.inspect(cmd.program)}, args: ${Str.inspect(cmd.args)}, env_names: ${Str.inspect(env_names)}, clear_envs: ${Str.inspect(cmd.clear_envs)}, cwd: ${Str.inspect(cmd.cwd_value)}, stdin: ${stdin_text}, stdout: ${Str.inspect(cmd.stdout_value)}, stderr: ${Str.inspect(cmd.stderr_value)}, timeout: ${Str.inspect(cmd.timeout_value)}, output_limit: ${Str.inspect(cmd.output_limit_value)}, pending_limit: ${Str.inspect(cmd.pending_limit_value)}, manage_tree: ${Str.inspect(cmd.manage_tree_value)}, pause_when_full: ${Str.inspect(cmd.pause_when_full_value)}, end_with_parent: ${Str.inspect(cmd.end_with_parent_value)} })"
 	}
 }
 
@@ -807,6 +859,8 @@ to_host_cmd = |cmd, entry| {
 	output_limit: cmd.output_limit_value,
 	pending_limit: cmd.pending_limit_value,
 	manage_tree: cmd.manage_tree_value,
+	pause_when_full: cmd.pause_when_full_value,
+	end_with_parent: cmd.end_with_parent_value,
 }
 
 ## A command name is a path, rather than a bare name, when it carries a separator.
@@ -906,7 +960,7 @@ expect {
 		.stdin(Bytes("hunter2".to_utf8()))
 		.clear_envs()
 
-	Str.inspect(cmd) == "Cmd.Command({ program: OsStr.utf8(\"deploy\"), args: [OsStr.utf8(\"now\")], env_names: [OsStr.utf8(\"API_TOKEN\"), OsStr.utf8(\"REGION\")], clear_envs: True, cwd: Inherit, stdin: Set(Bytes(<7 bytes>)), stdout: Unset, stderr: Unset, timeout: NoTimeout, output_limit: MaxBytes(16777216), pending_limit: 1048576, manage_tree: False })"
+	Str.inspect(cmd) == "Cmd.Command({ program: OsStr.utf8(\"deploy\"), args: [OsStr.utf8(\"now\")], env_names: [OsStr.utf8(\"API_TOKEN\"), OsStr.utf8(\"REGION\")], clear_envs: True, cwd: Inherit, stdin: Set(Bytes(<7 bytes>)), stdout: Unset, stderr: Unset, timeout: NoTimeout, output_limit: MaxBytes(16777216), pending_limit: 1048576, manage_tree: False, pause_when_full: False, end_with_parent: False })"
 }
 expect {
 	cmd = Cmd.new("deploy").env("API_TOKEN", "hunter2")

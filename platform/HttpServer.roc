@@ -4,7 +4,10 @@ import InternalHttp
 import IOErr
 import Path
 import Resource
+import Task
+import Tcp
 import Url
+import http.Header
 import http.Method
 import http.Request
 import http.Response
@@ -85,6 +88,9 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	## How to answer a request.
 	##
 	## - `Respond(response)` sends a response made in Roc.
+	## - `ServeDirWith(directory, headers)` does the same with extra headers.
+	## - `Stream(response, write_body!)` sends a body while it is being made.
+	## - `Upgrade(response, use!)` hands the connection over, as for WebSocket.
 	## - `ServeDir(directory)` sends the file that the request path names inside
 	##   `directory`, without loading it into memory.
 	##
@@ -127,7 +133,29 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	##
 	## `directory` is looked up again for each request, so it can be rebuilt
 	## while the server runs. While it is missing, requests get `500`, not `404`.
-	Reply : [Respond(Response), ServeDir(Path)]
+	##
+	## `ServeDirWith(directory, headers)` does the same and adds `headers` to
+	## every response, such as `Content-Security-Policy`. One of the same name
+	## replaces the server's own, except those that frame the body.
+	##
+	## ## `Stream`
+	##
+	## `Stream(response, write_body!)` sends the status, the headers and the body
+	## of `response`, then runs `write_body!`, which writes the rest of the body
+	## with a [BodyWriter] for as long as it likes. `Ok({})` ends the body.
+	## An `Err` cuts the connection, so the client sees that the
+	## response is incomplete.
+	##
+	## ## `Upgrade`
+	##
+	## `Upgrade(response, use!)` sends `response`, which must have status 101,
+	## and gives `use!` the connection, for a protocol such as WebSocket. Bytes
+	## that the client sent after its request are the first that a read returns.
+	## The connection closes when the last reference to it is released.
+	Reply : [Respond(Response), ServeDir(Path), ServeDirWith(Path, List(Header)), Stream(Response, (BodyWriter => Try({}, [Canceled, Interrupted]))), Upgrade(Response, (Tcp.Connection => Try({}, [Canceled, Interrupted])))]
+
+	## Writes the body of a [`Stream`](#HttpServer.Reply) reply.
+	BodyWriter : ServerBodyWriter
 
 	## Render the server for inspection.
 	to_inspect : HttpServer -> Str
@@ -175,19 +203,50 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	serve! : HttpServer, (Request => Try(Reply, err)) => Try({}, [Interrupted])
 	serve! = |server, handler!| {
 		while True {
-			request = match Host.http_server_next!(server.host) {
-				Ok(next) => from_host_request(next)
+			match Host.http_server_next!(server.host) {
+				Ok(next) => answer!(next, handler!)
 				Err(Interrupted) => {
 					return Err(Interrupted)
 				}
 			}
-			host_reply = match handler!(request) {
-				Ok(reply) => to_host_reply(reply)
-				Err(err) => Fail(Str.inspect(err))
-			}
-			Host.http_server_reply!(server.host, host_reply)
 		}
 	}
+
+	## Answer requests in the background: each in a task of its own, so many at
+	## once, on several processor cores. This returns immediately.
+	##
+	## `handler!` is as for [`serve!`](#HttpServer.serve!), but may take its
+	## time: other requests do not wait for it. It shares state with the rest of
+	## the program through [Shared]. When its client disconnects, its task is
+	## canceled. Work that must go on is started in a scope from further out.
+	##
+	## The result is a task in `scope`. Await it to serve until a caught signal
+	## arrives: `Err(Interrupted)`, as from `serve!`. Cancel it to stop answering:
+	## `await!` then gives `Err(Canceled)`. Do not mix it with `serve!`.
+	##
+	## When a handler is canceled, its error is not written to stderr.
+	##
+	## ```roc
+	## Task.scope!(|scope| {
+	##     serving = server.start!(scope, |request| handle!(scope, state, request))
+	##     serving.await!()
+	## })
+	## ```
+	start! : HttpServer, Task.Scope, (Request => Try(Reply, err)) => Task.Fut(Try({}, [Canceled, Interrupted]))
+	start! = |server, scope, handler!|
+		Task.spawn!(
+			scope,
+			|own| {
+				while True {
+					match Host.http_server_next!(server.host) {
+						Ok(next) => Host.http_exchange_spawn!(own.host, next.exchange, Box.box(|_| answer!(next, handler!)))
+						Err(Interrupted) => {
+							return Err(Interrupted)
+						}
+					}
+				}
+			},
+		)
 
 	## The path of a request to this server, without its query: `/search` for
 	## `/search?q=roc`.
@@ -241,6 +300,60 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	}
 }
 
+## Writes the body of a `Stream` reply, in the order of the calls.
+ServerBodyWriter :: { host : Resource.HttpBodyWriter }.{
+	to_inspect : ServerBodyWriter -> Str
+	to_inspect = |_| "HttpServer.BodyWriter(<opaque>)"
+
+	## Queue `bytes` for the client. They are sent at once, not held back to
+	## fill a block. While more than 256 KiB wait for a slow client this waits,
+	## so a fast producer is held to the client's speed.
+	##
+	## `Interrupted` means that the client has gone, that it accepted nothing for
+	## `client_timeout`, or that this task is canceled. Pass it on.
+	write_bytes! : ServerBodyWriter, List(U8) => Try({}, [Interrupted])
+	write_bytes! = |writer, bytes|
+		match Host.http_body_write!(writer.host, bytes) {
+			Ok({}) => Ok({})
+			Err(Interrupted) => Err(Interrupted)
+		}
+
+	## Queue text as UTF-8; see [`write_bytes!`](#HttpServer.BodyWriter.write_bytes!).
+	write_utf8! : ServerBodyWriter, Str => Try({}, [Interrupted])
+	write_utf8! = |writer, text| write_bytes!(writer, text.to_utf8())
+}
+
+# Run the handler for one request and carry out its reply, on this thread.
+answer! : Host.HttpServerNext, (Request => Try(HttpServer.Reply, err)) => {}
+answer! = |next, handler!| {
+	exchange = next.exchange
+	match handler!(from_host_request(next.request)) {
+		Ok(Respond(response)) => Host.http_exchange_reply!(exchange, Respond(to_host_response(response)))
+		Ok(ServeDir(directory)) => Host.http_exchange_reply!(exchange, ServeDir({ directory: directory.to_raw(), headers: [] }))
+		Ok(ServeDirWith(directory, headers)) => Host.http_exchange_reply!(exchange, ServeDir({ directory: directory.to_raw(), headers: InternalHttp.to_host_headers(headers) }))
+		Ok(Stream(response, write_body!)) =>
+			match Host.http_exchange_stream!(exchange, to_host_response(response)) {
+				Ok(host) => {
+					end = match write_body!(ServerBodyWriter.{ host }) {
+						Ok({}) => Complete
+						Err(Canceled) | Err(Interrupted) => Cut
+					}
+					Host.http_body_end!(host, end)
+				}
+				Err(Interrupted) => {}
+			}
+		Ok(Upgrade(response, use!)) =>
+			match Host.http_exchange_upgrade!(exchange, to_host_response(response)) {
+				Ok(host) => {
+					_ = use!(Tcp.from_host(host, Duration.seconds(30)))
+					{}
+				}
+				Err(Interrupted) => {}
+			}
+		Err(err) => Host.http_exchange_reply!(exchange, Fail(Str.inspect(err)))
+	}
+}
+
 typed : U16, Str, Str -> Response
 typed = |status, content_type, body|
 	Response.from_status(status)
@@ -254,17 +367,12 @@ from_host_request = |request|
 		.with_headers(InternalHttp.from_host_headers(request.headers))
 		.with_body(request.body)
 
-to_host_reply : HttpServer.Reply -> Host.HttpServerReply
-to_host_reply = |reply|
-	match reply {
-		Respond(response) =>
-			Respond({
-				status: response.status(),
-				headers: InternalHttp.to_host_headers(response.headers()),
-				body: response.body(),
-			})
-		ServeDir(directory) => ServeDir(directory.to_raw())
-	}
+to_host_response : Response -> InternalHttp.ResponseToHost
+to_host_response = |response| {
+	status: response.status(),
+	headers: InternalHttp.to_host_headers(response.headers()),
+	body: response.body(),
+}
 
 # Method names are case-sensitive, so `get` is `Unknown("get")`.
 method_from_str : Str -> Method

@@ -23,7 +23,8 @@ use crate::socket::{wait_ready, Deadline};
 /// `Tls.Trust`, copied out of Roc.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Trust {
-    Default,
+    System,
+    Bundled,
     AddPem(Vec<u8>),
     DangerAcceptInvalidCerts,
 }
@@ -31,17 +32,18 @@ pub(crate) enum Trust {
 impl Trust {
     /// Copy the trust out of its Roc value and release that value.
     pub(crate) fn from_roc(
-        trust: AddPemOrDangerAcceptInvalidCertsOrDefault,
+        trust: AddPemOrBundledOrDangerAcceptInvalidCertsOrSystem,
         roc_host: &RocHost,
     ) -> Self {
         let copied = match trust.tag {
-            AddPemOrDangerAcceptInvalidCertsOrDefaultTag::Default => Self::Default,
-            AddPemOrDangerAcceptInvalidCertsOrDefaultTag::AddPem => Self::AddPem(
+            AddPemOrBundledOrDangerAcceptInvalidCertsOrSystemTag::System => Self::System,
+            AddPemOrBundledOrDangerAcceptInvalidCertsOrSystemTag::Bundled => Self::Bundled,
+            AddPemOrBundledOrDangerAcceptInvalidCertsOrSystemTag::AddPem => Self::AddPem(
                 unsafe { trust.borrow_payload_add_pem_unchecked() }
                     .as_slice()
                     .to_vec(),
             ),
-            AddPemOrDangerAcceptInvalidCertsOrDefaultTag::DangerAcceptInvalidCerts => {
+            AddPemOrBundledOrDangerAcceptInvalidCertsOrSystemTag::DangerAcceptInvalidCerts => {
                 Self::DangerAcceptInvalidCerts
             }
         };
@@ -153,7 +155,7 @@ impl From<io::Error> for ConnectError {
 
 static DEFAULT: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
     Arc::new(
-        build_config(&Trust::Default, Arc::new(DefaultTimeProvider))
+        build_config(&Trust::Bundled, Arc::new(DefaultTimeProvider))
             .expect("the bundled roots build a configuration"),
     )
 });
@@ -174,7 +176,8 @@ const CACHED_PEM_CONFIGS: usize = 8;
 /// the same trust share a session cache and can resume. `AddPem` is parsed here, before any I/O.
 pub(crate) fn client_config(trust: &Trust) -> Result<Arc<ClientConfig>, TlsFailure> {
     let pem = match trust {
-        Trust::Default => return Ok(default_config()),
+        // TODO(tls): the roots of the operating system.
+        Trust::System | Trust::Bundled => return Ok(default_config()),
         Trust::DangerAcceptInvalidCerts => return Ok(ACCEPT_ANY.clone()),
         Trust::AddPem(pem) => pem,
     };
@@ -193,7 +196,7 @@ pub(crate) fn client_config(trust: &Trust) -> Result<Arc<ClientConfig>, TlsFailu
     Ok(config)
 }
 
-/// `client_config(&Trust::Default)`, which cannot fail.
+/// `client_config(&Trust::Bundled)`, which cannot fail.
 pub(crate) fn default_config() -> Arc<ClientConfig> {
     DEFAULT.clone()
 }
@@ -209,7 +212,7 @@ fn build_config(trust: &Trust, time: Arc<dyn TimeProvider>) -> Result<ClientConf
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let builder = match trust {
-        Trust::Default => builder.with_root_certificates(roots),
+        Trust::System | Trust::Bundled => builder.with_root_certificates(roots),
         Trust::AddPem(pem) => {
             let mut added = 0;
             for certificate in CertificateDer::pem_slice_iter(pem) {
@@ -576,6 +579,11 @@ pub(crate) mod testing {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn hosted_pem_check(_bytes: RocListWith<u8, false>) -> HostPemCheck {
+    todo!("Pem.check!")
+}
+
 #[cfg(test)]
 mod tests {
     use super::testing::LOCALHOST_PEM;
@@ -699,8 +707,8 @@ mod tests {
         let pem = Trust::AddPem(LOCALHOST_PEM.to_vec());
         assert!(Arc::ptr_eq(&config(&pem), &config(&pem)));
         assert!(Arc::ptr_eq(
-            &config(&Trust::Default),
-            &config(&Trust::Default)
+            &config(&Trust::Bundled),
+            &config(&Trust::Bundled)
         ));
         assert!(Arc::ptr_eq(
             &config(&Trust::DangerAcceptInvalidCerts),
@@ -713,6 +721,6 @@ mod tests {
             &config(&pem),
             &config(&Trust::AddPem(repeated))
         ));
-        assert!(!Arc::ptr_eq(&config(&pem), &config(&Trust::Default)));
+        assert!(!Arc::ptr_eq(&config(&pem), &config(&Trust::Bundled)));
     }
 }

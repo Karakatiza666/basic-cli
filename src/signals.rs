@@ -1,8 +1,17 @@
-//! Process-wide cooperative cancellation. Native handlers only publish bits
-//! and wake a normal thread; allocation, locks and notifications happen there.
+//! Cooperative cancellation: why a thread that runs Roc has to stop waiting.
+//!
+//! In a task the reason is its [`Token`], which `task` marks. On the main
+//! thread it is a caught signal. Native handlers only publish bits and wake a
+//! normal thread; allocation, locks and notifications happen there. Threads of
+//! the host itself have neither: a wait that they do for a caller must use the
+//! caller's [`cancelled`], which decides at the call and not at the first poll.
+use crate::park::Wakers;
+use std::cell::RefCell;
+use std::future::Future;
 use std::io;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 pub(crate) const INTERRUPT: u8 = 1;
@@ -10,24 +19,74 @@ pub(crate) const TERMINATE: u8 = 2;
 pub(crate) const USER1: u8 = 4;
 pub(crate) const USER2: u8 = 8;
 pub(crate) const WINDOW_RESIZE: u8 = 16;
-static PENDING: AtomicU8 = AtomicU8::new(0);
+pub(crate) const HANGUP: u8 = 32;
+
+/// The low byte holds the pending signals. The rest counts every `Interrupt`
+/// and `Terminate`, which the pending bits join. Both change in one step, so a
+/// reader never sees one without the other.
+static PENDING: AtomicU32 = AtomicU32::new(0);
+const ONE_STOP: u32 = 1 << 8;
 static CAUGHT: AtomicU8 = AtomicU8::new(0);
-static BROKER: OnceLock<Broker> = OnceLock::new();
+static CHANGED: Wakers = Wakers::new();
 static SETUP: Mutex<()> = Mutex::new(());
 
-struct Broker {
-    epoch: Mutex<u64>,
-    changed: Condvar,
-    async_changed: tokio::sync::Notify,
+/// Called by native handlers, so it may only touch the atomic.
+fn publish(bit: u8) {
+    let stop = if bit & (INTERRUPT | TERMINATE) != 0 {
+        ONE_STOP
+    } else {
+        0
+    };
+    let mut old = PENDING.load(Ordering::Relaxed);
+    loop {
+        let new = (old | u32::from(bit)).wrapping_add(stop);
+        match PENDING.compare_exchange_weak(old, new, Ordering::AcqRel, Ordering::Relaxed) {
+            Ok(_) => return,
+            Err(current) => old = current,
+        }
+    }
 }
 
-fn notify() {
-    if let Some(broker) = BROKER.get() {
-        let mut epoch = broker.epoch.lock().unwrap_or_else(|e| e.into_inner());
-        *epoch = epoch.wrapping_add(1);
-        broker.changed.notify_all();
-        broker.async_changed.notify_waiters();
+/// Told to stop, once and for good. Marking and waking are separate, so that
+/// many tokens can be marked before the first waiting thread wakes.
+#[derive(Default)]
+pub(crate) struct Token {
+    marked: AtomicBool,
+    changed: Wakers,
+}
+
+impl Token {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::default()
     }
+    pub(crate) fn mark(&self) {
+        self.marked.store(true, Ordering::Release);
+    }
+    pub(crate) fn wake(&self) {
+        self.changed.wake();
+    }
+    pub(crate) fn is_marked(&self) -> bool {
+        self.marked.load(Ordering::Acquire)
+    }
+}
+
+thread_local! { static TOKEN: RefCell<Option<Arc<Token>>> = const { RefCell::new(None) }; }
+
+/// Run a task's code: `token` decides when this thread has to stop.
+pub(crate) fn with_token<R>(token: Arc<Token>, run: impl FnOnce() -> R) -> R {
+    let former = TOKEN.replace(Some(token));
+    let result = run();
+    TOKEN.set(former);
+    result
+}
+
+fn token() -> Option<Arc<Token>> {
+    TOKEN.with_borrow(Clone::clone)
+}
+
+/// Whether this thread runs a task. Otherwise it is the main thread.
+pub(crate) fn in_task() -> bool {
+    TOKEN.with_borrow(Option::is_some)
 }
 
 #[cfg(test)]
@@ -43,15 +102,58 @@ pub(crate) fn is_pending() -> bool {
     if TEST_PENDING.get() {
         return true;
     }
-    PENDING.load(Ordering::Acquire) != 0
+    TOKEN.with_borrow(|token| match token {
+        Some(token) => token.is_marked(),
+        None => signal_pending(),
+    })
 }
 
+fn signal_pending() -> bool {
+    PENDING.load(Ordering::Acquire) & 0xff != 0
+}
+
+/// Take the pending signals. A task has none, and leaves those of `main!`.
 pub(crate) fn poll() -> u8 {
-    PENDING.swap(0, Ordering::AcqRel)
+    if in_task() {
+        return 0;
+    }
+    PENDING.fetch_and(!0xff, Ordering::AcqRel) as u8
 }
 
 pub(crate) fn interrupted_exit_code() -> i32 {
     sys::interrupted_exit_code(poll())
+}
+
+/// Notices when the user insists on stopping while `main!` cannot go on.
+pub(crate) struct Insistence {
+    count: u32,
+    enough: u32,
+}
+
+impl Insistence {
+    pub(crate) fn new() -> Self {
+        let now = PENDING.load(Ordering::Acquire);
+        let asked_already = now & u32::from(INTERRUPT | TERMINATE) != 0;
+        Self {
+            count: now / ONE_STOP,
+            enough: if asked_already { 1 } else { 2 },
+        }
+    }
+
+    /// Ready once a second `Interrupt` or `Terminate` has arrived.
+    pub(crate) async fn second(&self) {
+        CHANGED
+            .wait(|| {
+                let count = PENDING.load(Ordering::Acquire) / ONE_STOP;
+                // The count wraps after 2^24 signals.
+                let arrived = count.wrapping_sub(self.count) % (u32::MAX / ONE_STOP + 1);
+                match arrived >= self.enough {
+                    true => Poll::Ready(()),
+                    false => Poll::Pending,
+                }
+            })
+            .await;
+    }
 }
 
 pub(crate) fn catch(requested: u8) -> io::Result<()> {
@@ -59,15 +161,6 @@ pub(crate) fn catch(requested: u8) -> io::Result<()> {
         return Ok(());
     }
     let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
-    if BROKER.get().is_none() {
-        BROKER
-            .set(Broker {
-                epoch: Mutex::new(0),
-                changed: Condvar::new(),
-                async_changed: tokio::sync::Notify::new(),
-            })
-            .ok();
-    }
     sys::initialize()?;
     let old = CAUGHT.load(Ordering::Acquire);
     let additional = requested & !old;
@@ -83,45 +176,34 @@ pub(crate) fn catch(requested: u8) -> io::Result<()> {
     Ok(())
 }
 
-/// True when the duration elapsed; false when an unacknowledged event wins.
+/// True when the duration elapsed; false when the caller has to stop.
 /// No lock is held by the calling operation while waiting here.
 pub(crate) fn wait_for(duration: Duration) -> bool {
     if is_pending() {
         return false;
     }
-    let Some(broker) = BROKER.get() else {
-        std::thread::sleep(duration);
-        return !is_pending();
-    };
-    let started = Instant::now();
-    let mut epoch = broker.epoch.lock().unwrap_or_else(|e| e.into_inner());
-    loop {
-        if is_pending() {
-            return false;
-        }
-        let Some(left) = duration.checked_sub(started.elapsed()) else {
-            return true;
-        };
-        if left.is_zero() {
-            return true;
-        }
-        let result = broker.changed.wait_timeout(epoch, left);
-        epoch = result.unwrap_or_else(|e| e.into_inner()).0;
-    }
+    // A time the clock cannot represent never comes.
+    let deadline = Instant::now().checked_add(duration);
+    crate::park::block_on(deadline, cancelled()).is_none() && !is_pending()
 }
 
-pub(crate) async fn cancelled() {
-    let Some(broker) = BROKER.get() else {
-        return std::future::pending().await;
-    };
-    loop {
-        let notified = broker.async_changed.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        if is_pending() {
+/// Ready once the thread that called this has to stop. The future may be
+/// polled on another thread.
+pub(crate) fn cancelled() -> impl Future<Output = ()> + Send + 'static {
+    #[cfg(test)]
+    let pending = TEST_PENDING.get();
+    #[cfg(not(test))]
+    let pending = false;
+    let token = token();
+    async move {
+        if pending {
             return;
         }
-        notified.await;
+        let ready = |stop: bool| if stop { Poll::Ready(()) } else { Poll::Pending };
+        match token {
+            Some(token) => token.changed.wait(|| ready(token.is_marked())).await,
+            None => CHANGED.wait(|| ready(signal_pending())).await,
+        }
     }
 }
 
@@ -135,14 +217,16 @@ mod sys {
     use super::*;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::OnceLock;
 
     static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
     static PIPE: OnceLock<OwnedFd> = OnceLock::new();
 
     // Order also gives precedence when more than one event is pending at exit.
-    const SIGNALS: [(u8, libc::c_int); 5] = [
+    const SIGNALS: [(u8, libc::c_int); 6] = [
         (TERMINATE, libc::SIGTERM),
         (INTERRUPT, libc::SIGINT),
+        (HANGUP, libc::SIGHUP),
         (USER1, libc::SIGUSR1),
         (USER2, libc::SIGUSR2),
         (WINDOW_RESIZE, libc::SIGWINCH),
@@ -183,7 +267,7 @@ mod sys {
                         libc::read(read.as_raw_fd(), bytes.as_mut_ptr().cast(), bytes.len())
                     };
                     if count > 0 {
-                        notify();
+                        CHANGED.wake();
                     } else if count == 0
                         || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted
                     {
@@ -211,7 +295,7 @@ mod sys {
         };
         unsafe {
             let saved = *errno();
-            PENDING.fetch_or(bit, Ordering::Release);
+            publish(bit);
             let fd = WRITE_FD.load(Ordering::Acquire);
             if fd >= 0 {
                 let byte = 1u8;
@@ -231,6 +315,13 @@ mod sys {
             action.sa_sigaction = handler as extern "C" fn(libc::c_int) as libc::sighandler_t;
             unsafe { libc::sigemptyset(&mut action.sa_mask) };
             let mut old = unsafe { std::mem::zeroed::<libc::sigaction>() };
+            if bit == HANGUP {
+                // `nohup` asked for a program that outlives its terminal.
+                let known = unsafe { libc::sigaction(signal, std::ptr::null(), &mut old) } == 0;
+                if known && old.sa_sigaction == libc::SIG_IGN {
+                    continue;
+                }
+            }
             if unsafe { libc::sigaction(signal, &action, &mut old) } != 0 {
                 let error = io::Error::last_os_error();
                 for (signal, old) in installed {
@@ -275,7 +366,7 @@ mod sys {
                 if unsafe { WaitForSingleObject(address as _, INFINITE) } != 0 {
                     break;
                 }
-                notify();
+                CHANGED.wake();
             })
         {
             unsafe { windows_sys::Win32::Foundation::CloseHandle(event) };
@@ -289,7 +380,7 @@ mod sys {
         if event != CTRL_C_EVENT || CAUGHT.load(Ordering::Acquire) & INTERRUPT == 0 {
             return false;
         }
-        PENDING.fetch_or(INTERRUPT, Ordering::Release);
+        publish(INTERRUPT);
         let wake = EVENT.load(Ordering::Acquire);
         if !wake.is_null() {
             unsafe { SetEvent(wake) };
@@ -341,6 +432,7 @@ mod tests {
         for (bit, signal) in [
             (INTERRUPT, libc::SIGINT),
             (TERMINATE, libc::SIGTERM),
+            (HANGUP, libc::SIGHUP),
             (USER1, libc::SIGUSR1),
             (USER2, libc::SIGUSR2),
             (WINDOW_RESIZE, libc::SIGWINCH),

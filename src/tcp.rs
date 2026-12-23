@@ -120,7 +120,7 @@ fn with_connection<T>(
     roc_host: &RocHost,
     operation: impl FnOnce(&mut Connection) -> T,
 ) -> T {
-    let result = operation(unsafe { crate::resources::resource_ref::<Connection>(handle) });
+    let result = operation(unsafe { crate::resources::resource_mut::<Connection>(handle) });
     crate::resources::release(handle, roc_host);
     result
 }
@@ -238,7 +238,7 @@ pub extern "C" fn hosted_tcp_connect_tls(
     host: RocStr,
     port: u16,
     timeout_nanos: u64,
-    trust: AddPemOrDangerAcceptInvalidCertsOrDefault,
+    trust: AddPemOrBundledOrDangerAcceptInvalidCertsOrSystem,
 ) -> HostTcpConnectTlsResult {
     let roc_host = roc_host();
     let host_string = host.as_str().to_owned();
@@ -926,7 +926,7 @@ mod tests {
         let config = |trust: &Trust| crate::tls::client_config(trust).unwrap();
         // A self-signed certificate is not issued by any bundled root.
         assert_eq!(
-            tls_failure(handshake_as("localhost", config(&Trust::Default))).reason(),
+            tls_failure(handshake_as("localhost", config(&Trust::Bundled))).reason(),
             Some(Reason::UnknownIssuer)
         );
         // The certificate names only `localhost`; the name verified is the one given.

@@ -42,11 +42,11 @@ pub(crate) fn handle() -> &'static Handle {
     })
 }
 
-/// Leave the signals an app can catch to the Roc thread, whose system calls
-/// must return `EINTR` for them. This thread starts no processes, so no child
-/// inherits the mask.
+/// Leave the signals an app can catch to the main thread, whose system calls
+/// must return `EINTR` for them. No thread that calls this starts
+/// processes, so no child inherits the mask.
 #[cfg(unix)]
-fn block_signals() {
+pub(crate) fn block_signals() {
     // SAFETY: `signals` is initialized by `sigemptyset` before any other use,
     // and the mask only affects the calling thread.
     unsafe {
@@ -55,6 +55,7 @@ fn block_signals() {
         for signal in [
             libc::SIGINT,
             libc::SIGTERM,
+            libc::SIGHUP,
             libc::SIGUSR1,
             libc::SIGUSR2,
             libc::SIGWINCH,

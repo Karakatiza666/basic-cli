@@ -63,7 +63,7 @@
         };
       releaseFor = system: import ./nix/release.nix { pkgs = pkgsFor system; };
       # Keep in sync with the nightly pinned in .github/workflows.
-      developmentCompilerFor = system: (pkgsFor system).rocpkgs."nightly-2026-11-13-03dce41";
+      developmentCompilerFor = system: (pkgsFor system).rocpkgs."nightly-2026-12-16-0107675";
     in
     {
       formatter = forAllSystems (system: (pkgsFor system).nixfmt);

@@ -6,27 +6,32 @@ Tls :: [].{
 
 	## Which server certificates a client accepts.
 	##
-	## - `Default`: certificates that chain to the bundled WebPKI (Mozilla) roots.
-	##   The operating system's trust store and `SSL_CERT_FILE` are not consulted.
-	## - `AddPem(bytes)`: the bundled roots plus every `CERTIFICATE` section in
-	##   the PEM bytes, such as a private certificate authority. Other PEM
+	## - `System`: certificates that chain to a root in the operating system's
+	##   store. If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, that file or
+	##   directory is used in place of the store; one that cannot be read or
+	##   holds no usable certificate fails with `BadPem`. On a system that has no
+	##   store, such as a minimal container, the bundled roots are used.
+	## - `Bundled`: certificates that chain to the Mozilla roots in this platform,
+	##   the same on every computer.
+	## - `AddPem(bytes)`: the roots of `System` plus every `CERTIFICATE` section
+	##   in the PEM bytes, such as a private certificate authority. Other PEM
 	##   sections are ignored. Malformed PEM, unusable certificates, or bytes
 	##   with no `CERTIFICATE` section fail with `BadPem` before any network
-	##   activity.
+	##   activity; [`Pem.check!`](../Pem/#Pem.check!) finds them first.
 	## - `DangerAcceptInvalidCerts`: any certificate, for any name, expired or
 	##   not. The connection is still encrypted and the server must still hold
 	##   the key of the certificate it presents, but anyone on the network path
 	##   can present their own. Use only for development against a server with a
 	##   self-signed certificate.
-	Trust : [Default, AddPem(List(U8)), DangerAcceptInvalidCerts]
+	Trust : [System, Bundled, AddPem(List(U8)), DangerAcceptInvalidCerts]
 
-	## TLS settings. `{}` selects the defaults (`trust: Default`; see [Trust]).
+	## TLS settings. `{}` selects the defaults (`trust: System`; see [Trust]).
 	##
 	## ```roc
 	## ca = Path.read_bytes!("ca.pem")?
 	## conn = Tcp.connect_tls!("db.internal", 6380, { connect_timeout: Duration.seconds(5), io_timeout: Duration.seconds(30), tls: { trust: AddPem(ca) } })?
 	## ```
-	Options := { trust : Trust ?? Default }
+	Options := { trust : Trust ?? System }
 
 	## Why a TLS handshake failed.
 	##
@@ -73,7 +78,7 @@ Tls :: [].{
 	Err : { host : Str, reason : Reason, detail : Str }
 }
 
-expect Tls.Options.{}.trust == Default
+expect Tls.Options.{}.trust == System
 expect Tls.Options.{ trust: AddPem([1]) }.trust == AddPem([1])
 expect Tls.Reason.to_str(Expired) == "the server certificate has expired"
 expect {

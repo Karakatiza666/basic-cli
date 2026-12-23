@@ -165,7 +165,7 @@ pub unsafe extern "C" fn hosted_file_writer_write_bytes(
     bytes: RocListWith<u8, false>,
 ) -> HostFileWriterWriteBytesResult {
     let roc_host = roc_host();
-    let writer = unsafe { resources::resource_ref::<FileWriter>(handle) };
+    let writer = unsafe { resources::resource_mut::<FileWriter>(handle) };
     let result = unit_result(writer.write(bytes.as_slice()), roc_host);
     unsafe { bytes.decref(roc_host) };
     resources::release(handle, roc_host);
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn hosted_file_writer_write_utf8(
     text: RocStr,
 ) -> HostFileWriterWriteUtf8Result {
     let roc_host = roc_host();
-    let writer = unsafe { resources::resource_ref::<FileWriter>(handle) };
+    let writer = unsafe { resources::resource_mut::<FileWriter>(handle) };
     let result = unit_result(writer.write(text.as_str().as_bytes()), roc_host);
     unsafe { text.decref(roc_host) };
     resources::release(handle, roc_host);
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn hosted_file_writer_write_utf8(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_file_writer_flush(handle: *mut u64) -> HostFileWriterFlushResult {
     let roc_host = roc_host();
-    let writer = unsafe { resources::resource_ref::<FileWriter>(handle) };
+    let writer = unsafe { resources::resource_mut::<FileWriter>(handle) };
     let result = unit_result(writer.flush(), roc_host);
     resources::release(handle, roc_host);
     result
@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(live_writers(), before + 1);
         // A second reference, as a hosted call's argument would hold.
         unsafe { incref_box(handle.cast(), 1) };
-        unsafe { resources::resource_ref::<FileWriter>(handle) }
+        unsafe { resources::resource_mut::<FileWriter>(handle) }
             .write(b"buffered, then released")
             .unwrap();
         resources::release(handle, &host);
@@ -516,7 +516,7 @@ mod tests {
             &host,
         )
         .unwrap();
-        unsafe { resources::resource_ref::<FileWriter>(handle) }
+        unsafe { resources::resource_mut::<FileWriter>(handle) }
             .write(b"buffered, then freed by Roc")
             .unwrap();
         assert_eq!(fs::read(&freed).unwrap(), b"");
