@@ -2259,20 +2259,29 @@ pub extern "C" fn roc_realloc(
     resources::realloc(roc_host_ptr(), ptr, new_length, alignment)
 }
 
+/// # Safety
+///
+/// `bytes` must point to `len` readable bytes.
 #[no_mangle]
-pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
+pub unsafe extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
     unsafe { DefaultHandlers::roc_dbg(roc_host_ptr(), bytes, len) };
 }
 
+/// # Safety
+///
+/// `bytes` must point to `len` readable bytes.
 #[no_mangle]
-pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
+pub unsafe extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
     unsafe { DefaultHandlers::roc_expect_failed(roc_host_ptr(), bytes, len) };
 }
 
+/// # Safety
+///
+/// `bytes` must point to `len` readable bytes.
 #[no_mangle]
-pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
+pub unsafe extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     // The default handler exits the process, so control never returns to
     // rust_main. Restore first so the crash message is not printed in raw mode.
     tty::restore();
@@ -2282,7 +2291,7 @@ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
 /// End the program as `roc_crashed` does, for a failure of the host that an app
 /// cannot handle.
 pub(crate) fn crash(message: &str) -> ! {
-    roc_crashed(message.as_ptr(), message.len());
+    unsafe { roc_crashed(message.as_ptr(), message.len()) };
     std::process::exit(1)
 }
 

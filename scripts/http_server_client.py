@@ -523,6 +523,20 @@ def main() -> int:
             check_files(server, directory)
             server.interrupt()
             server.process.wait(SOON)
+    elif scenario == "job-server-example":
+        with running(command) as server:
+            check(server.fetch("/")[0].headers["content-type"], "text/html; charset=utf-8", "page")
+            first, second = (server.fetch("/jobs", method="POST")[1].decode() for _ in range(2))
+            with server.send(f"/output/{first}") as stream, server.send(f"/output/{second}") as other:
+                chunks = Response(stream).chunks()
+                check(next(chunks), b"step 1\n", "the output while the job runs")
+                server.fetch(f"/stop/{second}", method="POST")
+                quickly("the end of a stopped job", lambda: list(Response(other).chunks()), 3)
+                check(b"".join(chunks), b"step 2\nstep 3\nstep 4\nstep 5\n", "the rest")
+            # The third one still runs when the program ends.
+            server.fetch("/jobs", method="POST")
+            server.interrupt()
+            server.process.wait(SOON)
     elif scenario == "http-server-example":
         with running(command) as server:
             for target, kind in (("/", "text/html"), ("/style.css", "text/css"),

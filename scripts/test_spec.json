@@ -402,6 +402,21 @@
       ]
     },
     {
+      "path": "examples/job-server.roc",
+      "platforms": { "windows": { "run": false } },
+      "reason": "The job is a Unix shell command",
+      "cases": [
+        {
+          "name": "output-and-stop",
+          "client": "job-server-example",
+          "timeout": 30,
+          "live_handles": 0,
+          "exit_code": 130,
+          "stdout_contains": ["Listening on http://127.0.0.1:8000/\n"]
+        }
+      ]
+    },
+    {
       "path": "examples/file-server.roc",
       "cases": [
         {
