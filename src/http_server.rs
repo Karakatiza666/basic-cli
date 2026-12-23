@@ -2435,11 +2435,12 @@ mod tests {
             client_timeout: Duration::from_millis(500),
             ..LIMITS
         };
-        let waits = |server: &Server| {
+        let waits = |server: &Server, what: &str| {
             let _next = send(server, PLAIN);
             let started = Instant::now();
             next(server);
-            assert!(started.elapsed() > Duration::from_millis(200));
+            let took = started.elapsed();
+            assert!(took > Duration::from_millis(200), "{what}: {took:?}");
         };
 
         // Its response has not been sent yet.
@@ -2449,13 +2450,13 @@ mod tests {
         let response = hyper::Response::new(Body::Bytes(big));
         next(&server).1.answer(Reply::Respond(response));
         std::thread::sleep(Duration::from_millis(50));
-        waits(&server);
+        waits(&server, "unread response");
 
         // The server has ended it, but the client has not.
         let server = start(limits);
         let mut refused = send(&server, "GET / HTTP/1.1\r\n\r\n");
         refused.read_exact(&mut [0; 12]).unwrap();
-        waits(&server);
+        waits(&server, "open client");
 
         // It belongs to a handler.
         let server = start(limits);
@@ -2470,7 +2471,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(400));
                 task.end(crate::task::State::Ended);
             });
-            waits(&server);
+            waits(&server, "upgraded");
         });
     }
 
