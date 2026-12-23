@@ -1036,8 +1036,12 @@ fn sqlite_path_bytes(path: &NativePath) -> Result<Vec<u8>, &'static str> {
 }
 
 fn sqlite_path(path: &NativePath) -> Result<CString, Failure> {
-    let bytes =
+    let mut bytes =
         sqlite_path_bytes(path).map_err(|message| Failure::new(ffi::SQLITE_CANTOPEN, message))?;
+    // The bundled SQLite takes this for a URI, which can name another file.
+    if bytes.starts_with(b"file:") {
+        bytes.splice(..0, *b"./");
+    }
     CString::new(bytes)
         .map_err(|_| Failure::new(ffi::SQLITE_CANTOPEN, "database path contains a NUL byte"))
 }
@@ -2422,6 +2426,23 @@ mod tests {
             let counted = Ok(Some(vec![Owned::Integer(1_000_000)]));
             assert_eq!(other.join().unwrap(), counted);
         });
+    }
+
+    #[test]
+    fn a_path_is_never_a_uri() {
+        let host = crate::resources::make_host();
+        let path = NativePath {
+            payload: UnixBytesOrUtf8OrWindowsU16sPayload {
+                utf8: ManuallyDrop::new(RocStr::from_str("file:gone?mode=memory", &host)),
+            },
+            tag: NativePathTag::Utf8,
+        };
+        let native = sqlite_path(&path).unwrap();
+        unsafe { path.decref(&host) };
+        // As a URI it would name a database in memory.
+        let opened = Connection::open(&native, Mode::ReadWrite, WAIT);
+        let failure = opened.err().unwrap();
+        assert_eq!(failure.extended_code & 0xff, ffi::SQLITE_CANTOPEN);
     }
 
     #[test]
