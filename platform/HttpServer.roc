@@ -96,7 +96,8 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	##   `.well-known`;
 	## - symbolic links that lead outside `directory` or to a hidden name. Other
 	##   links are followed, and `directory` may itself be a link;
-	## - names whose letter case differs from the file's, on every OS;
+	## - names that are not spelled exactly like the file's, on every OS, even
+	##   where the filesystem ignores letter case or Unicode normalization;
 	## - drive prefixes, device names, alternate streams, and short (`~1`) names
 	##   on Windows;
 	## - anything that is not a regular file.
@@ -175,10 +176,12 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	## The path of a request to this server, without its query: `/search` for
 	## `/search?q=roc`.
 	##
-	## It always starts with `/` and is normalized so that comparing it is
-	## reliable: escapes of letters, digits, `-`, `.`, `_`, and `~` are decoded
-	## (`/%61pi` is `/api`), and every other special byte is percent-encoded with
-	## uppercase digits. `.` and `..` segments are kept; `ServeDir` rejects them.
+	## It always starts with `/`, and each path has exactly one spelling, so
+	## comparing it is reliable. Letters, digits, and ``-._~!$&'()*+,;=:@`` are
+	## literal however the client sent them (`/%61pi` is `/api`, `/%40me` is
+	## `/@me`), and any other byte within a segment is percent-encoded with
+	## uppercase digits (`caf%C3%A9`). An encoded slash stays `%2F`. `.`, `..`, and
+	## empty segments are kept; `ServeDir` rejects them.
 	path : Request -> Str
 	path = |request|
 		match request.uri().split_first("?") {
@@ -187,7 +190,8 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 		}
 
 	## The decoded query of a request as ordered `(name, value)` pairs, as
-	## [Url.query_pairs] returns them: `[("q", "roc")]` for `/search?q=roc`.
+	## [Url.query_pairs] returns them: `[("q", "roc")]` for `/search?q=roc`. A `%` that starts no
+	## escape stands for itself.
 	query_pairs : Request -> List((Str, Str))
 	query_pairs = |request|
 		match request.uri().split_first("?") {
@@ -271,6 +275,8 @@ expect HttpServer.path(request_for("/search")) == "/search"
 expect HttpServer.query_pairs(request_for("/search?q=roc+lang&n=%31")) == [("q", "roc lang"), ("n", "1")]
 expect HttpServer.query_pairs(request_for("/search")) == []
 expect HttpServer.query_pairs(request_for("/search?")) == []
+# How the host passes on `?q=100%`.
+expect HttpServer.query_pairs(request_for("/search?q=100%25")) == [("q", "100%")]
 
 expect method_from_str("GET") == GET
 expect method_from_str("get") == Unknown("get")

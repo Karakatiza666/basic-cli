@@ -399,48 +399,56 @@ async fn read_body(body: hyper::body::Incoming, limits: Limits) -> Result<Bytes,
     }
 }
 
-/// Give equivalent spellings of a request target one form, so that a handler
-/// can compare it: escapes of unreserved characters are decoded, other escapes
-/// get uppercase digits, and bytes that do not belong in a URL are escaped.
-/// `None` if it is not an absolute path or an escape is malformed.
+/// Give every spelling of a path one form, so that a handler can compare it:
+/// a byte is literal if a path may hold it so (RFC 3986 `pchar`), and
+/// otherwise escaped with uppercase digits. An escaped `/` stays escaped, since
+/// it is not a separator.
+///
+/// The query keeps its escapes, which its own syntax gives meaning (`%26` is not
+/// `&`). Only what `Url` would reject is escaped, including a `%` that starts no
+/// escape.
+///
+/// `None` if the target is not an absolute path or an escape in it is malformed.
 fn normalize_target(target: &str) -> Option<String> {
-    use std::fmt::Write;
     if !target.starts_with('/') {
         return None;
     }
+    let (path, query) = match target.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (target, None),
+    };
     let mut normalized = String::with_capacity(target.len());
-    let mut rest = target;
-    while let Some(&byte) = rest.as_bytes().first() {
-        let escaped = byte == b'%';
-        let byte = if escaped {
-            static_files::percent_decode(rest.get(..3)?)?[0]
-        } else {
-            byte
-        };
-        let literal = if escaped {
-            byte.is_ascii_alphanumeric() || b"-._~".contains(&byte)
-        } else {
-            byte.is_ascii_graphic() && !b"\"<>\\^`{|}".contains(&byte)
-        };
-        if literal {
-            normalized.push(char::from(byte));
-        } else {
-            let _ = write!(normalized, "%{byte:02X}");
+    for (index, name) in path.split('/').enumerate() {
+        if index > 0 {
+            normalized.push('/');
         }
-        if escaped {
-            rest = &rest[3..];
-        } else {
-            // The remainder may start inside a multi-byte character.
-            let mut bytes = rest.bytes();
-            bytes.next();
-            let width = rest.chars().next().map_or(1, char::len_utf8);
-            for byte in bytes.take(width - 1) {
-                let _ = write!(normalized, "%{byte:02X}");
-            }
-            rest = &rest[width..];
+        for byte in static_files::percent_decode(name)? {
+            let literal = byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&byte);
+            push_byte(&mut normalized, byte, literal);
+        }
+    }
+    if let Some(query) = query {
+        normalized.push('?');
+        let bytes = query.as_bytes();
+        for (index, &byte) in bytes.iter().enumerate() {
+            let literal = match byte {
+                b'%' => matches!(bytes.get(index + 1..index + 3), Some(digits)
+                    if digits.iter().all(u8::is_ascii_hexdigit)),
+                _ => byte.is_ascii_graphic() && !b"\"<>\\^`{|}#".contains(&byte),
+            };
+            push_byte(&mut normalized, byte, literal);
         }
     }
     Some(normalized)
+}
+
+fn push_byte(target: &mut String, byte: u8, literal: bool) {
+    use std::fmt::Write;
+    if literal {
+        target.push(char::from(byte));
+    } else {
+        let _ = write!(target, "%{byte:02X}");
+    }
 }
 
 async fn serve_dir(
@@ -914,7 +922,7 @@ mod tests {
         );
         let request = next(&mut server);
         assert_eq!(request.method, "PURGE");
-        assert_eq!(request.target, "/api/caf%C3%A9?q=%2F");
+        assert_eq!(request.target, "/api/caf%C3%A9?q=%2f");
         assert_eq!(request.body, "body");
         let repeated: Vec<_> = request
             .headers
@@ -1226,14 +1234,23 @@ mod tests {
     }
 
     #[test]
-    fn targets_are_normalized() {
+    fn a_target_has_one_spelling() {
         for (target, expected) in [
             ("/", Some("/")),
             ("/%61%2D%2e%7E", Some("/a-.~")),
-            ("/a%2fb%5c?x=%c3%a9", Some("/a%2Fb%5C?x=%C3%A9")),
-            ("/\\a\"{}", Some("/%5Ca%22%7B%7D")),
-            ("/\u{e9}\u{20ac}", Some("/%C3%A9%E2%82%AC")),
-            ("/a?b=c&d=/?:@!$'()*+,;", Some("/a?b=c&d=/?:@!$'()*+,;")),
+            ("/%40admin/%21%24%2b%3A", Some("/@admin/!$+:")),
+            ("/a%2fb%5c", Some("/a%2Fb%5C")),
+            ("/\\a\"{}[]", Some("/%5Ca%22%7B%7D%5B%5D")),
+            ("/\u{e9}\u{20ac}/%c3%A9", Some("/%C3%A9%E2%82%AC/%C3%A9")),
+            ("//a/", Some("//a/")),
+            // The query stays as sent, but for what `Url` rejects.
+            (
+                "/a?b=%26&d=/?:@!$'()*+,;%c3%a9",
+                Some("/a?b=%26&d=/?:@!$'()*+,;%c3%a9"),
+            ),
+            ("/a?q=100%", Some("/a?q=100%25")),
+            ("/a?q=%zz%4%41", Some("/a?q=%25zz%254%41")),
+            ("/a?\"\u{e9}", Some("/a?%22%C3%A9")),
             ("/%", None),
             ("/%4", None),
             ("/%+1", None),
@@ -1242,6 +1259,19 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(normalize_target(target).as_deref(), expected, "{target}");
+        }
+        for byte in 0..=127u8 {
+            let literal = format!("/x{}y", char::from(byte));
+            let escapes = [format!("/x%{byte:02X}y"), format!("/x%{byte:02x}y")];
+            assert_eq!(normalize_target(&escapes[0]), normalize_target(&escapes[1]));
+            // These three mean something else when they are not escaped.
+            if !b"/?%".contains(&byte) {
+                assert_eq!(
+                    normalize_target(&escapes[0]),
+                    normalize_target(&literal),
+                    "{literal:?}"
+                );
+            }
         }
     }
 

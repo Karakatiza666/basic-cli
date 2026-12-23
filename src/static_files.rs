@@ -31,20 +31,20 @@ pub(crate) fn lookup(directory: &Path, request_path: &str) -> io::Result<Lookup>
     if !root.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
-    let Some(names) = decode_names(request_path, cfg!(windows)) else {
+    let Some(mut names) = decode_names(request_path, cfg!(windows)) else {
         return Ok(Lookup::NotFound);
     };
     let wants_directory = request_path.ends_with('/');
 
-    let relative: PathBuf = names.iter().collect();
-    let Some(mut path) = contained(&root, &relative) else {
+    let Some(mut path) = contained(&root, &names) else {
         return Ok(Lookup::NotFound);
     };
     if path.is_dir() {
         if !wants_directory {
             return Ok(Lookup::MissingSlash);
         }
-        match contained(&root, &relative.join("index.html")) {
+        names.push("index.html".into());
+        match contained(&root, &names) {
             Some(index) => path = index,
             None => return Ok(Lookup::NotFound),
         }
@@ -143,21 +143,41 @@ pub(crate) fn percent_decode(text: &str) -> Option<Vec<u8>> {
     Some(decoded)
 }
 
-/// The real path of `relative` inside `root`, with every link resolved, or
-/// `None` if it does not exist or a link leads to something not served.
-fn contained(root: &Path, relative: &Path) -> Option<PathBuf> {
-    let real = root.join(relative).canonicalize().ok()?;
-    let inside = real.strip_prefix(root).ok()?;
-    if inside.iter().any(|name| is_hidden(&name.to_string_lossy())) {
-        return None;
-    }
-    // On a case-insensitive filesystem `/Admin` would open `admin`, slipping
-    // past a handler that guards `/admin`.
-    let (asked, actual) = (relative.to_string_lossy(), inside.to_string_lossy());
-    if asked != actual && asked.to_lowercase() == actual.to_lowercase() {
-        return None;
+/// The real path of the entry that `names` leads to from `root`, with every
+/// link resolved, or `None` if it does not exist or a step leads to something
+/// that is not served.
+fn contained(root: &Path, names: &[String]) -> Option<PathBuf> {
+    let mut real = root.to_path_buf();
+    for name in names {
+        let entry = real.join(name);
+        let is_link = entry.symlink_metadata().ok()?.is_symlink();
+        let target = entry.canonicalize().ok()?;
+        let inside = target.strip_prefix(root).ok()?;
+        if inside.iter().any(|name| is_hidden(&name.to_string_lossy()))
+            || !is_spelled(name, &real, is_link, &target)
+        {
+            return None;
+        }
+        real = target;
     }
     Some(real)
+}
+
+/// Whether the entry of `directory` that opened as `name` is spelled just so.
+/// Where the filesystem equates names, `/Admin` would otherwise open `admin`
+/// and slip past a handler that guards `/admin`. What it equates is its own
+/// business (letter case, Unicode normalization, or more), so ask it for the
+/// real name instead of imitating it.
+fn is_spelled(name: &str, directory: &Path, is_link: bool, target: &Path) -> bool {
+    if !is_link {
+        return target.file_name() == Some(name.as_ref());
+    }
+    // A link's real path ends in its target's name, so only a listing has its own.
+    directory.read_dir().is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_str() == Some(name))
+    })
 }
 
 fn open(path: &Path) -> io::Result<Option<Found>> {
@@ -381,12 +401,38 @@ mod tests {
     fn containment_compares_whole_real_names() {
         let (temp, public) = tree();
         let root = public.canonicalize().unwrap();
-        assert!(contained(&root, Path::new("docs")).is_some());
-        assert!(contained(&root, Path::new("../secret.txt")).is_none());
-        assert!(contained(&root, Path::new("../public-other/x")).is_none());
-        assert!(contained(&root, &temp.path().join("secret.txt")).is_none());
-        // `None` either way: no such file, or another case of an existing one.
-        assert!(contained(&root, Path::new("DOCS")).is_none());
+        let contained = |name: &str| contained(&root, &[name.into()]).is_some();
+        assert!(contained("docs"));
+        assert!(!contained("../secret.txt"));
+        assert!(!contained("../public-other/x"));
+        assert!(!contained(temp.path().join("secret.txt").to_str().unwrap()));
+        // No such file, or on some systems another spelling of an existing one.
+        for path in [
+            "/DOCS/",
+            "/docs/INDEX.html",
+            "/cafe%CC%81.txt",
+            "/doc%C5%BF/",
+        ] {
+            assert_eq!(read(&public, path), None, "{path}");
+        }
+    }
+
+    // What the filesystem would have to equate for these to matter differs by
+    // OS, so this gives the answers directly. The test above asks the real one.
+    #[test]
+    fn a_name_must_be_spelled_like_its_entry() {
+        let (_temp, public) = tree();
+        let spelled = |name: &str, real: &str| is_spelled(name, &public, false, &public.join(real));
+        assert!(spelled("docs", "docs"));
+        assert!(!spelled("Docs", "docs"));
+        assert!(!spelled("cafe\u{301}.txt", "caf\u{e9}.txt"));
+        // Long s, which macOS equates with `s` and lowercasing keeps apart.
+        assert!(!spelled("doc\u{17f}", "docs"));
+        // For a link the target's name is beside the point.
+        let link = |name: &str| is_spelled(name, &public, true, &public.join("docs"));
+        assert!(link("empty"));
+        assert!(!link("Empty"));
+        assert!(!link("docs2"));
     }
 
     #[cfg(unix)]
@@ -404,6 +450,8 @@ mod tests {
         symlink(&public, temp.path().join("root-link")).unwrap();
 
         assert_eq!(read(&public, "/latest/").as_deref(), Some("docs"));
+        assert_eq!(read(&public, "/Latest/"), None);
+        assert_eq!(read(&public, "/latest/Index.html"), None);
         assert_eq!(read(&public, "/inside.txt").as_deref(), Some("space"));
         for path in [
             "/outside.txt",
