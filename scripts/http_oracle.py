@@ -283,7 +283,7 @@ def model(scenario: dict) -> Expected:
         hops.append(Hop(port, method, path, sanitize(headers, False, False), body))
         route = scenario["routes"][path]
         if route.get("drop"):
-            return Expected(hops, error="HttpErr(Other)")
+            return Expected(hops, error="HttpErr(NetworkError(ConnectionReset))")
         if limit == 0 or route["status"] not in REDIRECTS:
             return Expected(hops, final=route)
         locations = [value for name, value in route["headers"] if name.lower() == "location"]
@@ -313,10 +313,7 @@ def parse(line: str) -> tuple[str, object]:
         return ("ok", bytes(int(part) for part in inner.split(", ")) if inner else b"")
     match = re.fullmatch(r"Err\((.*)\)", line)
     if match:
-        inner = match[1]
-        if inner.startswith("HttpErr(Other("):
-            inner = "HttpErr(Other)"
-        return ("err", inner)
+        return ("err", match[1])
     return ("unparsed", line)
 
 

@@ -358,7 +358,7 @@
           "temp_cwd": true,
           "live_handles": 0,
           "exit_code": 1,
-          "contains": ["DownloadFailed(HttpErr(Other("]
+          "contains": ["DownloadFailed(HttpErr(NetworkError(ConnectionRefused))"]
         }
       ]
     },
@@ -381,7 +381,7 @@
             "http://127.0.0.1:9000/utf8test: 200, 10 bytes\n",
             "http://127.0.0.1:9000/not-found: 404, 13 bytes\n",
             "ftp://127.0.0.1/: failed: InvalidUrl(UnsupportedScheme(\"ftp\"))\n",
-            "http://127.0.0.1:1/: failed: tcp connect error",
+            "http://127.0.0.1:1/: failed: connection was refused\n",
             "http://127.0.0.1:9000/delay/500: 200, 13 bytes\n",
             "Done: 5 requests\n"
           ]
@@ -1252,7 +1252,7 @@
           "timeout": 15,
           "temp_cwd": true,
           "live_handles": 0,
-          "stdout_contains": ["function values: \"Hello utf8\"\nqualified: \"Hello utf8\"\ninvalid URL: Err(InvalidUrl(UnsupportedScheme(\"ftp\")))\nrefused connection: Other with a message: True\n"]
+          "stdout_contains": ["function values: \"Hello utf8\"\nqualified: \"Hello utf8\"\ninvalid URL: Err(InvalidUrl(UnsupportedScheme(\"ftp\")))\nrefused connection: Err(HttpErr(NetworkError(ConnectionRefused)))\n"]
         },
         {
           "name": "error-rows-second-error",

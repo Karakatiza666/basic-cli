@@ -67,12 +67,7 @@ results! = || {
 	unsent = Http.start_streaming!(get("/utf8test"), { idle_timeout: After(Duration.zero) })
 	for _ in [1, 2] {
 		check(invalid.response!().map_ok(Response.status) == Err(InvalidUrl(UnsupportedScheme("ftp"))), "invalid URL")?
-		match refused.response!() {
-			Err(HttpErr(Other(message))) => check(!message.is_empty(), "a refused connection says why")?
-			_ => {
-				return Err(CheckFailed("refused connection"))
-			}
-		}
+		check(refused.response!().map_ok(Response.status) == Err(HttpErr(NetworkError(ConnectionRefused))), "refused connection")?
 		check(late.response!().map_ok(Response.status) == Err(HttpErr(Timeout)), "request timeout")?
 		check(silent.response!().map_ok(|response| response.status()) == Err(HttpErr(Timeout)), "idle timeout")?
 		check(unsent.response!().map_ok(|response| response.status()) == Err(HttpErr(Timeout)), "zero idle timeout")?

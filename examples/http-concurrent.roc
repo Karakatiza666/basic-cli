@@ -44,6 +44,7 @@ main! = |args| {
 					Err(Interrupted) => {
 						return Err(Interrupted)
 					}
+					Err(HttpErr(NetworkError(err))) => Stdout.line!("${url}: failed: ${err.to_str()}")?
 					Err(HttpErr(Other(message))) => Stdout.line!("${url}: failed: ${Str.from_utf8_lossy(message)}")?
 					Err(err) => Stdout.line!("${url}: failed: ${Str.inspect(err)}")?
 				}

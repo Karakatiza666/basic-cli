@@ -295,8 +295,5 @@ error_rows! = |arg_count| {
 
 	# Nothing listens on port 9: the failure is a transport error with a message.
 	refused = Http.send_streaming!(Request.from_method(GET).with_uri("http://127.0.0.1:9/"), {}).map_ok(|_| {})
-	match refused {
-		Err(HttpErr(Other(message))) => Stdout.line!("refused connection: Other with a message: ${Str.inspect(!(message.is_empty()))}")
-		other => Err(ExpectedARefusedConnection(other))
-	}
+	Stdout.line!("refused connection: ${Str.inspect(refused)}")
 }

@@ -145,7 +145,7 @@ class Bodies(unittest.TestCase):
         self.assertIsNotNone(oracle.check_body(route, "chunks", ["Ok([97])", "end"], None))
 
     def test_parse(self):
-        self.assertEqual(oracle.parse('Err(HttpErr(Other([99, 108])))'), ("err", "HttpErr(Other)"))
+        self.assertEqual(oracle.parse("Err(HttpErr(BadBody))"), ("err", "HttpErr(BadBody)"))
         self.assertEqual(oracle.parse("Ok([])"), ("ok", b""))
 
 
