@@ -56,9 +56,11 @@ main! = |args| {
 	Stdout.line!("tcp bad pem before any network I/O: ok")?
 	tcp_streams!(ca)?
 	Stdout.line!("tcp reads over tls: ok")?
-	http_trust!(ca)?
+	http_trust!(ca, Http.send!)?
+	http_trust!(ca, |request, options| Http.start!(request, options).response!())?
 	Stdout.line!("http trust: ok")?
-	http_redirects!(ca)?
+	http_redirects!(ca, Http.send!)?
+	http_redirects!(ca, |request, options| Http.start!(request, options).response!())?
 	Stdout.line!("http redirects use the trust on every hop: ok")?
 	http_streaming!(ca)?
 	Stdout.line!("http streaming trust: ok")?
@@ -174,52 +176,52 @@ get = |path| Request.from_method(GET).with_uri("https://localhost:9443${path}")
 text : Response -> Str
 text = |response| Str.from_utf8_lossy(Response.body(response))
 
-http_trust! : List(U8) => Try({}, _)
-http_trust! = |ca| {
-	trusted = Http.send!(get("/hello"), { tls: { trust: AddPem(ca) } })?
+http_trust! : List(U8), (Request, Http.SendOptions => Try(Response, _)) => Try({}, _)
+http_trust! = |ca, send!| {
+	trusted = send!(get("/hello"), { tls: { trust: AddPem(ca) } })?
 	check(Response.status(trusted) == 200 and text(trusted) == "ok", "AddPem fetches /hello")?
 
-	missing = Http.send!(get("/missing"), { tls: { trust: AddPem(ca) } })?
+	missing = send!(get("/missing"), { tls: { trust: AddPem(ca) } })?
 	check(Response.status(missing) == 404 and text(missing) == "not found", "AddPem reaches a 404")?
 
-	untrusted = Http.send!(get("/hello"), {}).map_ok(|_| {})
+	untrusted = send!(get("/hello"), {}).map_ok(|_| {})
 	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "Default rejects the private certificate")?
-	explicit_default = Http.send!(get("/hello"), { tls: { trust: Default } }).map_ok(|_| {})
+	explicit_default = send!(get("/hello"), { tls: { trust: Default } }).map_ok(|_| {})
 	check(http_failure(explicit_default) == failed("localhost", UnknownIssuer), "Default is the same as omitting tls")?
 
-	accepted = Http.send!(get("/hello"), { tls: { trust: DangerAcceptInvalidCerts } })?
+	accepted = send!(get("/hello"), { tls: { trust: DangerAcceptInvalidCerts } })?
 	check(Response.status(accepted) == 200 and text(accepted) == "ok", "DangerAcceptInvalidCerts fetches /hello")?
 	body = Http.get_utf8!("https://localhost:9443/hello", { tls: { trust: DangerAcceptInvalidCerts } })?
 	check(body == "ok", "get_utf8!")?
 
 	# The certificate is for `localhost`, so the address does not match.
 	by_address = Request.from_method(GET).with_uri("https://127.0.0.1:9443/hello")
-	mismatch = Http.send!(by_address, { tls: { trust: AddPem(ca) } }).map_ok(|_| {})
+	mismatch = send!(by_address, { tls: { trust: AddPem(ca) } }).map_ok(|_| {})
 	check(http_failure(mismatch) == failed("127.0.0.1", NameMismatch), "AddPem still checks the name")
 }
 
-http_redirects! : List(U8) => Try({}, _)
-http_redirects! = |ca| {
+http_redirects! : List(U8), (Request, Http.SendOptions => Try(Response, _)) => Try({}, _)
+http_redirects! = |ca, send!| {
 	# Redirects are opt-in, and the first response needs the trust as well.
-	first = Http.send!(get("/redirect"), { tls: { trust: AddPem(ca) } })?
+	first = send!(get("/redirect"), { tls: { trust: AddPem(ca) } })?
 	check(Response.status(first) == 302, "the redirect is not followed by default")?
 
 	# The second request is a new TLS connection that must use the same trust.
-	followed = Http.send!(get("/redirect"), { max_redirects: 1, tls: { trust: AddPem(ca) } })?
+	followed = send!(get("/redirect"), { max_redirects: 1, tls: { trust: AddPem(ca) } })?
 	check(Response.status(followed) == 200 and text(followed) == "ok", "AddPem on both hops")?
 
-	accepted = Http.send!(get("/redirect"), { max_redirects: 1, tls: { trust: DangerAcceptInvalidCerts } })?
+	accepted = send!(get("/redirect"), { max_redirects: 1, tls: { trust: DangerAcceptInvalidCerts } })?
 	check(Response.status(accepted) == 200 and text(accepted) == "ok", "DangerAcceptInvalidCerts on both hops")?
 
-	untrusted = Http.send!(get("/redirect"), { max_redirects: 1 }).map_ok(|_| {})
+	untrusted = send!(get("/redirect"), { max_redirects: 1 }).map_ok(|_| {})
 	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "Default rejects the first hop")?
 
 	# The redirect leads to another origin: the same server by address, which the
 	# certificate does not name. Trust is checked again on that hop and not
 	# inherited from the first.
-	cross = Http.send!(get("/redirect-cross"), { max_redirects: 1, tls: { trust: AddPem(ca) } }).map_ok(|_| {})
+	cross = send!(get("/redirect-cross"), { max_redirects: 1, tls: { trust: AddPem(ca) } }).map_ok(|_| {})
 	check(http_failure(cross) == failed("127.0.0.1", NameMismatch), "AddPem checks the name on a cross-origin hop, and TlsErr names that hop")?
-	cross_accepted = Http.send!(get("/redirect-cross"), { max_redirects: 1, tls: { trust: DangerAcceptInvalidCerts } })?
+	cross_accepted = send!(get("/redirect-cross"), { max_redirects: 1, tls: { trust: DangerAcceptInvalidCerts } })?
 	check(Response.status(cross_accepted) == 200 and text(cross_accepted) == "ok", "DangerAcceptInvalidCerts on a cross-origin hop")
 }
 

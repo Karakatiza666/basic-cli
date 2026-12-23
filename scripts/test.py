@@ -228,10 +228,21 @@ def wait_for_port(port: int, process: subprocess.Popen[bytes], timeout: float = 
 
 
 @contextlib.contextmanager
-def helper_server(name: str | None) -> Iterator[None]:
-    if name is None:
+def helper_servers(run_spec: dict[str, object]) -> Iterator[None]:
+    with contextlib.ExitStack() as servers:
+        for name in helper_names(run_spec):
+            servers.enter_context(helper_server(name))
         yield
-        return
+
+
+def helper_names(run_spec: dict[str, object]) -> list[str]:
+    """The `helper` of a case: one name, or a list of them."""
+    helper = run_spec.get("helper", [])
+    return [helper] if isinstance(helper, str) else list(helper)
+
+
+@contextlib.contextmanager
+def helper_server(name: str) -> Iterator[None]:
     if name == "http":
         suffix = ".exe" if platform.system() == "Windows" else ""
         args = [str(ROOT / "ci" / "rust_http_server" / "target" / "release" / f"rust_http_server{suffix}")]
@@ -242,6 +253,9 @@ def helper_server(name: str | None) -> Iterator[None]:
     elif name == "tls":
         args = [sys.executable, str(ROOT / "scripts" / "tls_test_server.py")]
         port = 8443
+    elif name == "chat":
+        args = [sys.executable, str(ROOT / "scripts" / "tcp_chat_clients.py")]
+        port = 8087
     elif name == "stream-oracle":
         args = [sys.executable, str(ROOT / "scripts" / "stream_oracle.py")]
         port = 8095
@@ -583,7 +597,7 @@ def run_binary(
         shutil.copy2(ROOT / str(fixture["source"]), target)
         fixture_targets.append(target)
     try:
-        with helper_server(run_spec.get("helper")):
+        with helper_servers(run_spec):
             env = make_environment(run_spec, source)
             if run_spec.get("pty"):
                 if not isinstance(env, dict) or any(isinstance(key, bytes) for key in env):
@@ -729,7 +743,7 @@ def run_artifact_cases(target: str, artifact_dir: Path, *, valgrind: bool) -> No
     binaries = load_artifact_binaries(target, artifact_dir, defaults, apps)
     if any(
         stage_enabled(defaults, app, "run")
-        and any(case_enabled(case) and case.get("helper") == "http" for case in run_cases(app))
+        and any(case_enabled(case) and "http" in helper_names(case) for case in run_cases(app))
         for app in apps
     ):
         command("cargo", "build", "--locked", "--release", cwd=ROOT / "ci" / "rust_http_server")
@@ -750,7 +764,7 @@ def run_suite(
         update_apps(list(APP_DIRS), bundle_url)
         if "run" in operations and any(
             stage_enabled(defaults, app, "run")
-            and any(case_enabled(case) and case.get("helper") == "http" for case in run_cases(app))
+            and any(case_enabled(case) and "http" in helper_names(case) for case in run_cases(app))
             for app in apps
         ):
             command("cargo", "build", "--locked", "--release", cwd=ROOT / "ci" / "rust_http_server")

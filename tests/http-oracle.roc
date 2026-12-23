@@ -21,6 +21,7 @@ import pf.Signal
 import pf.Stdout
 import pf.System
 import pf.Tcp
+import pf.Wait
 import http.Request
 import http.Response
 
@@ -50,6 +51,14 @@ main! = |args| {
 				caught = Signal.poll!()
 				reply!(control, lines.append(Str.inspect(caught)))?
 			}
+			["batch", order, count] => {
+				# One request on each of the following lines.
+				var $commands = []
+				for _ in List.repeat({}, to_u64(count)) {
+					$commands = $commands.append(control.read_line!()?)
+				}
+				reply!(control, batch!($commands, order))?
+			}
 			["say", ..] => {
 				Stdout.line!(Str.join_with(List.drop_first(parts, 1), " "))?
 				reply!(control, [])?
@@ -76,8 +85,8 @@ main! = |args| {
 ## `Http.send_streaming!`: `to_end`, `max-<bytes>` or `chunks`.
 ## The body and headers are comma-separated decimal bytes, or `-`; the headers
 ## are `name: value` lines.
-request! : List(Str) => List(Str)
-request! = |words|
+parse_request : List(Str) -> Try({ req : Request, redirects : U64, idle_timeout : [NoTimeout, After(Duration)], mode : Str }, [BadCommand])
+parse_request = |words|
 	match words {
 		[method, url, redirects, idle, deadline, mode, body, headers] => {
 			timeout = if (deadline == "0") NoTimeout else TimeoutMilliseconds(to_u64(deadline))
@@ -86,35 +95,91 @@ request! = |words|
 				.with_body(parse_bytes(body))
 				.with_headers(parse_headers(headers))
 				.with_timeout(timeout)
+			idle_timeout = if (idle == "none") NoTimeout else After(Duration.millis(to_u64(idle)))
+			Ok({ req, redirects: to_u64(redirects), idle_timeout, mode })
+		}
+		_ => Err(BadCommand)
+	}
+
+request! : List(Str) => List(Str)
+request! = |words|
+	match parse_request(words) {
+		Ok({ req, redirects, idle_timeout, mode }) =>
 			if mode == "send" {
-				match Http.send!(req, { max_redirects: to_u64(redirects) }) {
-					Ok(response) =>
-						[
-							"status ${Response.status(response).to_str()}",
-							"headers ${render_headers(Response.headers(response))}",
-							"Ok(${Str.inspect(Response.body(response))})",
-						]
-
-					Err(err) => ["Err(${Str.inspect(err)})"]
-				}
+				whole_lines(Http.send!(req, { max_redirects: redirects }))
 			} else {
-				idle_timeout = if (idle == "none") NoTimeout else After(Duration.millis(to_u64(idle)))
-				match Http.send_streaming!(req, { idle_timeout, max_redirects: to_u64(redirects) }) {
-					Ok(response) => {
-						head = [
-							"status ${response.status().to_str()}",
-							"length ${Str.inspect(response.content_length())}",
-							"headers ${render_headers(response.headers())}",
-						]
-						head.concat(read_body!(response, mode))
-					}
+				streamed_lines!(Http.send_streaming!(req, { idle_timeout, max_redirects: redirects }), mode)
+			}
+		Err(BadCommand) => ["Err(BadCommand)"]
+	}
 
-					Err(err) => ["Err(${Str.inspect(err)})"]
-				}
+## The same with `Http.start!` and `Http.start_streaming!`. The request is in
+## flight when this returns; `result!` waits for its result, and does not have
+## to once `ready` is.
+start! : List(Str) => { ready : Wait.Source({}), result! : () => List(Str) }
+start! = |words|
+	match parse_request(words) {
+		Ok({ req, redirects, idle_timeout, mode }) =>
+			if mode == "send" {
+				pending = Http.start!(req, { max_redirects: redirects })
+				{ ready: pending.when_ready({}), result!: || whole_lines(pending.response!()) }
+			} else {
+				pending = Http.start_streaming!(req, { idle_timeout, max_redirects: redirects })
+				{ ready: pending.when_ready({}), result!: || streamed_lines!(pending.response!(), mode) }
+			}
+		Err(BadCommand) => { ready: Wait.now({}), result!: || ["Err(BadCommand)"] }
+	}
+
+## Start every request, then ask for the results from the last to the first
+## (`reverse`), or for each once a wait says it is ready (`ready`). The reply
+## has them in the order of the commands.
+batch! : List(Str), Str => List(Str)
+batch! = |commands, order| {
+	var $started = []
+	for command in commands {
+		$started = $started.append({ index: $started.len(), request: start!(Str.split_on(command, " ")) })
+	}
+	var $results = commands.map(|_| [])
+	while !$started.is_empty() {
+		next = if order == "ready" {
+			Wait.first!($started.map(|{ index, request }| request.ready.map(|{}| index))) ?? 0
+		} else {
+			$started.len() - 1
+		}
+		for { index, request } in $started {
+			if index == next {
+				$results = $results.set(index, (request.result!)()) ?? $results
 			}
 		}
+		$started = $started.keep_if(|{ index, .. }| index != next)
+	}
+	$results.fold([], |lines, result| lines.concat(result).append("next"))
+}
 
-		_ => ["Err(BadCommand)"]
+whole_lines : Try(Response, _) -> List(Str)
+whole_lines = |result|
+	match result {
+		Ok(response) =>
+			[
+				"status ${Response.status(response).to_str()}",
+				"headers ${render_headers(Response.headers(response))}",
+				"Ok(${Str.inspect(Response.body(response))})",
+			]
+		Err(err) => ["Err(${Str.inspect(err)})"]
+	}
+
+streamed_lines! : Try(Http.StreamingResponse, _), Str => List(Str)
+streamed_lines! = |result, mode|
+	match result {
+		Ok(response) => {
+			head = [
+				"status ${response.status().to_str()}",
+				"length ${Str.inspect(response.content_length())}",
+				"headers ${render_headers(response.headers())}",
+			]
+			head.concat(read_body!(response, mode))
+		}
+		Err(err) => ["Err(${Str.inspect(err)})"]
 	}
 
 read_body! : Http.StreamingResponse, Str => List(Str)

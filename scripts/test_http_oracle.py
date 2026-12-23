@@ -80,6 +80,49 @@ class Redirects(unittest.TestCase):
         self.assertTrue(invalid.error_prefix and invalid.error.startswith("HttpErr(InvalidRedirectUrl("))
 
 
+class Arrivals(unittest.TestCase):
+    """What the servers may see: each hop once, but for a GET lost on a reused connection."""
+
+    DROP = {"drop": True, "status": 0, "headers": [], "body": "", "framing": "length"}
+
+    def problem(self, method: str, seen: list[tuple[str, bool]], drop: bool = False) -> str | None:
+        """`seen` is the path of each request, and whether its connection was reused."""
+        final = self.DROP if drop else FINAL
+        run = scenario({"/s/h0": redirect(307, "/s/h1"), "/s/h1": final}, method=method, body=b"")
+        hops = oracle.model(run).hops
+        by_path = {hop.path: hop for hop in hops}
+        log = [{"port": A, "method": method, "path": path, "headers": by_path[path].headers, "body": b"",
+                "reused": reused} for path, reused in seen]
+        return oracle.check_hops(run, hops, log)
+
+    def test_each_hop_arrives_once(self):
+        for method in ("GET", "POST"):
+            self.assertIsNone(self.problem(method, [("/s/h0", False), ("/s/h1", False)]))
+            for wrong in ([("/s/h0", False)], [("/s/h0", False)] * 2,
+                          [("/s/h0", False), ("/s/h1", False), ("/s/h1", False)], []):
+                self.assertIsNotNone(self.problem(method, wrong), (method, wrong))
+
+    def test_only_get_reuses_a_connection(self):
+        reused = [("/s/h0", False), ("/s/h1", True)]
+        self.assertIsNone(self.problem("GET", reused))
+        for method in ("POST", "PUT", "DELETE"):
+            self.assertIn("reused", self.problem(method, reused))
+
+    def test_only_a_get_lost_on_a_reused_connection_arrives_twice(self):
+        first = ("/s/h0", False)
+        self.assertIsNone(self.problem("GET", [first, ("/s/h1", True), ("/s/h1", False)], drop=True))
+        self.assertIsNone(self.problem("GET", [first, ("/s/h1", False)], drop=True))
+        for wrong in ([first, ("/s/h1", True)],
+                      [first, ("/s/h1", True), ("/s/h1", True)],
+                      [first, ("/s/h1", False), ("/s/h1", False)],
+                      [first, ("/s/h1", True), ("/s/h1", False), ("/s/h1", False)]):
+            self.assertIsNotNone(self.problem("GET", wrong, drop=True), wrong)
+        # One that got its response is never repeated.
+        self.assertIsNotNone(self.problem("GET", [first, ("/s/h1", True), ("/s/h1", False)]))
+        self.assertIsNone(self.problem("POST", [first, ("/s/h1", False)], drop=True))
+        self.assertIsNotNone(self.problem("POST", [first, ("/s/h1", False), ("/s/h1", False)], drop=True))
+
+
 class Bodies(unittest.TestCase):
     def route(self, framing: str, body: bytes = b"abc") -> dict:
         return {"status": 200, "headers": [("X-Oracle", "f")], "body": body.hex(), "framing": framing}

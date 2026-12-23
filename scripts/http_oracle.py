@@ -32,6 +32,13 @@ The rules the model holds `Http` to, from `platform/Http.roc`:
   `ReadLimitExceeded`. `chunks` are non-empty and at most 64 KiB.
 * A caught signal interrupts a waiting request or body read, and is then
   there to acknowledge. This is checked on Unix only.
+* Each request arrives exactly once, whatever comes of it, with one exception:
+  a GET that is lost on a reused connection is sent once more, on a new one.
+  Other methods (but for the safe ones, of which only GET is generated) never
+  arrive on a reused connection.
+* Requests started together with `Http.start!` and `Http.start_streaming!` each
+  behave as they would alone. A batch of scenarios is asked for its results from
+  the last to the first, or for each once `Wait.first!` says that it is ready.
 
     python3 scripts/http_oracle.py --fixture ./http-oracle --scenarios 500 --seed random
     python3 scripts/http_oracle.py --fixture ./http-oracle --replay scenario.json
@@ -69,6 +76,8 @@ LONG_STALL_MS = 2500
 DEADLINE_MS = 800
 INTERRUPT_STALL_MS = 3000
 CHUNK_MAX = 64 * 1024
+BATCH_CHANCE = 0.2
+BATCH_MAX = 8
 HOP_BY_HOP = {"host", "content-length", "connection", "keep-alive", "proxy-connection", "te",
               "trailer", "transfer-encoding", "upgrade"}
 SECRETS = {"authorization", "cookie", "proxy-authorization"}
@@ -93,7 +102,8 @@ TRACKED = {name.lower() for name, _ in REQUEST_HEADERS}
 
 class Origin:
     """An HTTP/1.1 server on its own port. Responses come from the shared
-    route table; every request is logged with the port it arrived on."""
+    route table; every request is logged with the port it arrived on, and
+    whether its connection had carried a request before."""
 
     def __init__(self, routes: dict[str, dict], log: list[dict], lock: threading.Lock) -> None:
         self.routes, self.log, self.lock = routes, log, lock
@@ -114,12 +124,15 @@ class Origin:
     def _serve(self, conn: socket.socket) -> None:
         conn.settimeout(30)
         reader = conn.makefile("rb")
+        reused = False
         try:
             while True:
                 request = read_request(reader)
                 if request is None:
                     return
                 request["port"] = self.port
+                request["reused"] = reused
+                reused = True
                 with self.lock:
                     self.log.append(request)
                     route = self.routes.get(request["path"])
@@ -307,22 +320,47 @@ def parse(line: str) -> tuple[str, object]:
     return ("unparsed", line)
 
 
-def check_hops(expected: list[Hop], log: list[dict]) -> str | None:
-    if len(log) != len(expected):
-        seen = [f"{r['method']} :{r['port']}{r['path']}" for r in log]
-        want = [f"{h.method} :{h.port}{h.path}" for h in expected]
-        return f"the servers saw requests {seen}, expected {want}"
-    for number, (hop, seen) in enumerate(zip(expected, log)):
-        where = f"request {number} ({hop.method} :{hop.port}{hop.path})"
-        if (seen["port"], seen["method"], seen["path"]) != (hop.port, hop.method, hop.path):
-            return f"{where}: the server saw {seen['method']} :{seen['port']}{seen['path']}"
-        if seen["body"] != hop.body:
-            return f"{where}: body {abbreviate(seen['body'])}, expected {abbreviate(hop.body)}"
-        for name in sorted(TRACKED | {"user-agent", "content-type"}):
-            want = sorted(v for n, v in hop.headers if n.lower() == name)
-            got = sorted(v for n, v in seen["headers"] if n.lower() == name)
-            if want != got:
-                return f"{where}: header {name} was {got}, expected {want}"
+def check_hops(scenario: dict, expected: list[Hop], log: list[dict]) -> str | None:
+    """Every hop is seen once, in order, but for a lost GET (see the module's rules)."""
+    unmatched = list(log)
+    number = 0
+    for hop in expected:
+        dropped = bool(scenario["routes"][hop.path].get("drop"))
+        attempts = 0
+        while attempts == 0 or (attempts == 1 and dropped and reused):
+            if not unmatched:
+                return count_problem(expected, log, f"attempt {attempts + 1} of {hop.method} {hop.path} is missing")
+            seen = unmatched.pop(0)
+            where = f"request {number} ({hop.method} :{hop.port}{hop.path})"
+            problem = check_hop(hop, seen)
+            if problem:
+                return f"{where}: {problem}"
+            reused = seen["reused"]
+            if reused and hop.method != "GET":
+                return f"{where} came on a reused connection"
+            if reused and attempts == 1:
+                return f"{where} was repeated on a reused connection"
+            attempts += 1
+            number += 1
+    return count_problem(expected, log, "there were more than expected") if unmatched else None
+
+
+def count_problem(expected: list[Hop], log: list[dict], what: str) -> str:
+    seen = [f"{r['method']} :{r['port']}{r['path']}{' (reused)' if r['reused'] else ''}" for r in log]
+    want = [f"{h.method} :{h.port}{h.path}" for h in expected]
+    return f"the servers saw requests {seen}, expected {want}: {what}"
+
+
+def check_hop(hop: Hop, seen: dict) -> str | None:
+    if (seen["port"], seen["method"], seen["path"]) != (hop.port, hop.method, hop.path):
+        return f"the server saw {seen['method']} :{seen['port']}{seen['path']}"
+    if seen["body"] != hop.body:
+        return f"body {abbreviate(seen['body'])}, expected {abbreviate(hop.body)}"
+    for name in sorted(TRACKED | {"user-agent", "content-type"}):
+        want = sorted(v for n, v in hop.headers if n.lower() == name)
+        got = sorted(v for n, v in seen["headers"] if n.lower() == name)
+        if want != got:
+            return f"header {name} was {got}, expected {want}"
     return None
 
 
@@ -422,7 +460,7 @@ def check_body(route: dict, mode: str, lines: list[str], stalled: str | None) ->
 
 # ---- Scenarios ----------------------------------------------------------------
 
-def generate(rng: random.Random, number: int, ports: tuple[int, int], interrupts: bool) -> dict:
+def generate(rng: random.Random, number: int | str, ports: tuple[int, int], interrupts: bool) -> dict:
     home, other = ports
     prefix = f"/s{number}"
     chain = rng.choice([0, 0, 1, 1, 2, 3, 4])
@@ -482,7 +520,7 @@ def generate(rng: random.Random, number: int, ports: tuple[int, int], interrupts
     if mode == "send" and not interrupt and final.get("stall") and final["stall"]["ms"] >= LONG_STALL_MS and not deadline:
         final["stall"]["ms"] = OK_STALL_MS
     routes[final_path] = final
-    method = rng.choice(["GET", "POST", "POST", "PUT"])
+    method = rng.choice(["GET", "GET", "POST", "POST", "PUT", "DELETE"])
     body_out = bytes(rng.randrange(256) for _ in range(rng.choice([0, 5, 300]))) if method != "GET" else b""
     headers = [h for h in REQUEST_HEADERS if rng.random() < 0.4]
     scenario = {
@@ -500,6 +538,24 @@ def generate(rng: random.Random, number: int, ports: tuple[int, int], interrupts
     return scenario
 
 
+def generate_batch(rng: random.Random, number: int, ports: tuple[int, int]) -> dict:
+    """Scenarios to start together. Results are asked for one after the other,
+    so no expectation may depend on when a body is read: a streamed body has no
+    deadline and no long stall, both of which the host only sees while reading.
+    """
+    batch = []
+    for index in range(rng.randrange(2, BATCH_MAX + 1)):
+        scenario = generate(rng, f"{number}-{index}", ports, interrupts=False)
+        request = scenario["request"]
+        if request["mode"] != "send":
+            request["deadline"] = 0
+            for route in scenario["routes"].values():
+                if route.get("stall") and route["stall"]["at"] >= 0:
+                    route["stall"]["ms"] = OK_STALL_MS
+        batch.append(scenario)
+    return {"batch": batch, "order": rng.choice(["ready", "reverse"])}
+
+
 def csv(data: bytes) -> str:
     return ",".join(str(byte) for byte in data) if data else "-"
 
@@ -515,36 +571,54 @@ class Servers:
         self.ports = (self.origins[0].port, self.origins[1].port)
 
 
-def run_scenario(control: Control, servers: Servers, scenario: dict) -> str | None:
+def request_words(scenario: dict) -> str:
     request = scenario["request"]
-    with servers.lock:
-        servers.routes.clear()
-        servers.routes.update({path: dict(route, headers=[tuple(h) for h in route["headers"]])
-                               for path, route in scenario["routes"].items()})
-        servers.log.clear()
     header_text = "\n".join(f"{name}: {value}" for name, value in request["headers"]).encode()
     url = f"http://127.0.0.1:{request['port']}{request['path']}"
-    command = (f"request {request['method']} {url} {request['max_redirects']} {request['idle']} "
-               f"{request['deadline']} {request['mode']} {csv(bytes.fromhex(request['body']))} {csv(header_text)}")
-    timer = None
-    if scenario["interrupt"]:
-        command = "interruptible " + command
-        timer = threading.Timer(0.3, lambda: os.kill(control.pid, signal.SIGUSR1))
-        timer.start()
-    lines, _elapsed = control.call(command)
-    if timer is not None:
-        timer.join()
-    expected = model(scenario)
-    problem = check_result(scenario, expected, lines, scenario["interrupt"])
-    if problem:
-        return problem
-    # A request the client gave up on may still be arriving; wait for the log
-    # only as long as a stalled response could hold it.
+    return (f"{request['method']} {url} {request['max_redirects']} {request['idle']} "
+            f"{request['deadline']} {request['mode']} {csv(bytes.fromhex(request['body']))} {csv(header_text)}")
+
+
+def run_scenario(control: Control, servers: Servers, scenario: dict) -> str | None:
+    batch = scenario.get("batch")
+    scenarios = batch or [scenario]
+    with servers.lock:
+        servers.routes.clear()
+        for each in scenarios:
+            servers.routes.update({path: dict(route, headers=[tuple(h) for h in route["headers"]])
+                                   for path, route in each["routes"].items()})
+        servers.log.clear()
+    if batch:
+        lines, _elapsed = control.call("\n".join([f"batch {scenario['order']} {len(batch)}"] + [request_words(each) for each in batch]))
+        results = [[]]
+        for line in lines:
+            if line == "next":
+                results.append([])
+            else:
+                results[-1].append(line)
+        if results.pop() or len(results) != len(batch):
+            return f"{len(batch)} requests were started, and {len(results)} results came back"
+    else:
+        command = f"request {request_words(scenario)}"
+        timer = None
+        if scenario["interrupt"]:
+            command = "interruptible " + command
+            timer = threading.Timer(0.3, lambda: os.kill(control.pid, signal.SIGUSR1))
+            timer.start()
+        lines, _elapsed = control.call(command)
+        if timer is not None:
+            timer.join()
+        results = [lines]
     with servers.lock:
         log = list(servers.log)
-    if expected.error or scenario["interrupt"]:
-        return None if len(log) >= len(expected.hops) - 1 else check_hops(expected.hops, log)
-    return check_hops(expected.hops, log)
+    for number, (each, lines) in enumerate(zip(scenarios, results)):
+        expected = model(each)
+        prefix = each["request"]["path"].rsplit("/", 1)[0] + "/"
+        own = [request for request in log if request["path"].startswith(prefix)]
+        problem = check_result(each, expected, lines, each["interrupt"]) or check_hops(each, expected.hops, own)
+        if problem:
+            return f"request {number} of the batch: {problem}" if batch else problem
+    return None
 
 
 def report(seed: int, scenario: dict, problem: str, lines_run: int) -> str:
@@ -564,7 +638,10 @@ def campaign(control: Control, count: int, seed: int, replay: dict | None) -> tu
         return (problem is None, report(seed, replay, problem, 1) if problem else "http oracle: replay passed")
     for number in range(count):
         rng = random.Random(seed + number)
-        scenario = generate(rng, number, servers.ports, interrupts)
+        if rng.random() < BATCH_CHANCE:
+            scenario = generate_batch(rng, number, servers.ports)
+        else:
+            scenario = generate(rng, number, servers.ports, interrupts)
         try:
             problem = run_scenario(control, servers, scenario)
         except FixtureGone as gone:

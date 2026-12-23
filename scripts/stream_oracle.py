@@ -25,6 +25,11 @@ All three share `src/socket.rs`, so the model is the same:
 * `read_until` and `read_line` follow the limit, discard and end-of-input rules.
   `read_line` strips one `\\n` and one `\\r` before it, and reports `BadUtf8`
   at the index of the first invalid byte.
+* A wait for one of those reads (`when_ready` with `Wait.first!`) ends as soon
+  as the model can complete the read, and never before. It consumes nothing,
+  and the read after it succeeds without waiting.
+* Once the peer has reset the connection, the first error is not the end of
+  input: the data was cut off. This holds also when a wait met the reset.
 * `chunks` and `lines` are those reads repeated, ending with the first error or
   at the end of input.
 * A write that succeeded reaches the peer in full. A write that failed reaches
@@ -88,6 +93,7 @@ PAUSED_BUDGET = 16 * 1024
 QUIET_S = 0.1
 SETTLE_LIMIT_S = 15.0
 MAX_STEPS = 30
+READS = ("read_up_to", "read_exactly", "read_until", "read_line")
 LIMITS = (1, 2, 3, 5, 8, 16, 64, DEFAULT_LIMIT)
 SHRINK_ATTEMPTS = 150
 VERBOSE = bool(os.environ.get("BASIC_CLI_ORACLE_VERBOSE"))
@@ -103,6 +109,8 @@ def parse_result(text: str) -> tuple[str, object]:
     """One `Str.inspect` of a `Try`, as ("ok", bytes | None) or ("err", str)."""
     if text == "Ok({})":
         return ("ok", None)
+    if text in ("Ok(Ready)", "Ok(TimedOut)"):
+        return ("wait", text[3:-1])
     match = re.fullmatch(r"Ok\(\[(.*)\]\)", text)
     if match:
         inner = match[1]
@@ -180,6 +188,8 @@ class Model:
     discarding: int | None = None
     eof: bool = False
     reset: bool = False
+    #: A call has failed since the reset. The OS reports a reset only once.
+    reset_reported: bool = False
 
     def send(self, data: bytes) -> None:
         if self.discarding is not None:
@@ -282,10 +292,34 @@ def check_read(
     return None
 
 
+def check_wait(
+    model: Model, outcome: Outcome, timeout_ms: int, actual: tuple[str, object], elapsed: float,
+) -> str | None:
+    """Check whether a wait for a read with this outcome ended as it must."""
+    if actual == ("wait", "TimedOut"):
+        if elapsed < timeout_ms * 0.9 - 1:
+            return f"a wait timed out after {elapsed:.1f} ms, before its {timeout_ms} ms timeout"
+        if timeout_ms >= LONG_MS and (model.reset or not isinstance(outcome, Block)):
+            return f"a wait timed out after {timeout_ms} ms although the read would not wait"
+        return None
+    if actual != ("wait", "Ready"):
+        return f"a wait returned {show(actual)}"
+    if isinstance(outcome, Block) and not model.reset:
+        return "a wait ended, but the peer has not sent enough to complete the read"
+    return None
+
+
+RESET_LOOKS_CLEAN = "the peer reset the connection, but the client saw the end of input"
+
+
 def check_after_reset(model: Model, actual: tuple[str, object]) -> str | None:
     """Once the peer resets, the OS may drop what it had not delivered. A read
     may still return sent bytes, or fail, but never return bytes nobody sent."""
     if actual[0] == "err":
+        if actual[1] in ("EndOfInput", "UnexpectedEndOfInput"):
+            return None if model.reset_reported else RESET_LOOKS_CLEAN
+        if str(actual[1]).startswith("TcpErr(") and actual != TIMED_OUT:
+            model.reset_reported = True
         # Any error a read can report: the bytes that did arrive may still
         # make a record too long, or invalid UTF-8.
         return None
@@ -318,7 +352,7 @@ def check_stream(
         if problem:
             return f"item {position}: {problem}"
     if model.reset:
-        return None
+        return None if model.reset_reported else RESET_LOOKS_CLEAN
     ending = step(model)
     if timeout_ms == 0 or not (isinstance(ending, Exact) and ending.result == ("err", "EndOfInput")):
         return f"the stream ended after {len(items)} items, but the model has not reached the end of input"
@@ -853,9 +887,16 @@ def run_step(session: Session, step: dict) -> str | None:
         return session.settle(complete=True)
 
     ms = step["ms"]
-    if kind in ("read_up_to", "read_exactly", "read_until", "read_line"):
+    if kind in READS:
         lines, elapsed = control.call(command_for(step))
         return check_single(model, outcome_for(model, step), ms, lines, elapsed)
+    if kind == "wait":
+        lines, elapsed = control.call(command_for(step))
+        actual = parse_result(lines[0]) if len(lines) == 1 else ("unparsed", lines)
+        problem = check_wait(model, outcome_for(model, step["read"]), ms, actual, elapsed)
+        if problem or actual != ("wait", "Ready") or not step["then_read"]:
+            return problem
+        return run_step(session, step["read"])
     if kind == "chunks":
         lines, _ = control.call(f"chunks {ms}")
         if not lines or lines[-1] != "end":
@@ -887,6 +928,9 @@ def command_for(step: dict) -> str:
         return f"read_until {ms} {step['limit']} {step['delimiter']}"
     if kind == "read_line":
         return f"read_line {ms} {step['limit']}"
+    if kind == "wait":
+        name, _, arguments = command_for(step["read"]).split(" ", 2)
+        return f"wait {ms} {name} {arguments}"
     if kind == "write":
         return f"write {ms} {bytes_csv(bytes.fromhex(step['data']))}"
     if kind == "write_repeat":
@@ -1015,6 +1059,7 @@ def check_write(
             session.failed_write = (byte, 0)
         return None
     if session.peer_gone or session.model.reset:
+        session.model.reset_reported = True
         if actual == ("ok", None) or (actual[0] == "err" and str(actual[1]).startswith("TcpErr(")):
             return None
         return f"a write after a reset returned {show(actual)}"
@@ -1087,6 +1132,21 @@ def read_timeout(rng: random.Random, completes: bool) -> int:
     return rng.choices([rng.choice(SHORT_MS), 0], weights=[85, 15])[0]
 
 
+def generate_read(rng: random.Random, model: Model, limit: int) -> dict:
+    op = rng.choice(["read_up_to", "read_exactly", "read_until", "read_line"])
+    if op == "read_up_to":
+        step = {"kind": op, "count": rng.choice([0, 1, 2, 3, 7, 64, CHUNK_MAX, 1_000_000])}
+    elif op == "read_exactly":
+        step = {"kind": op, "count": rng.choice(
+            [0, 1, 2, 5, 16, len(model.pending), len(model.pending) + 1, len(model.pending) + 1, 70_000])}
+    elif op == "read_until":
+        step = {"kind": op, "delimiter": rng.choice([ord("|"), ord("\n"), 0]), "limit": limit}
+    else:
+        step = {"kind": op, "limit": limit}
+    step["ms"] = read_timeout(rng, not isinstance(outcome_for(model, step), Block))
+    return step
+
+
 def generate_step(rng: random.Random, session: Session) -> dict:
     model = session.model
     transport = session.control.transport
@@ -1094,7 +1154,7 @@ def generate_step(rng: random.Random, session: Session) -> dict:
     # reads that use it.
     limit = session.limit_hint if rng.random() < 0.7 else rng.choice(LIMITS)
     can_send = not session.output_ended and not session.peer_gone
-    choices: list[tuple[str, int]] = [("read", 45), ("stream", 8), ("write", 12)]
+    choices: list[tuple[str, int]] = [("read", 45), ("wait", 30), ("stream", 8), ("write", 12)]
     if can_send:
         choices += [("send", 30), ("eof", 4)]
         if transport != "unix":
@@ -1121,21 +1181,20 @@ def generate_step(rng: random.Random, session: Session) -> dict:
                     "count": BLOCKING_WRITE, "ms": LONG_MS}
         else:
             call = {"kind": "read_exactly", "count": len(model.pending) + 1, "ms": LONG_MS}
+            if rng.random() < 0.5:
+                call = {"kind": "wait", "read": call, "then_read": False, "ms": LONG_MS}
         return {"kind": "interrupt", "call": call}
     if kind == "read":
-        op = rng.choice(["read_up_to", "read_exactly", "read_until", "read_line"])
-        if op == "read_up_to":
-            count = rng.choice([0, 1, 2, 3, 7, 64, CHUNK_MAX, 1_000_000])
-            return {"kind": op, "count": count, "ms": read_timeout(rng, not isinstance(read_up_to(model, count), Block))}
-        if op == "read_exactly":
-            count = rng.choice([0, 1, 2, 5, 16, len(model.pending), len(model.pending) + 1, len(model.pending) + 1, 70_000])
-            return {"kind": op, "count": count, "ms": read_timeout(rng, not isinstance(read_exactly(model, count), Block))}
-        if op == "read_until":
-            delimiter = rng.choice([ord("|"), ord("\n"), 0])
-            outcome = read_until(model, delimiter, limit)
-            return {"kind": op, "delimiter": delimiter, "limit": limit,
-                    "ms": read_timeout(rng, not isinstance(outcome, Block))}
-        return {"kind": op, "limit": limit, "ms": read_timeout(rng, not isinstance(read_line(model, limit), Block))}
+        return generate_read(rng, model, limit)
+    if kind == "wait":
+        # After a wait the read must complete, so give it a long timeout.
+        read = dict(generate_read(rng, model, limit), ms=LONG_MS)
+        if read["kind"] == "read_up_to":
+            # A wait for bytes says nothing about a read of none.
+            read["count"] = max(read["count"], 1)
+        completes = model.reset or not isinstance(outcome_for(model, read), Block)
+        # Without the read, whatever comes next finds everything still there.
+        return {"kind": "wait", "read": read, "then_read": rng.random() < 0.7, "ms": read_timeout(rng, completes)}
     if kind == "stream":
         op = rng.choice(["chunks", "lines"])
         # A long timeout would only expire at the end, so use one only once the
@@ -1193,6 +1252,9 @@ def adjust(step: dict, session: Session) -> dict | None:
             return None
         if call["kind"] == "read_exactly":
             return {"kind": "interrupt", "call": dict(call, count=len(model.pending) + 1)}
+        if call["kind"] == "wait":
+            read = dict(call["read"], count=len(model.pending) + 1)
+            return {"kind": "interrupt", "call": dict(call, read=read)}
         return step
     if kind in ("send", "eof", "reset") and (session.output_ended or session.peer_gone):
         return None
@@ -1200,10 +1262,8 @@ def adjust(step: dict, session: Session) -> dict | None:
         return None
     step = dict(step)
     if step.get("ms") == LONG_MS:
-        if kind == "read_up_to" and isinstance(read_up_to(model, step["count"]), Block) \
-                or kind == "read_exactly" and isinstance(read_exactly(model, step["count"]), Block) \
-                or kind == "read_until" and isinstance(read_until(model, step["delimiter"], step["limit"]), Block) \
-                or kind == "read_line" and isinstance(read_line(model, step["limit"]), Block) \
+        read = step["read"] if kind == "wait" else step
+        if read["kind"] in READS and isinstance(outcome_for(model, read), Block) \
                 or kind in ("chunks", "lines") and not model.eof:
             step["ms"] = 50
     if kind in ("write", "write_repeat") and session.paused and step.get("ms") == LONG_MS \

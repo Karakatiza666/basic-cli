@@ -1103,126 +1103,6 @@ unsafe impl<T> RocRelease<*mut T> for RocBoxSpineRelease<T> {
     }
 }
 
-/// Element type for __AnonStruct_72e076c125c9a394
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStruct72e076c125c9a394 {
-    pub detail: RocStr,
-    pub host: RocStr,
-    pub reason: TlsReason,
-}
-
-/// Element type for __AnonStruct_72e076c125c9a394
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStruct72e076c125c9a394 {
-    pub detail: RocStr,
-    pub host: RocStr,
-    pub reason: TlsReason,
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStruct72e076c125c9a394>() == 56, "AnonStruct72e076c125c9a394 size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStruct72e076c125c9a394>() == 8, "AnonStruct72e076c125c9a394 alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStruct72e076c125c9a394>() == 28, "AnonStruct72e076c125c9a394 size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStruct72e076c125c9a394>() == 4, "AnonStruct72e076c125c9a394 alignment mismatch");
-
-/// Element type for __AnonStruct_be6bcbc15f8a1360
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStructBe6bcbc15f8a1360 {
-    pub body: RocListWith<u8, false>,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub status: u16,
-}
-
-/// Element type for __AnonStruct_be6bcbc15f8a1360
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStructBe6bcbc15f8a1360 {
-    pub body: RocListWith<u8, false>,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub status: u16,
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStructBe6bcbc15f8a1360>() == 56, "AnonStructBe6bcbc15f8a1360 size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStructBe6bcbc15f8a1360>() == 8, "AnonStructBe6bcbc15f8a1360 alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStructBe6bcbc15f8a1360>() == 28, "AnonStructBe6bcbc15f8a1360 size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStructBe6bcbc15f8a1360>() == 4, "AnonStructBe6bcbc15f8a1360 alignment mismatch");
-
-/// Element type for __AnonStruct_77eaba63dfee299d
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStruct77eaba63dfee299d {
-    pub _0: RocStr,
-    pub _1: RocStr,
-}
-
-/// Element type for __AnonStruct_77eaba63dfee299d
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStruct77eaba63dfee299d {
-    pub _0: RocStr,
-    pub _1: RocStr,
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStruct77eaba63dfee299d>() == 48, "AnonStruct77eaba63dfee299d size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStruct77eaba63dfee299d>() == 8, "AnonStruct77eaba63dfee299d alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStruct77eaba63dfee299d>() == 24, "AnonStruct77eaba63dfee299d size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStruct77eaba63dfee299d>() == 4, "AnonStruct77eaba63dfee299d alignment mismatch");
-
-/// Element type for __AnonStruct_8bbc5017d7a8cb36
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStruct8bbc5017d7a8cb36 {
-    pub timeout_ms: u64,
-    pub body: RocListWith<u8, false>,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub method_ext: RocStr,
-    pub uri: RocStr,
-    pub method: u8,
-}
-
-/// Element type for __AnonStruct_8bbc5017d7a8cb36
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AnonStruct8bbc5017d7a8cb36 {
-    pub timeout_ms: u64,
-    pub body: RocListWith<u8, false>,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub method_ext: RocStr,
-    pub uri: RocStr,
-    pub method: u8,
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStruct8bbc5017d7a8cb36>() == 112, "AnonStruct8bbc5017d7a8cb36 size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStruct8bbc5017d7a8cb36>() == 8, "AnonStruct8bbc5017d7a8cb36 alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStruct8bbc5017d7a8cb36>() == 64, "AnonStruct8bbc5017d7a8cb36 size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStruct8bbc5017d7a8cb36>() == 8, "AnonStruct8bbc5017d7a8cb36 alignment mismatch");
-
 /// Element type for __AnonStruct_8dda646697632dbf
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
@@ -1494,38 +1374,160 @@ const _: () = assert!(core::mem::size_of::<AnonStruct3e0cd494b019cad5>() == 32, 
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<AnonStruct3e0cd494b019cad5>() == 4, "AnonStruct3e0cd494b019cad5 alignment mismatch");
 
-/// Element type for __AnonStruct_60cbed700549ed13
+/// Element type for __AnonStruct_72e076c125c9a394
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct AnonStruct60cbed700549ed13 {
-    pub content_length: KnownOrUnknown,
-    pub body: *mut u64,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub status: u16,
-    pub invalid_location: NoneOrSome,
+pub struct AnonStruct72e076c125c9a394 {
+    pub detail: RocStr,
+    pub host: RocStr,
+    pub reason: TlsReason,
 }
 
-/// Element type for __AnonStruct_60cbed700549ed13
+/// Element type for __AnonStruct_72e076c125c9a394
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct AnonStruct60cbed700549ed13 {
+pub struct AnonStruct72e076c125c9a394 {
+    pub detail: RocStr,
+    pub host: RocStr,
+    pub reason: TlsReason,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStruct72e076c125c9a394>() == 56, "AnonStruct72e076c125c9a394 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStruct72e076c125c9a394>() == 8, "AnonStruct72e076c125c9a394 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStruct72e076c125c9a394>() == 28, "AnonStruct72e076c125c9a394 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStruct72e076c125c9a394>() == 4, "AnonStruct72e076c125c9a394 alignment mismatch");
+
+/// Element type for __AnonStruct_8bbc5017d7a8cb36
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct8bbc5017d7a8cb36 {
+    pub timeout_ms: u64,
+    pub body: RocListWith<u8, false>,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub method_ext: RocStr,
+    pub uri: RocStr,
+    pub method: u8,
+}
+
+/// Element type for __AnonStruct_8bbc5017d7a8cb36
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct8bbc5017d7a8cb36 {
+    pub timeout_ms: u64,
+    pub body: RocListWith<u8, false>,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub method_ext: RocStr,
+    pub uri: RocStr,
+    pub method: u8,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStruct8bbc5017d7a8cb36>() == 112, "AnonStruct8bbc5017d7a8cb36 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStruct8bbc5017d7a8cb36>() == 8, "AnonStruct8bbc5017d7a8cb36 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStruct8bbc5017d7a8cb36>() == 64, "AnonStruct8bbc5017d7a8cb36 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStruct8bbc5017d7a8cb36>() == 8, "AnonStruct8bbc5017d7a8cb36 alignment mismatch");
+
+/// Element type for __AnonStruct_77eaba63dfee299d
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct77eaba63dfee299d {
+    pub _0: RocStr,
+    pub _1: RocStr,
+}
+
+/// Element type for __AnonStruct_77eaba63dfee299d
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct77eaba63dfee299d {
+    pub _0: RocStr,
+    pub _1: RocStr,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStruct77eaba63dfee299d>() == 48, "AnonStruct77eaba63dfee299d size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStruct77eaba63dfee299d>() == 8, "AnonStruct77eaba63dfee299d alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStruct77eaba63dfee299d>() == 24, "AnonStruct77eaba63dfee299d size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStruct77eaba63dfee299d>() == 4, "AnonStruct77eaba63dfee299d alignment mismatch");
+
+/// Element type for __AnonStruct_992060ef3ef34d95
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct992060ef3ef34d95 {
+    pub idle_timeout: AfterOrNoTimeout,
+    pub max_redirects: u64,
+    pub trust: AddPemOrDangerAcceptInvalidCertsOrDefault,
+    pub body: CollectOrStream,
+    pub queue: bool,
+}
+
+/// Element type for __AnonStruct_992060ef3ef34d95
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct992060ef3ef34d95 {
+    pub idle_timeout: AfterOrNoTimeout,
+    pub max_redirects: u64,
+    pub trust: AddPemOrDangerAcceptInvalidCertsOrDefault,
+    pub body: CollectOrStream,
+    pub queue: bool,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStruct992060ef3ef34d95>() == 64, "AnonStruct992060ef3ef34d95 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStruct992060ef3ef34d95>() == 8, "AnonStruct992060ef3ef34d95 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStruct992060ef3ef34d95>() == 48, "AnonStruct992060ef3ef34d95 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStruct992060ef3ef34d95>() == 8, "AnonStruct992060ef3ef34d95 alignment mismatch");
+
+/// Element type for __AnonStruct_a4f5a5b5f05fa8e8
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructA4f5a5b5f05fa8e8 {
     pub content_length: KnownOrUnknown,
     pub body: *mut u64,
     pub headers: RocList<AnonStruct77eaba63dfee299d>,
     pub status: u16,
-    pub invalid_location: NoneOrSome,
+}
+
+/// Element type for __AnonStruct_a4f5a5b5f05fa8e8
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructA4f5a5b5f05fa8e8 {
+    pub content_length: KnownOrUnknown,
+    pub body: *mut u64,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub status: u16,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AnonStruct60cbed700549ed13>() == 56, "AnonStruct60cbed700549ed13 size mismatch");
+const _: () = assert!(core::mem::size_of::<AnonStructA4f5a5b5f05fa8e8>() == 56, "AnonStructA4f5a5b5f05fa8e8 size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AnonStruct60cbed700549ed13>() == 8, "AnonStruct60cbed700549ed13 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AnonStructA4f5a5b5f05fa8e8>() == 8, "AnonStructA4f5a5b5f05fa8e8 alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AnonStruct60cbed700549ed13>() == 40, "AnonStruct60cbed700549ed13 size mismatch");
+const _: () = assert!(core::mem::size_of::<AnonStructA4f5a5b5f05fa8e8>() == 40, "AnonStructA4f5a5b5f05fa8e8 size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AnonStruct60cbed700549ed13>() == 8, "AnonStruct60cbed700549ed13 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AnonStructA4f5a5b5f05fa8e8>() == 8, "AnonStructA4f5a5b5f05fa8e8 alignment mismatch");
 
 /// Element type for System.Unix
 #[cfg(target_pointer_width = "32")]
@@ -1551,6 +1553,33 @@ const _: () = assert!(core::mem::align_of::<SystemUnix>() == 1, "SystemUnix alig
 const _: () = assert!(core::mem::size_of::<SystemUnix>() == 1, "SystemUnix size mismatch");
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<SystemUnix>() == 1, "SystemUnix alignment mismatch");
+
+/// Element type for __AnonStruct_fbfd794cf1e73391
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructFbfd794cf1e73391 {
+    pub limit: u64,
+    pub delimiter: u8,
+}
+
+/// Element type for __AnonStruct_fbfd794cf1e73391
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructFbfd794cf1e73391 {
+    pub limit: u64,
+    pub delimiter: u8,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStructFbfd794cf1e73391>() == 16, "AnonStructFbfd794cf1e73391 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStructFbfd794cf1e73391>() == 8, "AnonStructFbfd794cf1e73391 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStructFbfd794cf1e73391>() == 16, "AnonStructFbfd794cf1e73391 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStructFbfd794cf1e73391>() == 8, "AnonStructFbfd794cf1e73391 alignment mismatch");
 
 /// Element type for System.Target
 #[cfg(target_pointer_width = "32")]
@@ -3664,325 +3693,6 @@ const _: () = assert!(core::mem::offset_of!(HostFileTimeAccessedResult, tag) == 
 /// Tag discriminant for Try.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostHttpSendRequestResultTag {
-    Err = 0,
-    Ok = 1,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union HostHttpSendRequestResultPayload {
-    pub err: core::mem::ManuallyDrop<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>,
-    pub ok: core::mem::ManuallyDrop<AnonStructBe6bcbc15f8a1360>,
-}
-
-#[cfg(target_pointer_width = "32")]
-#[repr(align(4))]
-#[derive(Clone, Copy)]
-pub struct HostHttpSendRequestResultPayloadAlignment;
-
-/// Tag union: Try
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostHttpSendRequestResult {
-    pub _payload_alignment: [HostHttpSendRequestResultPayloadAlignment; 0],
-    pub payload: [u8; 32],
-    pub tag: HostHttpSendRequestResultTag,
-}
-
-/// Tag union: Try
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostHttpSendRequestResult {
-    pub payload: HostHttpSendRequestResultPayload,
-    pub tag: HostHttpSendRequestResultTag,
-}
-
-impl HostHttpSendRequestResult {
-    /// Borrow the `Err` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Err` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { &*(self.payload.as_ptr() as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
-    }
-
-    /// Borrow the `Err` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Err` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr> as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
-    }
-
-    /// Move the `Err` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
-    }
-
-    /// Move the `Err` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
-    }
-
-    /// Borrow the `Ok` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Ok` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructBe6bcbc15f8a1360 {
-        unsafe { &*(self.payload.as_ptr() as *const AnonStructBe6bcbc15f8a1360) }
-    }
-
-    /// Borrow the `Ok` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Ok` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructBe6bcbc15f8a1360 {
-        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<AnonStructBe6bcbc15f8a1360> as *const AnonStructBe6bcbc15f8a1360) }
-    }
-
-    /// Move the `Ok` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructBe6bcbc15f8a1360 {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStructBe6bcbc15f8a1360) }
-    }
-
-    /// Move the `Ok` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `HostHttpSendRequestResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructBe6bcbc15f8a1360 {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
-    }
-
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostHttpSendRequestResult>() == 72, "HostHttpSendRequestResult size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<HostHttpSendRequestResult>() == 8, "HostHttpSendRequestResult alignment mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(HostHttpSendRequestResult, tag) == 64, "HostHttpSendRequestResult tag offset mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostHttpSendRequestResult>() == 36, "HostHttpSendRequestResult size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostHttpSendRequestResult>() == 4, "HostHttpSendRequestResult alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostHttpSendRequestResult, tag) == 32, "HostHttpSendRequestResult tag offset mismatch");
-
-/// Tag discriminant for BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr.
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag {
-    BadBody = 0,
-    BadPem = 1,
-    Interrupted = 2,
-    NetworkError = 3,
-    Other = 4,
-    Timeout = 5,
-    TlsErr = 6,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload {
-    pub bad_body: [u8; 0],
-    pub bad_pem: core::mem::ManuallyDrop<RocStr>,
-    pub interrupted: [u8; 0],
-    pub network_error: [u8; 0],
-    pub other: core::mem::ManuallyDrop<RocListWith<u8, false>>,
-    pub timeout: [u8; 0],
-    pub tls_err: core::mem::ManuallyDrop<AnonStruct72e076c125c9a394>,
-}
-
-#[cfg(target_pointer_width = "32")]
-#[repr(align(4))]
-#[derive(Clone, Copy)]
-pub struct BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayloadAlignment;
-
-/// Tag union: BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-    pub _payload_alignment: [BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayloadAlignment; 0],
-    pub payload: [u8; 28],
-    pub tag: BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag,
-}
-
-/// Tag union: BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-    pub payload: BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload,
-    pub tag: BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag,
-}
-
-impl BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-    /// Borrow the `BadPem` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadPem` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_bad_pem_unchecked(&self) -> &RocStr {
-        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
-    }
-
-    /// Borrow the `BadPem` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadPem` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_bad_pem_unchecked(&self) -> &RocStr {
-        unsafe { &*(&self.payload.bad_pem as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
-    }
-
-    /// Move the `BadPem` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadPem`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_bad_pem_unchecked(&mut self) -> RocStr {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
-    }
-
-    /// Move the `BadPem` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadPem`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_bad_pem_unchecked(&mut self) -> RocStr {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.bad_pem) }
-    }
-
-    /// Borrow the `Other` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Other` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_other_unchecked(&self) -> &RocListWith<u8, false> {
-        unsafe { &*(self.payload.as_ptr() as *const RocListWith<u8, false>) }
-    }
-
-    /// Borrow the `Other` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Other` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_other_unchecked(&self) -> &RocListWith<u8, false> {
-        unsafe { &*(&self.payload.other as *const core::mem::ManuallyDrop<RocListWith<u8, false>> as *const RocListWith<u8, false>) }
-    }
-
-    /// Move the `Other` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Other`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_other_unchecked(&mut self) -> RocListWith<u8, false> {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocListWith<u8, false>) }
-    }
-
-    /// Move the `Other` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Other`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_other_unchecked(&mut self) -> RocListWith<u8, false> {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.other) }
-    }
-
-    /// Borrow the `TlsErr` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::TlsErr` and the payload must still be initialized.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_tls_err_unchecked(&self) -> &AnonStruct72e076c125c9a394 {
-        unsafe { &*(self.payload.as_ptr() as *const AnonStruct72e076c125c9a394) }
-    }
-
-    /// Borrow the `TlsErr` payload without creating another owner.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::TlsErr` and the payload must still be initialized.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_tls_err_unchecked(&self) -> &AnonStruct72e076c125c9a394 {
-        unsafe { &*(&self.payload.tls_err as *const core::mem::ManuallyDrop<AnonStruct72e076c125c9a394> as *const AnonStruct72e076c125c9a394) }
-    }
-
-    /// Move the `TlsErr` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::TlsErr`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_tls_err_unchecked(&mut self) -> AnonStruct72e076c125c9a394 {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStruct72e076c125c9a394) }
-    }
-
-    /// Move the `TlsErr` payload out of one owned tag-union shell.
-    ///
-    /// # Safety
-    /// `self.tag` must be `BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::TlsErr`. After this call, `self` is logically uninitialized and must not be read or destroyed.
-    #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_tls_err_unchecked(&mut self) -> AnonStruct72e076c125c9a394 {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.tls_err) }
-    }
-
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>() == 64, "BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>() == 8, "BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr alignment mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr, tag) == 56, "BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr tag offset mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>() == 32, "BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>() == 4, "BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr, tag) == 28, "BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr tag offset mismatch");
-
-/// Tag union: Tls.Reason
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TlsReason {
-    Expired = 0,
-    NameMismatch = 1,
-    Other = 2,
-    UnknownIssuer = 3,
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<TlsReason>() == 1, "TlsReason size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<TlsReason>() == 1, "TlsReason alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<TlsReason>() == 1, "TlsReason size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<TlsReason>() == 1, "TlsReason alignment mismatch");
-
-/// Tag discriminant for Try.
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostLocaleGetResultTag {
     Err = 0,
     Ok = 1,
@@ -4499,7 +4209,7 @@ pub enum HostSqliteOpenResultTag {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union HostSqliteOpenResultPayload {
-    pub err: core::mem::ManuallyDrop<FailedOrInterruptedType117>,
+    pub err: core::mem::ManuallyDrop<FailedOrInterruptedType103>,
     pub ok: core::mem::ManuallyDrop<*mut u64>,
 }
 
@@ -4533,8 +4243,8 @@ impl HostSqliteOpenResult {
     /// # Safety
     /// `self.tag` must be `HostSqliteOpenResultTag::Err` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &FailedOrInterruptedType117 {
-        unsafe { &*(self.payload.as_ptr() as *const FailedOrInterruptedType117) }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &FailedOrInterruptedType103 {
+        unsafe { &*(self.payload.as_ptr() as *const FailedOrInterruptedType103) }
     }
 
     /// Borrow the `Err` payload without creating another owner.
@@ -4542,8 +4252,8 @@ impl HostSqliteOpenResult {
     /// # Safety
     /// `self.tag` must be `HostSqliteOpenResultTag::Err` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &FailedOrInterruptedType117 {
-        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<FailedOrInterruptedType117> as *const FailedOrInterruptedType117) }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &FailedOrInterruptedType103 {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<FailedOrInterruptedType103> as *const FailedOrInterruptedType103) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
@@ -4551,8 +4261,8 @@ impl HostSqliteOpenResult {
     /// # Safety
     /// `self.tag` must be `HostSqliteOpenResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> FailedOrInterruptedType117 {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const FailedOrInterruptedType117) }
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> FailedOrInterruptedType103 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const FailedOrInterruptedType103) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
@@ -4560,7 +4270,7 @@ impl HostSqliteOpenResult {
     /// # Safety
     /// `self.tag` must be `HostSqliteOpenResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> FailedOrInterruptedType117 {
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> FailedOrInterruptedType103 {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
     }
 
@@ -4618,14 +4328,14 @@ const _: () = assert!(core::mem::offset_of!(HostSqliteOpenResult, tag) == 32, "H
 /// Tag discriminant for FailedOrInterrupted.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FailedOrInterruptedType117Tag {
+pub enum FailedOrInterruptedType103Tag {
     Failed = 0,
     Interrupted = 1,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union FailedOrInterruptedType117Payload {
+pub union FailedOrInterruptedType103Payload {
     pub failed: core::mem::ManuallyDrop<AnonStruct8dda646697632dbf>,
     pub interrupted: [u8; 0],
 }
@@ -4633,32 +4343,32 @@ pub union FailedOrInterruptedType117Payload {
 #[cfg(target_pointer_width = "32")]
 #[repr(align(8))]
 #[derive(Clone, Copy)]
-pub struct FailedOrInterruptedType117PayloadAlignment;
+pub struct FailedOrInterruptedType103PayloadAlignment;
 
 /// Tag union: FailedOrInterrupted
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FailedOrInterruptedType117 {
-    pub _payload_alignment: [FailedOrInterruptedType117PayloadAlignment; 0],
+pub struct FailedOrInterruptedType103 {
+    pub _payload_alignment: [FailedOrInterruptedType103PayloadAlignment; 0],
     pub payload: [u8; 24],
-    pub tag: FailedOrInterruptedType117Tag,
+    pub tag: FailedOrInterruptedType103Tag,
 }
 
 /// Tag union: FailedOrInterrupted
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FailedOrInterruptedType117 {
-    pub payload: FailedOrInterruptedType117Payload,
-    pub tag: FailedOrInterruptedType117Tag,
+pub struct FailedOrInterruptedType103 {
+    pub payload: FailedOrInterruptedType103Payload,
+    pub tag: FailedOrInterruptedType103Tag,
 }
 
-impl FailedOrInterruptedType117 {
+impl FailedOrInterruptedType103 {
     /// Borrow the `Failed` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType117Tag::Failed` and the payload must still be initialized.
+    /// `self.tag` must be `FailedOrInterruptedType103Tag::Failed` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_failed_unchecked(&self) -> &AnonStruct8dda646697632dbf {
         unsafe { &*(self.payload.as_ptr() as *const AnonStruct8dda646697632dbf) }
@@ -4667,7 +4377,7 @@ impl FailedOrInterruptedType117 {
     /// Borrow the `Failed` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType117Tag::Failed` and the payload must still be initialized.
+    /// `self.tag` must be `FailedOrInterruptedType103Tag::Failed` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_failed_unchecked(&self) -> &AnonStruct8dda646697632dbf {
         unsafe { &*(&self.payload.failed as *const core::mem::ManuallyDrop<AnonStruct8dda646697632dbf> as *const AnonStruct8dda646697632dbf) }
@@ -4676,7 +4386,7 @@ impl FailedOrInterruptedType117 {
     /// Move the `Failed` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType117Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `FailedOrInterruptedType103Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_failed_unchecked(&mut self) -> AnonStruct8dda646697632dbf {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStruct8dda646697632dbf) }
@@ -4685,7 +4395,7 @@ impl FailedOrInterruptedType117 {
     /// Move the `Failed` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType117Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `FailedOrInterruptedType103Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_failed_unchecked(&mut self) -> AnonStruct8dda646697632dbf {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.failed) }
@@ -4694,17 +4404,17 @@ impl FailedOrInterruptedType117 {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType117>() == 40, "FailedOrInterruptedType117 size mismatch");
+const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType103>() == 40, "FailedOrInterruptedType103 size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType117>() == 8, "FailedOrInterruptedType117 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType103>() == 8, "FailedOrInterruptedType103 alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType117, tag) == 32, "FailedOrInterruptedType117 tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType103, tag) == 32, "FailedOrInterruptedType103 tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType117>() == 32, "FailedOrInterruptedType117 size mismatch");
+const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType103>() == 32, "FailedOrInterruptedType103 size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType117>() == 8, "FailedOrInterruptedType117 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType103>() == 8, "FailedOrInterruptedType103 alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType117, tag) == 24, "FailedOrInterruptedType117 tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType103, tag) == 24, "FailedOrInterruptedType103 tag offset mismatch");
 
 /// Tag union: ReadOnlyOrReadWriteOrReadWriteCreate
 #[repr(u8)]
@@ -11662,402 +11372,783 @@ const _: () = assert!(core::mem::offset_of!(HostFileOpenWriterResult, tag) == 16
 /// Tag discriminant for Try.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostHttpSendStreamingResultTag {
+pub enum HostHttpStartResultTag {
     Err = 0,
     Ok = 1,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union HostHttpSendStreamingResultPayload {
-    pub err: core::mem::ManuallyDrop<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>,
-    pub ok: core::mem::ManuallyDrop<AnonStruct60cbed700549ed13>,
+pub union HostHttpStartResultPayload {
+    pub err: core::mem::ManuallyDrop<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>,
+    pub ok: core::mem::ManuallyDrop<*mut u64>,
 }
 
 #[cfg(target_pointer_width = "32")]
 #[repr(align(8))]
 #[derive(Clone, Copy)]
-pub struct HostHttpSendStreamingResultPayloadAlignment;
+pub struct HostHttpStartResultPayloadAlignment;
 
 /// Tag union: Try
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpSendStreamingResult {
-    pub _payload_alignment: [HostHttpSendStreamingResultPayloadAlignment; 0],
-    pub payload: [u8; 40],
-    pub tag: HostHttpSendStreamingResultTag,
+pub struct HostHttpStartResult {
+    pub _payload_alignment: [HostHttpStartResultPayloadAlignment; 0],
+    pub payload: [u8; 32],
+    pub tag: HostHttpStartResultTag,
 }
 
 /// Tag union: Try
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpSendStreamingResult {
-    pub payload: HostHttpSendStreamingResultPayload,
-    pub tag: HostHttpSendStreamingResultTag,
+pub struct HostHttpStartResult {
+    pub payload: HostHttpStartResultPayload,
+    pub tag: HostHttpStartResultTag,
 }
 
-impl HostHttpSendStreamingResult {
+impl HostHttpStartResult {
     /// Borrow the `Err` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Err` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpStartResultTag::Err` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { &*(self.payload.as_ptr() as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { &*(self.payload.as_ptr() as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
     }
 
     /// Borrow the `Err` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Err` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpStartResultTag::Err` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_err_unchecked(&self) -> &BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr> as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr> as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpStartResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
     }
 
     /// Move the `Err` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpStartResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_err_unchecked(&mut self) -> BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
     }
 
     /// Borrow the `Ok` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Ok` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpStartResultTag::Ok` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStruct60cbed700549ed13 {
-        unsafe { &*(self.payload.as_ptr() as *const AnonStruct60cbed700549ed13) }
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
     }
 
     /// Borrow the `Ok` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Ok` and the payload must still be initialized.
+    /// `self.tag` must be `HostHttpStartResultTag::Ok` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStruct60cbed700549ed13 {
-        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<AnonStruct60cbed700549ed13> as *const AnonStruct60cbed700549ed13) }
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
     }
 
     /// Move the `Ok` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpStartResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStruct60cbed700549ed13 {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStruct60cbed700549ed13) }
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
     }
 
     /// Move the `Ok` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `HostHttpSendStreamingResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `HostHttpStartResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStruct60cbed700549ed13 {
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> *mut u64 {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
     }
 
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostHttpSendStreamingResult>() == 72, "HostHttpSendStreamingResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostHttpStartResult>() == 72, "HostHttpStartResult size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<HostHttpSendStreamingResult>() == 8, "HostHttpSendStreamingResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostHttpStartResult>() == 8, "HostHttpStartResult alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(HostHttpSendStreamingResult, tag) == 64, "HostHttpSendStreamingResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostHttpStartResult, tag) == 64, "HostHttpStartResult tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostHttpSendStreamingResult>() == 48, "HostHttpSendStreamingResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostHttpStartResult>() == 40, "HostHttpStartResult size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostHttpSendStreamingResult>() == 8, "HostHttpSendStreamingResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostHttpStartResult>() == 8, "HostHttpStartResult alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostHttpSendStreamingResult, tag) == 40, "HostHttpSendStreamingResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostHttpStartResult, tag) == 32, "HostHttpStartResult tag offset mismatch");
 
-/// Tag discriminant for KnownOrUnknown.
+/// Tag discriminant for AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KnownOrUnknownTag {
-    Known = 0,
-    Unknown = 1,
+pub enum AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag {
+    AmbiguousRedirectLocation = 0,
+    BadBody = 1,
+    BadPem = 2,
+    InsecureRedirect = 3,
+    Interrupted = 4,
+    InvalidRedirectUrl = 5,
+    NetworkError = 6,
+    Other = 7,
+    RedirectLimitExceeded = 8,
+    Timeout = 9,
+    TlsErr = 10,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union KnownOrUnknownPayload {
-    pub known: core::mem::ManuallyDrop<u64>,
-    pub unknown: [u8; 0],
+pub union AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload {
+    pub ambiguous_redirect_location: [u8; 0],
+    pub bad_body: [u8; 0],
+    pub bad_pem: core::mem::ManuallyDrop<RocStr>,
+    pub insecure_redirect: [u8; 0],
+    pub interrupted: [u8; 0],
+    pub invalid_redirect_url: core::mem::ManuallyDrop<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme>,
+    pub network_error: [u8; 0],
+    pub other: core::mem::ManuallyDrop<RocListWith<u8, false>>,
+    pub redirect_limit_exceeded: core::mem::ManuallyDrop<u64>,
+    pub timeout: [u8; 0],
+    pub tls_err: core::mem::ManuallyDrop<AnonStruct72e076c125c9a394>,
 }
 
 #[cfg(target_pointer_width = "32")]
 #[repr(align(8))]
 #[derive(Clone, Copy)]
-pub struct KnownOrUnknownPayloadAlignment;
+pub struct AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayloadAlignment;
 
-/// Tag union: KnownOrUnknown
+/// Tag union: AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct KnownOrUnknown {
-    pub _payload_alignment: [KnownOrUnknownPayloadAlignment; 0],
-    pub payload: [u8; 8],
-    pub tag: KnownOrUnknownTag,
+pub struct AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+    pub _payload_alignment: [AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayloadAlignment; 0],
+    pub payload: [u8; 28],
+    pub tag: AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag,
 }
 
-/// Tag union: KnownOrUnknown
+/// Tag union: AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct KnownOrUnknown {
-    pub payload: KnownOrUnknownPayload,
-    pub tag: KnownOrUnknownTag,
+pub struct AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+    pub payload: AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload,
+    pub tag: AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag,
 }
 
-impl KnownOrUnknown {
-    /// Borrow the `Known` payload without creating another owner.
+impl AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+    /// Borrow the `BadPem` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `KnownOrUnknownTag::Known` and the payload must still be initialized.
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadPem` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_known_unchecked(&self) -> &u64 {
+    pub unsafe fn borrow_payload_bad_pem_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `BadPem` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadPem` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_bad_pem_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.bad_pem as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `BadPem` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadPem`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_bad_pem_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `BadPem` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadPem`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_bad_pem_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.bad_pem) }
+    }
+
+    /// Borrow the `InvalidRedirectUrl` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InvalidRedirectUrl` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_invalid_redirect_url_unchecked(&self) -> &CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+        unsafe { &*(self.payload.as_ptr() as *const CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme) }
+    }
+
+    /// Borrow the `InvalidRedirectUrl` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InvalidRedirectUrl` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_invalid_redirect_url_unchecked(&self) -> &CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+        unsafe { &*(&self.payload.invalid_redirect_url as *const core::mem::ManuallyDrop<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme> as *const CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme) }
+    }
+
+    /// Move the `InvalidRedirectUrl` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InvalidRedirectUrl`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_invalid_redirect_url_unchecked(&mut self) -> CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme) }
+    }
+
+    /// Move the `InvalidRedirectUrl` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InvalidRedirectUrl`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_invalid_redirect_url_unchecked(&mut self) -> CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_redirect_url) }
+    }
+
+    /// Borrow the `Other` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Other` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_other_unchecked(&self) -> &RocListWith<u8, false> {
+        unsafe { &*(self.payload.as_ptr() as *const RocListWith<u8, false>) }
+    }
+
+    /// Borrow the `Other` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Other` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_other_unchecked(&self) -> &RocListWith<u8, false> {
+        unsafe { &*(&self.payload.other as *const core::mem::ManuallyDrop<RocListWith<u8, false>> as *const RocListWith<u8, false>) }
+    }
+
+    /// Move the `Other` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Other`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_other_unchecked(&mut self) -> RocListWith<u8, false> {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocListWith<u8, false>) }
+    }
+
+    /// Move the `Other` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Other`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_other_unchecked(&mut self) -> RocListWith<u8, false> {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.other) }
+    }
+
+    /// Borrow the `RedirectLimitExceeded` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::RedirectLimitExceeded` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_redirect_limit_exceeded_unchecked(&self) -> &u64 {
         unsafe { &*(self.payload.as_ptr() as *const u64) }
     }
 
-    /// Borrow the `Known` payload without creating another owner.
+    /// Borrow the `RedirectLimitExceeded` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `KnownOrUnknownTag::Known` and the payload must still be initialized.
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::RedirectLimitExceeded` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_known_unchecked(&self) -> &u64 {
-        unsafe { &*(&self.payload.known as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    pub unsafe fn borrow_payload_redirect_limit_exceeded_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.redirect_limit_exceeded as *const core::mem::ManuallyDrop<u64> as *const u64) }
     }
 
-    /// Move the `Known` payload out of one owned tag-union shell.
+    /// Move the `RedirectLimitExceeded` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `KnownOrUnknownTag::Known`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::RedirectLimitExceeded`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_known_unchecked(&mut self) -> u64 {
+    pub unsafe fn take_payload_redirect_limit_exceeded_unchecked(&mut self) -> u64 {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
     }
 
-    /// Move the `Known` payload out of one owned tag-union shell.
+    /// Move the `RedirectLimitExceeded` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `KnownOrUnknownTag::Known`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::RedirectLimitExceeded`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_known_unchecked(&mut self) -> u64 {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.known) }
+    pub unsafe fn take_payload_redirect_limit_exceeded_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.redirect_limit_exceeded) }
+    }
+
+    /// Borrow the `TlsErr` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::TlsErr` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_tls_err_unchecked(&self) -> &AnonStruct72e076c125c9a394 {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStruct72e076c125c9a394) }
+    }
+
+    /// Borrow the `TlsErr` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::TlsErr` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_tls_err_unchecked(&self) -> &AnonStruct72e076c125c9a394 {
+        unsafe { &*(&self.payload.tls_err as *const core::mem::ManuallyDrop<AnonStruct72e076c125c9a394> as *const AnonStruct72e076c125c9a394) }
+    }
+
+    /// Move the `TlsErr` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::TlsErr`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_tls_err_unchecked(&mut self) -> AnonStruct72e076c125c9a394 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStruct72e076c125c9a394) }
+    }
+
+    /// Move the `TlsErr` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::TlsErr`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_tls_err_unchecked(&mut self) -> AnonStruct72e076c125c9a394 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.tls_err) }
     }
 
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<KnownOrUnknown>() == 16, "KnownOrUnknown size mismatch");
+const _: () = assert!(core::mem::size_of::<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>() == 64, "AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<KnownOrUnknown>() == 8, "KnownOrUnknown alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>() == 8, "AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(KnownOrUnknown, tag) == 8, "KnownOrUnknown tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr, tag) == 56, "AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<KnownOrUnknown>() == 16, "KnownOrUnknown size mismatch");
+const _: () = assert!(core::mem::size_of::<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>() == 32, "AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<KnownOrUnknown>() == 8, "KnownOrUnknown alignment mismatch");
+const _: () = assert!(core::mem::align_of::<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>() == 8, "AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(KnownOrUnknown, tag) == 8, "KnownOrUnknown tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr, tag) == 28, "AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr tag offset mismatch");
 
-/// Tag discriminant for NoneOrSome.
+/// Tag discriminant for CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoneOrSomeTag {
-    None = 0,
-    Some = 1,
+pub enum CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag {
+    CredentialsNotAllowed = 0,
+    EmptyHost = 1,
+    InternationalHostUnsupported = 2,
+    InvalidCharacter = 3,
+    InvalidHost = 4,
+    InvalidIpv4 = 5,
+    InvalidIpv6 = 6,
+    InvalidPercentEncoding = 7,
+    InvalidPort = 8,
+    MissingAuthority = 9,
+    MissingScheme = 10,
+    PortOutOfRange = 11,
+    UnsupportedScheme = 12,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union NoneOrSomePayload {
-    pub none: [u8; 0],
-    pub some: core::mem::ManuallyDrop<u8>,
+pub union CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload {
+    pub credentials_not_allowed: [u8; 0],
+    pub empty_host: [u8; 0],
+    pub international_host_unsupported: [u8; 0],
+    pub invalid_character: core::mem::ManuallyDrop<u8>,
+    pub invalid_host: core::mem::ManuallyDrop<RocStr>,
+    pub invalid_ipv4: core::mem::ManuallyDrop<RocStr>,
+    pub invalid_ipv6: core::mem::ManuallyDrop<RocStr>,
+    pub invalid_percent_encoding: core::mem::ManuallyDrop<u64>,
+    pub invalid_port: core::mem::ManuallyDrop<RocStr>,
+    pub missing_authority: [u8; 0],
+    pub missing_scheme: [u8; 0],
+    pub port_out_of_range: core::mem::ManuallyDrop<u64>,
+    pub unsupported_scheme: core::mem::ManuallyDrop<RocStr>,
 }
 
 #[cfg(target_pointer_width = "32")]
-#[repr(align(1))]
+#[repr(align(8))]
 #[derive(Clone, Copy)]
-pub struct NoneOrSomePayloadAlignment;
+pub struct CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayloadAlignment;
 
-/// Tag union: NoneOrSome
+/// Tag union: CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct NoneOrSome {
-    pub _payload_alignment: [NoneOrSomePayloadAlignment; 0],
-    pub payload: [u8; 1],
-    pub tag: NoneOrSomeTag,
+pub struct CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+    pub _payload_alignment: [CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayloadAlignment; 0],
+    pub payload: [u8; 12],
+    pub tag: CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag,
 }
 
-/// Tag union: NoneOrSome
+/// Tag union: CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct NoneOrSome {
-    pub payload: NoneOrSomePayload,
-    pub tag: NoneOrSomeTag,
+pub struct CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+    pub payload: CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload,
+    pub tag: CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag,
 }
 
-impl NoneOrSome {
-    /// Borrow the `Some` payload without creating another owner.
+impl CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+    /// Borrow the `InvalidCharacter` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `NoneOrSomeTag::Some` and the payload must still be initialized.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidCharacter` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_some_unchecked(&self) -> &u8 {
+    pub unsafe fn borrow_payload_invalid_character_unchecked(&self) -> &u8 {
         unsafe { &*(self.payload.as_ptr() as *const u8) }
     }
 
-    /// Borrow the `Some` payload without creating another owner.
+    /// Borrow the `InvalidCharacter` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `NoneOrSomeTag::Some` and the payload must still be initialized.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidCharacter` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_some_unchecked(&self) -> &u8 {
-        unsafe { &*(&self.payload.some as *const core::mem::ManuallyDrop<u8> as *const u8) }
+    pub unsafe fn borrow_payload_invalid_character_unchecked(&self) -> &u8 {
+        unsafe { &*(&self.payload.invalid_character as *const core::mem::ManuallyDrop<u8> as *const u8) }
     }
 
-    /// Move the `Some` payload out of one owned tag-union shell.
+    /// Move the `InvalidCharacter` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `NoneOrSomeTag::Some`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidCharacter`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_some_unchecked(&mut self) -> u8 {
+    pub unsafe fn take_payload_invalid_character_unchecked(&mut self) -> u8 {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const u8) }
     }
 
-    /// Move the `Some` payload out of one owned tag-union shell.
+    /// Move the `InvalidCharacter` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `NoneOrSomeTag::Some`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidCharacter`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_some_unchecked(&mut self) -> u8 {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.some) }
+    pub unsafe fn take_payload_invalid_character_unchecked(&mut self) -> u8 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_character) }
     }
 
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<NoneOrSome>() == 2, "NoneOrSome size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<NoneOrSome>() == 1, "NoneOrSome alignment mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(NoneOrSome, tag) == 1, "NoneOrSome tag offset mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<NoneOrSome>() == 2, "NoneOrSome size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<NoneOrSome>() == 1, "NoneOrSome alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(NoneOrSome, tag) == 1, "NoneOrSome tag offset mismatch");
-
-/// Tag discriminant for AtOrNoTimeout.
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AtOrNoTimeoutTag {
-    At = 0,
-    NoTimeout = 1,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub union AtOrNoTimeoutPayload {
-    pub at: core::mem::ManuallyDrop<u64>,
-    pub no_timeout: [u8; 0],
-}
-
-#[cfg(target_pointer_width = "32")]
-#[repr(align(8))]
-#[derive(Clone, Copy)]
-pub struct AtOrNoTimeoutPayloadAlignment;
-
-/// Tag union: AtOrNoTimeout
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AtOrNoTimeout {
-    pub _payload_alignment: [AtOrNoTimeoutPayloadAlignment; 0],
-    pub payload: [u8; 8],
-    pub tag: AtOrNoTimeoutTag,
-}
-
-/// Tag union: AtOrNoTimeout
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AtOrNoTimeout {
-    pub payload: AtOrNoTimeoutPayload,
-    pub tag: AtOrNoTimeoutTag,
-}
-
-impl AtOrNoTimeout {
-    /// Borrow the `At` payload without creating another owner.
+    /// Borrow the `InvalidHost` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `AtOrNoTimeoutTag::At` and the payload must still be initialized.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidHost` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_at_unchecked(&self) -> &u64 {
+    pub unsafe fn borrow_payload_invalid_host_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `InvalidHost` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidHost` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_invalid_host_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.invalid_host as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `InvalidHost` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidHost`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_invalid_host_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `InvalidHost` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidHost`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_invalid_host_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_host) }
+    }
+
+    /// Borrow the `InvalidIpv4` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv4` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_invalid_ipv4_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `InvalidIpv4` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv4` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_invalid_ipv4_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.invalid_ipv4 as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `InvalidIpv4` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv4`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_invalid_ipv4_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `InvalidIpv4` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv4`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_invalid_ipv4_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_ipv4) }
+    }
+
+    /// Borrow the `InvalidIpv6` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv6` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_invalid_ipv6_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `InvalidIpv6` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv6` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_invalid_ipv6_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.invalid_ipv6 as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `InvalidIpv6` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv6`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_invalid_ipv6_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `InvalidIpv6` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv6`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_invalid_ipv6_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_ipv6) }
+    }
+
+    /// Borrow the `InvalidPercentEncoding` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPercentEncoding` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_invalid_percent_encoding_unchecked(&self) -> &u64 {
         unsafe { &*(self.payload.as_ptr() as *const u64) }
     }
 
-    /// Borrow the `At` payload without creating another owner.
+    /// Borrow the `InvalidPercentEncoding` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `AtOrNoTimeoutTag::At` and the payload must still be initialized.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPercentEncoding` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_at_unchecked(&self) -> &u64 {
-        unsafe { &*(&self.payload.at as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    pub unsafe fn borrow_payload_invalid_percent_encoding_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.invalid_percent_encoding as *const core::mem::ManuallyDrop<u64> as *const u64) }
     }
 
-    /// Move the `At` payload out of one owned tag-union shell.
+    /// Move the `InvalidPercentEncoding` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `AtOrNoTimeoutTag::At`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPercentEncoding`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_at_unchecked(&mut self) -> u64 {
+    pub unsafe fn take_payload_invalid_percent_encoding_unchecked(&mut self) -> u64 {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
     }
 
-    /// Move the `At` payload out of one owned tag-union shell.
+    /// Move the `InvalidPercentEncoding` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `AtOrNoTimeoutTag::At`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPercentEncoding`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_at_unchecked(&mut self) -> u64 {
-        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.at) }
+    pub unsafe fn take_payload_invalid_percent_encoding_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_percent_encoding) }
+    }
+
+    /// Borrow the `InvalidPort` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPort` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_invalid_port_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `InvalidPort` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPort` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_invalid_port_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.invalid_port as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `InvalidPort` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPort`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_invalid_port_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `InvalidPort` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPort`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_invalid_port_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.invalid_port) }
+    }
+
+    /// Borrow the `PortOutOfRange` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::PortOutOfRange` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_port_out_of_range_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `PortOutOfRange` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::PortOutOfRange` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_port_out_of_range_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.port_out_of_range as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `PortOutOfRange` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::PortOutOfRange`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_port_out_of_range_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `PortOutOfRange` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::PortOutOfRange`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_port_out_of_range_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.port_out_of_range) }
+    }
+
+    /// Borrow the `UnsupportedScheme` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::UnsupportedScheme` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_unsupported_scheme_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `UnsupportedScheme` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::UnsupportedScheme` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_unsupported_scheme_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.unsupported_scheme as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `UnsupportedScheme` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::UnsupportedScheme`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_unsupported_scheme_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `UnsupportedScheme` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::UnsupportedScheme`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_unsupported_scheme_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.unsupported_scheme) }
     }
 
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<AtOrNoTimeout>() == 16, "AtOrNoTimeout size mismatch");
+const _: () = assert!(core::mem::size_of::<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme>() == 32, "CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<AtOrNoTimeout>() == 8, "AtOrNoTimeout alignment mismatch");
+const _: () = assert!(core::mem::align_of::<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme>() == 8, "CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(AtOrNoTimeout, tag) == 8, "AtOrNoTimeout tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme, tag) == 24, "CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<AtOrNoTimeout>() == 16, "AtOrNoTimeout size mismatch");
+const _: () = assert!(core::mem::size_of::<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme>() == 16, "CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<AtOrNoTimeout>() == 8, "AtOrNoTimeout alignment mismatch");
+const _: () = assert!(core::mem::align_of::<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme>() == 8, "CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(AtOrNoTimeout, tag) == 8, "AtOrNoTimeout tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme, tag) == 12, "CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme tag offset mismatch");
+
+/// Tag union: Tls.Reason
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlsReason {
+    Expired = 0,
+    NameMismatch = 1,
+    Other = 2,
+    UnknownIssuer = 3,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<TlsReason>() == 1, "TlsReason size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<TlsReason>() == 1, "TlsReason alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<TlsReason>() == 1, "TlsReason size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<TlsReason>() == 1, "TlsReason alignment mismatch");
+
+/// Tag union: CollectOrStream
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectOrStream {
+    Collect = 0,
+    Stream = 1,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<CollectOrStream>() == 1, "CollectOrStream size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<CollectOrStream>() == 1, "CollectOrStream alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<CollectOrStream>() == 1, "CollectOrStream size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<CollectOrStream>() == 1, "CollectOrStream alignment mismatch");
 
 /// Tag discriminant for AddPemOrDangerAcceptInvalidCertsOrDefault.
 #[repr(u8)]
@@ -12155,6 +12246,224 @@ const _: () = assert!(core::mem::offset_of!(AddPemOrDangerAcceptInvalidCertsOrDe
 /// Tag discriminant for Try.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostHttpPendingResultResultTag {
+    Err = 0,
+    Ok = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HostHttpPendingResultResultPayload {
+    pub err: core::mem::ManuallyDrop<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>,
+    pub ok: core::mem::ManuallyDrop<AnonStructA4f5a5b5f05fa8e8>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct HostHttpPendingResultResultPayloadAlignment;
+
+/// Tag union: Try
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpPendingResultResult {
+    pub _payload_alignment: [HostHttpPendingResultResultPayloadAlignment; 0],
+    pub payload: [u8; 40],
+    pub tag: HostHttpPendingResultResultTag,
+}
+
+/// Tag union: Try
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpPendingResultResult {
+    pub payload: HostHttpPendingResultResultPayload,
+    pub tag: HostHttpPendingResultResultTag,
+}
+
+impl HostHttpPendingResultResult {
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Err` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { &*(self.payload.as_ptr() as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
+    }
+
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Err` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr> as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Ok` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructA4f5a5b5f05fa8e8 {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStructA4f5a5b5f05fa8e8) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Ok` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructA4f5a5b5f05fa8e8 {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<AnonStructA4f5a5b5f05fa8e8> as *const AnonStructA4f5a5b5f05fa8e8) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructA4f5a5b5f05fa8e8 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStructA4f5a5b5f05fa8e8) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpPendingResultResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructA4f5a5b5f05fa8e8 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<HostHttpPendingResultResult>() == 72, "HostHttpPendingResultResult size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<HostHttpPendingResultResult>() == 8, "HostHttpPendingResultResult alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(HostHttpPendingResultResult, tag) == 64, "HostHttpPendingResultResult tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<HostHttpPendingResultResult>() == 48, "HostHttpPendingResultResult size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<HostHttpPendingResultResult>() == 8, "HostHttpPendingResultResult alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(HostHttpPendingResultResult, tag) == 40, "HostHttpPendingResultResult tag offset mismatch");
+
+/// Tag discriminant for KnownOrUnknown.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnownOrUnknownTag {
+    Known = 0,
+    Unknown = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union KnownOrUnknownPayload {
+    pub known: core::mem::ManuallyDrop<u64>,
+    pub unknown: [u8; 0],
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct KnownOrUnknownPayloadAlignment;
+
+/// Tag union: KnownOrUnknown
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KnownOrUnknown {
+    pub _payload_alignment: [KnownOrUnknownPayloadAlignment; 0],
+    pub payload: [u8; 8],
+    pub tag: KnownOrUnknownTag,
+}
+
+/// Tag union: KnownOrUnknown
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KnownOrUnknown {
+    pub payload: KnownOrUnknownPayload,
+    pub tag: KnownOrUnknownTag,
+}
+
+impl KnownOrUnknown {
+    /// Borrow the `Known` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `KnownOrUnknownTag::Known` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_known_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `Known` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `KnownOrUnknownTag::Known` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_known_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.known as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `Known` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `KnownOrUnknownTag::Known`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_known_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `Known` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `KnownOrUnknownTag::Known`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_known_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.known) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<KnownOrUnknown>() == 16, "KnownOrUnknown size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<KnownOrUnknown>() == 8, "KnownOrUnknown alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(KnownOrUnknown, tag) == 8, "KnownOrUnknown tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<KnownOrUnknown>() == 16, "KnownOrUnknown size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<KnownOrUnknown>() == 8, "KnownOrUnknown alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(KnownOrUnknown, tag) == 8, "KnownOrUnknown tag offset mismatch");
+
+/// Tag discriminant for Try.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostHttpReadBodyResultTag {
     Err = 0,
     Ok = 1,
@@ -12168,7 +12477,7 @@ pub union HostHttpReadBodyResultPayload {
 }
 
 #[cfg(target_pointer_width = "32")]
-#[repr(align(4))]
+#[repr(align(8))]
 #[derive(Clone, Copy)]
 pub struct HostHttpReadBodyResultPayloadAlignment;
 
@@ -12178,7 +12487,7 @@ pub struct HostHttpReadBodyResultPayloadAlignment;
 #[derive(Clone, Copy)]
 pub struct HostHttpReadBodyResult {
     pub _payload_alignment: [HostHttpReadBodyResultPayloadAlignment; 0],
-    pub payload: [u8; 36],
+    pub payload: [u8; 40],
     pub tag: HostHttpReadBodyResultTag,
 }
 
@@ -12273,11 +12582,11 @@ const _: () = assert!(core::mem::align_of::<HostHttpReadBodyResult>() == 8, "Hos
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::offset_of!(HostHttpReadBodyResult, tag) == 72, "HostHttpReadBodyResult tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostHttpReadBodyResult>() == 40, "HostHttpReadBodyResult size mismatch");
+const _: () = assert!(core::mem::size_of::<HostHttpReadBodyResult>() == 48, "HostHttpReadBodyResult size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostHttpReadBodyResult>() == 4, "HostHttpReadBodyResult alignment mismatch");
+const _: () = assert!(core::mem::align_of::<HostHttpReadBodyResult>() == 8, "HostHttpReadBodyResult alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(HostHttpReadBodyResult, tag) == 36, "HostHttpReadBodyResult tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(HostHttpReadBodyResult, tag) == 40, "HostHttpReadBodyResult tag offset mismatch");
 
 /// Tag discriminant for EndOfBodyOrHttpErrOrReadLimitExceeded.
 #[repr(u8)]
@@ -12292,12 +12601,12 @@ pub enum EndOfBodyOrHttpErrOrReadLimitExceededTag {
 #[derive(Clone, Copy)]
 pub union EndOfBodyOrHttpErrOrReadLimitExceededPayload {
     pub end_of_body: [u8; 0],
-    pub http_err: core::mem::ManuallyDrop<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr>,
+    pub http_err: core::mem::ManuallyDrop<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr>,
     pub read_limit_exceeded: [u8; 0],
 }
 
 #[cfg(target_pointer_width = "32")]
-#[repr(align(4))]
+#[repr(align(8))]
 #[derive(Clone, Copy)]
 pub struct EndOfBodyOrHttpErrOrReadLimitExceededPayloadAlignment;
 
@@ -12326,8 +12635,8 @@ impl EndOfBodyOrHttpErrOrReadLimitExceeded {
     /// # Safety
     /// `self.tag` must be `EndOfBodyOrHttpErrOrReadLimitExceededTag::HttpErr` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn borrow_payload_http_err_unchecked(&self) -> &BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { &*(self.payload.as_ptr() as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
+    pub unsafe fn borrow_payload_http_err_unchecked(&self) -> &AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { &*(self.payload.as_ptr() as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
     }
 
     /// Borrow the `HttpErr` payload without creating another owner.
@@ -12335,8 +12644,8 @@ impl EndOfBodyOrHttpErrOrReadLimitExceeded {
     /// # Safety
     /// `self.tag` must be `EndOfBodyOrHttpErrOrReadLimitExceededTag::HttpErr` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn borrow_payload_http_err_unchecked(&self) -> &BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { &*(&self.payload.http_err as *const core::mem::ManuallyDrop<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr> as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
+    pub unsafe fn borrow_payload_http_err_unchecked(&self) -> &AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { &*(&self.payload.http_err as *const core::mem::ManuallyDrop<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr> as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
     }
 
     /// Move the `HttpErr` payload out of one owned tag-union shell.
@@ -12344,8 +12653,8 @@ impl EndOfBodyOrHttpErrOrReadLimitExceeded {
     /// # Safety
     /// `self.tag` must be `EndOfBodyOrHttpErrOrReadLimitExceededTag::HttpErr`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
-    pub unsafe fn take_payload_http_err_unchecked(&mut self) -> BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-        unsafe { core::ptr::read(self.payload.as_ptr() as *const BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr) }
+    pub unsafe fn take_payload_http_err_unchecked(&mut self) -> AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr) }
     }
 
     /// Move the `HttpErr` payload out of one owned tag-union shell.
@@ -12353,7 +12662,7 @@ impl EndOfBodyOrHttpErrOrReadLimitExceeded {
     /// # Safety
     /// `self.tag` must be `EndOfBodyOrHttpErrOrReadLimitExceededTag::HttpErr`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
-    pub unsafe fn take_payload_http_err_unchecked(&mut self) -> BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
+    pub unsafe fn take_payload_http_err_unchecked(&mut self) -> AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.http_err) }
     }
 
@@ -12366,9 +12675,9 @@ const _: () = assert!(core::mem::align_of::<EndOfBodyOrHttpErrOrReadLimitExceede
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::offset_of!(EndOfBodyOrHttpErrOrReadLimitExceeded, tag) == 64, "EndOfBodyOrHttpErrOrReadLimitExceeded tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<EndOfBodyOrHttpErrOrReadLimitExceeded>() == 36, "EndOfBodyOrHttpErrOrReadLimitExceeded size mismatch");
+const _: () = assert!(core::mem::size_of::<EndOfBodyOrHttpErrOrReadLimitExceeded>() == 40, "EndOfBodyOrHttpErrOrReadLimitExceeded size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<EndOfBodyOrHttpErrOrReadLimitExceeded>() == 4, "EndOfBodyOrHttpErrOrReadLimitExceeded alignment mismatch");
+const _: () = assert!(core::mem::align_of::<EndOfBodyOrHttpErrOrReadLimitExceeded>() == 8, "EndOfBodyOrHttpErrOrReadLimitExceeded alignment mismatch");
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::offset_of!(EndOfBodyOrHttpErrOrReadLimitExceeded, tag) == 32, "EndOfBodyOrHttpErrOrReadLimitExceeded tag offset mismatch");
 
@@ -12557,7 +12866,7 @@ const _: () = assert!(core::mem::offset_of!(HostSignalCatchResult, tag) == 16, "
 /// Tag discriminant for InterruptOrTerminateOrUser1OrUser2OrWindowResize.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag {
+pub enum InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag {
     Interrupt = 0,
     Terminate = 1,
     User1 = 2,
@@ -12567,7 +12876,7 @@ pub enum InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Payload {
+pub union InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Payload {
     pub interrupt: [u8; 0],
     pub terminate: core::mem::ManuallyDrop<SystemUnix>,
     pub user1: core::mem::ManuallyDrop<SystemUnix>,
@@ -12578,32 +12887,32 @@ pub union InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Payload {
 #[cfg(target_pointer_width = "32")]
 #[repr(align(1))]
 #[derive(Clone, Copy)]
-pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388PayloadAlignment;
+pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394PayloadAlignment;
 
 /// Tag union: InterruptOrTerminateOrUser1OrUser2OrWindowResize
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
-    pub _payload_alignment: [InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388PayloadAlignment; 0],
+pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 {
+    pub _payload_alignment: [InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394PayloadAlignment; 0],
     pub payload: [u8; 1],
-    pub tag: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag,
+    pub tag: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag,
 }
 
 /// Tag union: InterruptOrTerminateOrUser1OrUser2OrWindowResize
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
-    pub payload: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Payload,
-    pub tag: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag,
+pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 {
+    pub payload: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Payload,
+    pub tag: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag,
 }
 
-impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
+impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 {
     /// Borrow the `Terminate` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Terminate` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Terminate` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_terminate_unchecked(&self) -> &SystemUnix {
         unsafe { &*(self.payload.as_ptr() as *const SystemUnix) }
@@ -12612,7 +12921,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `Terminate` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Terminate` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Terminate` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_terminate_unchecked(&self) -> &SystemUnix {
         unsafe { &*(&self.payload.terminate as *const core::mem::ManuallyDrop<SystemUnix> as *const SystemUnix) }
@@ -12621,7 +12930,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `Terminate` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Terminate`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Terminate`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_terminate_unchecked(&mut self) -> SystemUnix {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const SystemUnix) }
@@ -12630,7 +12939,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `Terminate` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Terminate`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Terminate`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_terminate_unchecked(&mut self) -> SystemUnix {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.terminate) }
@@ -12639,7 +12948,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `User1` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User1` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User1` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_user1_unchecked(&self) -> &SystemUnix {
         unsafe { &*(self.payload.as_ptr() as *const SystemUnix) }
@@ -12648,7 +12957,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `User1` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User1` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User1` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_user1_unchecked(&self) -> &SystemUnix {
         unsafe { &*(&self.payload.user1 as *const core::mem::ManuallyDrop<SystemUnix> as *const SystemUnix) }
@@ -12657,7 +12966,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `User1` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User1`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User1`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_user1_unchecked(&mut self) -> SystemUnix {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const SystemUnix) }
@@ -12666,7 +12975,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `User1` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User1`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User1`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_user1_unchecked(&mut self) -> SystemUnix {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.user1) }
@@ -12675,7 +12984,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `User2` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User2` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User2` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_user2_unchecked(&self) -> &SystemUnix {
         unsafe { &*(self.payload.as_ptr() as *const SystemUnix) }
@@ -12684,7 +12993,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `User2` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User2` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User2` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_user2_unchecked(&self) -> &SystemUnix {
         unsafe { &*(&self.payload.user2 as *const core::mem::ManuallyDrop<SystemUnix> as *const SystemUnix) }
@@ -12693,7 +13002,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `User2` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User2`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User2`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_user2_unchecked(&mut self) -> SystemUnix {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const SystemUnix) }
@@ -12702,7 +13011,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `User2` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User2`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User2`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_user2_unchecked(&mut self) -> SystemUnix {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.user2) }
@@ -12711,7 +13020,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `WindowResize` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::WindowResize` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::WindowResize` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_window_resize_unchecked(&self) -> &SystemUnix {
         unsafe { &*(self.payload.as_ptr() as *const SystemUnix) }
@@ -12720,7 +13029,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Borrow the `WindowResize` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::WindowResize` and the payload must still be initialized.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::WindowResize` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_window_resize_unchecked(&self) -> &SystemUnix {
         unsafe { &*(&self.payload.window_resize as *const core::mem::ManuallyDrop<SystemUnix> as *const SystemUnix) }
@@ -12729,7 +13038,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `WindowResize` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::WindowResize`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::WindowResize`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_window_resize_unchecked(&mut self) -> SystemUnix {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const SystemUnix) }
@@ -12738,7 +13047,7 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     /// Move the `WindowResize` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::WindowResize`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::WindowResize`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_window_resize_unchecked(&mut self) -> SystemUnix {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.window_resize) }
@@ -12747,22 +13056,22 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388>() == 2, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 size mismatch");
+const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394>() == 2, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388, tag) == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394, tag) == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388>() == 2, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 size mismatch");
+const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394>() == 2, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388, tag) == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394, tag) == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 tag offset mismatch");
 
 /// Tag union: InterruptOrTerminateOrUser1OrUser2OrWindowResize
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 {
+pub enum InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398 {
     Interrupt = 0,
     Terminate = 1,
     User1 = 2,
@@ -12771,25 +13080,25 @@ pub enum InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 size mismatch");
+const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398 size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398 alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 size mismatch");
+const _: () = assert!(core::mem::size_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398 size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398>() == 1, "InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398 alignment mismatch");
 
 /// Tag discriminant for FailedOrInterrupted.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FailedOrInterruptedType394Tag {
+pub enum FailedOrInterruptedType400Tag {
     Failed = 0,
     Interrupted = 1,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub union FailedOrInterruptedType394Payload {
+pub union FailedOrInterruptedType400Payload {
     pub failed: core::mem::ManuallyDrop<IOErr>,
     pub interrupted: [u8; 0],
 }
@@ -12797,32 +13106,32 @@ pub union FailedOrInterruptedType394Payload {
 #[cfg(target_pointer_width = "32")]
 #[repr(align(4))]
 #[derive(Clone, Copy)]
-pub struct FailedOrInterruptedType394PayloadAlignment;
+pub struct FailedOrInterruptedType400PayloadAlignment;
 
 /// Tag union: FailedOrInterrupted
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FailedOrInterruptedType394 {
-    pub _payload_alignment: [FailedOrInterruptedType394PayloadAlignment; 0],
+pub struct FailedOrInterruptedType400 {
+    pub _payload_alignment: [FailedOrInterruptedType400PayloadAlignment; 0],
     pub payload: [u8; 16],
-    pub tag: FailedOrInterruptedType394Tag,
+    pub tag: FailedOrInterruptedType400Tag,
 }
 
 /// Tag union: FailedOrInterrupted
 #[cfg(not(target_pointer_width = "32"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FailedOrInterruptedType394 {
-    pub payload: FailedOrInterruptedType394Payload,
-    pub tag: FailedOrInterruptedType394Tag,
+pub struct FailedOrInterruptedType400 {
+    pub payload: FailedOrInterruptedType400Payload,
+    pub tag: FailedOrInterruptedType400Tag,
 }
 
-impl FailedOrInterruptedType394 {
+impl FailedOrInterruptedType400 {
     /// Borrow the `Failed` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType394Tag::Failed` and the payload must still be initialized.
+    /// `self.tag` must be `FailedOrInterruptedType400Tag::Failed` and the payload must still be initialized.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn borrow_payload_failed_unchecked(&self) -> &IOErr {
         unsafe { &*(self.payload.as_ptr() as *const IOErr) }
@@ -12831,7 +13140,7 @@ impl FailedOrInterruptedType394 {
     /// Borrow the `Failed` payload without creating another owner.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType394Tag::Failed` and the payload must still be initialized.
+    /// `self.tag` must be `FailedOrInterruptedType400Tag::Failed` and the payload must still be initialized.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn borrow_payload_failed_unchecked(&self) -> &IOErr {
         unsafe { &*(&self.payload.failed as *const core::mem::ManuallyDrop<IOErr> as *const IOErr) }
@@ -12840,7 +13149,7 @@ impl FailedOrInterruptedType394 {
     /// Move the `Failed` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType394Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `FailedOrInterruptedType400Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(target_pointer_width = "32")]
     pub unsafe fn take_payload_failed_unchecked(&mut self) -> IOErr {
         unsafe { core::ptr::read(self.payload.as_ptr() as *const IOErr) }
@@ -12849,7 +13158,7 @@ impl FailedOrInterruptedType394 {
     /// Move the `Failed` payload out of one owned tag-union shell.
     ///
     /// # Safety
-    /// `self.tag` must be `FailedOrInterruptedType394Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    /// `self.tag` must be `FailedOrInterruptedType400Tag::Failed`. After this call, `self` is logically uninitialized and must not be read or destroyed.
     #[cfg(not(target_pointer_width = "32"))]
     pub unsafe fn take_payload_failed_unchecked(&mut self) -> IOErr {
         unsafe { core::mem::ManuallyDrop::take(&mut self.payload.failed) }
@@ -12858,17 +13167,17 @@ impl FailedOrInterruptedType394 {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType394>() == 40, "FailedOrInterruptedType394 size mismatch");
+const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType400>() == 40, "FailedOrInterruptedType400 size mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType394>() == 8, "FailedOrInterruptedType394 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType400>() == 8, "FailedOrInterruptedType400 alignment mismatch");
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType394, tag) == 32, "FailedOrInterruptedType394 tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType400, tag) == 32, "FailedOrInterruptedType400 tag offset mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType394>() == 20, "FailedOrInterruptedType394 size mismatch");
+const _: () = assert!(core::mem::size_of::<FailedOrInterruptedType400>() == 20, "FailedOrInterruptedType400 size mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType394>() == 4, "FailedOrInterruptedType394 alignment mismatch");
+const _: () = assert!(core::mem::align_of::<FailedOrInterruptedType400>() == 4, "FailedOrInterruptedType400 alignment mismatch");
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType394, tag) == 16, "FailedOrInterruptedType394 tag offset mismatch");
+const _: () = assert!(core::mem::offset_of!(FailedOrInterruptedType400, tag) == 16, "FailedOrInterruptedType400 tag offset mismatch");
 
 /// Tag union: OwnerOnlyOrPublicRead
 #[repr(u8)]
@@ -14451,6 +14760,652 @@ const _: () = assert!(core::mem::align_of::<BadPemOrTcpErrOrTlsErr>() == 4, "Bad
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::offset_of!(BadPemOrTcpErrOrTlsErr, tag) == 28, "BadPemOrTcpErrOrTlsErr tag offset mismatch");
 
+/// Tag discriminant for Try.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostWaitAnyResultTag {
+    Err = 0,
+    Ok = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HostWaitAnyResultPayload {
+    pub err: core::mem::ManuallyDrop<InterruptedOrNoSources>,
+    pub ok: core::mem::ManuallyDrop<u64>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyResultPayloadAlignment;
+
+/// Tag union: Try
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyResult {
+    pub _payload_alignment: [HostWaitAnyResultPayloadAlignment; 0],
+    pub payload: [u8; 8],
+    pub tag: HostWaitAnyResultTag,
+}
+
+/// Tag union: Try
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyResult {
+    pub payload: HostWaitAnyResultPayload,
+    pub tag: HostWaitAnyResultTag,
+}
+
+impl HostWaitAnyResult {
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &InterruptedOrNoSources {
+        unsafe { &*(self.payload.as_ptr() as *const InterruptedOrNoSources) }
+    }
+
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &InterruptedOrNoSources {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<InterruptedOrNoSources> as *const InterruptedOrNoSources) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> InterruptedOrNoSources {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const InterruptedOrNoSources) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> InterruptedOrNoSources {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<HostWaitAnyResult>() == 16, "HostWaitAnyResult size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<HostWaitAnyResult>() == 8, "HostWaitAnyResult alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(HostWaitAnyResult, tag) == 8, "HostWaitAnyResult tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<HostWaitAnyResult>() == 16, "HostWaitAnyResult size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<HostWaitAnyResult>() == 8, "HostWaitAnyResult alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(HostWaitAnyResult, tag) == 8, "HostWaitAnyResult tag offset mismatch");
+
+/// Tag union: InterruptedOrNoSources
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterruptedOrNoSources {
+    Interrupted = 0,
+    NoSources = 1,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources alignment mismatch");
+
+/// Payload struct for TcpRead variant.
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+/// Payload struct for TcpRead variant.
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 32, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 8, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 32, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 8, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload alignment mismatch");
+
+/// Payload struct for UnixRead variant.
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+/// Payload struct for UnixRead variant.
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 32, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 8, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 32, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 8, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload alignment mismatch");
+
+/// Tag discriminant for AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag {
+    Always = 0,
+    At = 1,
+    HttpBody = 2,
+    HttpPending = 3,
+    TcpAccept = 4,
+    TcpRead = 5,
+    UnixAccept = 6,
+    UnixRead = 7,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload {
+    pub always: [u8; 0],
+    pub at: core::mem::ManuallyDrop<u64>,
+    pub http_body: core::mem::ManuallyDrop<*mut u64>,
+    pub http_pending: core::mem::ManuallyDrop<*mut u64>,
+    pub tcp_accept: core::mem::ManuallyDrop<*mut u64>,
+    pub tcp_read: core::mem::ManuallyDrop<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>,
+    pub unix_accept: core::mem::ManuallyDrop<*mut u64>,
+    pub unix_read: core::mem::ManuallyDrop<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayloadAlignment;
+
+/// Tag union: AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    pub _payload_alignment: [AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayloadAlignment; 0],
+    pub payload: [u8; 32],
+    pub tag: AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag,
+}
+
+/// Tag union: AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    pub payload: AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload,
+    pub tag: AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag,
+}
+
+impl AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    /// Borrow the `At` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_at_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `At` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_at_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.at as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `At` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_at_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `At` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_at_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.at) }
+    }
+
+    /// Borrow the `HttpBody` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpBody` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_http_body_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Borrow the `HttpBody` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpBody` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_http_body_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.http_body as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
+    }
+
+    /// Move the `HttpBody` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpBody`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_http_body_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Move the `HttpBody` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpBody`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_http_body_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.http_body) }
+    }
+
+    /// Borrow the `HttpPending` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpPending` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_http_pending_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Borrow the `HttpPending` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpPending` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_http_pending_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.http_pending as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
+    }
+
+    /// Move the `HttpPending` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpPending`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_http_pending_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Move the `HttpPending` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpPending`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_http_pending_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.http_pending) }
+    }
+
+    /// Borrow the `TcpAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_tcp_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Borrow the `TcpAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_tcp_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.tcp_accept as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
+    }
+
+    /// Move the `TcpAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_tcp_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Move the `TcpAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_tcp_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.tcp_accept) }
+    }
+
+    /// Borrow the `TcpRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_tcp_read_unchecked(&self) -> &AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { &*(self.payload.as_ptr() as *const AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload) }
+    }
+
+    /// Borrow the `TcpRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_tcp_read_unchecked(&self) -> &AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { &*(&self.payload.tcp_read as *const core::mem::ManuallyDrop<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload> as *const AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload) }
+    }
+
+    /// Move the `TcpRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_tcp_read_unchecked(&mut self) -> AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload) }
+    }
+
+    /// Move the `TcpRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_tcp_read_unchecked(&mut self) -> AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.tcp_read) }
+    }
+
+    /// Borrow the `UnixAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_unix_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Borrow the `UnixAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_unix_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.unix_accept as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
+    }
+
+    /// Move the `UnixAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_unix_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Move the `UnixAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_unix_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.unix_accept) }
+    }
+
+    /// Borrow the `UnixRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_unix_read_unchecked(&self) -> &AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { &*(self.payload.as_ptr() as *const AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload) }
+    }
+
+    /// Borrow the `UnixRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_unix_read_unchecked(&self) -> &AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { &*(&self.payload.unix_read as *const core::mem::ManuallyDrop<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload> as *const AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload) }
+    }
+
+    /// Move the `UnixRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_unix_read_unchecked(&mut self) -> AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload) }
+    }
+
+    /// Move the `UnixRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_unix_read_unchecked(&mut self) -> AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.unix_read) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 40, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 8, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead, tag) == 32, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 40, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 8, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead, tag) == 32, "AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead tag offset mismatch");
+
+/// Tag discriminant for BytesOrExactlyOrUntil.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BytesOrExactlyOrUntilTag {
+    Bytes = 0,
+    Exactly = 1,
+    Until = 2,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union BytesOrExactlyOrUntilPayload {
+    pub bytes: [u8; 0],
+    pub exactly: core::mem::ManuallyDrop<u64>,
+    pub until: core::mem::ManuallyDrop<AnonStructFbfd794cf1e73391>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct BytesOrExactlyOrUntilPayloadAlignment;
+
+/// Tag union: BytesOrExactlyOrUntil
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BytesOrExactlyOrUntil {
+    pub _payload_alignment: [BytesOrExactlyOrUntilPayloadAlignment; 0],
+    pub payload: [u8; 16],
+    pub tag: BytesOrExactlyOrUntilTag,
+}
+
+/// Tag union: BytesOrExactlyOrUntil
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BytesOrExactlyOrUntil {
+    pub payload: BytesOrExactlyOrUntilPayload,
+    pub tag: BytesOrExactlyOrUntilTag,
+}
+
+impl BytesOrExactlyOrUntil {
+    /// Borrow the `Exactly` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_exactly_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `Exactly` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_exactly_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.exactly as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `Exactly` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_exactly_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `Exactly` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_exactly_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.exactly) }
+    }
+
+    /// Borrow the `Until` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_until_unchecked(&self) -> &AnonStructFbfd794cf1e73391 {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStructFbfd794cf1e73391) }
+    }
+
+    /// Borrow the `Until` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_until_unchecked(&self) -> &AnonStructFbfd794cf1e73391 {
+        unsafe { &*(&self.payload.until as *const core::mem::ManuallyDrop<AnonStructFbfd794cf1e73391> as *const AnonStructFbfd794cf1e73391) }
+    }
+
+    /// Move the `Until` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_until_unchecked(&mut self) -> AnonStructFbfd794cf1e73391 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStructFbfd794cf1e73391) }
+    }
+
+    /// Move the `Until` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_until_unchecked(&mut self) -> AnonStructFbfd794cf1e73391 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.until) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<BytesOrExactlyOrUntil>() == 24, "BytesOrExactlyOrUntil size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<BytesOrExactlyOrUntil>() == 8, "BytesOrExactlyOrUntil alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(BytesOrExactlyOrUntil, tag) == 16, "BytesOrExactlyOrUntil tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<BytesOrExactlyOrUntil>() == 24, "BytesOrExactlyOrUntil size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<BytesOrExactlyOrUntil>() == 8, "BytesOrExactlyOrUntil alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(BytesOrExactlyOrUntil, tag) == 16, "BytesOrExactlyOrUntil tag offset mismatch");
+
 /// Tag union: Arm64OrX64
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15436,17 +16391,17 @@ pub struct HostFileWriterWriteUtf8Args {
     pub arg1: RocStr,
 }
 
-/// Arguments for Host.http_close_body!
-/// Roc signature: Resource.Handle([HttpResponseKind]) => {}
+/// Arguments for Host.http_pending_result!
+/// Roc signature: Resource.Handle([HttpPendingKind]) => Try({ body : Resource.Handle([HttpResponseKind]), content_length : [Known(U64), Unknown], headers : List((Str, Str)), status : U16 }, [HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])])
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpCloseBodyArgs {
+pub struct HostHttpPendingResultArgs {
     pub arg0: *mut u64,
 }
 
 /// Arguments for Host.http_read_body!
-/// Roc signature: Resource.Handle([HttpResponseKind]), [Chunk, ToEnd(U64)] => Try(List(U8), [EndOfBody, HttpErr([BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })]), ReadLimitExceeded])
+/// Roc signature: Resource.Handle([HttpResponseKind]), [Chunk, ToEnd(U64)] => Try(List(U8), [EndOfBody, HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })]), ReadLimitExceeded])
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -15455,90 +16410,14 @@ pub struct HostHttpReadBodyArgs {
     pub arg1: ChunkOrToEnd,
 }
 
-/// Arguments for Host.http_send_request!
-/// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str } => Try({ body : List(U8), headers : List((Str, Str)), status : U16 }, [BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])
-/// Refcounted fields are owned by the hosted function.
-#[cfg(target_pointer_width = "32")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostHttpSendRequestArgs {
-    pub timeout_ms: u64,
-    pub body: RocListWith<u8, false>,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub method_ext: RocStr,
-    pub uri: RocStr,
-    pub method: u8,
-}
-
-/// Arguments for Host.http_send_request!
-/// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str } => Try({ body : List(U8), headers : List((Str, Str)), status : U16 }, [BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])
-/// Refcounted fields are owned by the hosted function.
-#[cfg(not(target_pointer_width = "32"))]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostHttpSendRequestArgs {
-    pub timeout_ms: u64,
-    pub body: RocListWith<u8, false>,
-    pub headers: RocList<AnonStruct77eaba63dfee299d>,
-    pub method_ext: RocStr,
-    pub uri: RocStr,
-    pub method: u8,
-}
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<HostHttpSendRequestArgs>() == 112, "HostHttpSendRequestArgs size mismatch");
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::align_of::<HostHttpSendRequestArgs>() == 8, "HostHttpSendRequestArgs alignment mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<HostHttpSendRequestArgs>() == 64, "HostHttpSendRequestArgs size mismatch");
-#[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::align_of::<HostHttpSendRequestArgs>() == 8, "HostHttpSendRequestArgs alignment mismatch");
-
-impl HostHttpSendRequestArgs {
-    /// Recursively decrement Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted field.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        unsafe { value.body.decref(roc_host); }
-        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
-        unsafe { value.method_ext.decref(roc_host); }
-        unsafe { value.uri.decref(roc_host); }
-    }
-
-    /// Increment Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        unsafe { value.body.incref(amount); }
-        unsafe { value.headers.incref(amount); }
-        unsafe { value.method_ext.incref(amount); }
-        unsafe { value.uri.incref(amount); }
-    }
-}
-
-pub struct HostHttpSendRequestArgsRelease;
-
-unsafe impl RocRelease<HostHttpSendRequestArgs> for HostHttpSendRequestArgsRelease {
-    unsafe fn release(value: HostHttpSendRequestArgs, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-/// Arguments for Host.http_send_streaming!
-/// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str }, [After(U64), NoTimeout], [At(U64), NoTimeout], [AddPem(List(U8)), DangerAcceptInvalidCerts, Default] => Try({ body : Resource.Handle([HttpResponseKind]), content_length : [Known(U64), Unknown], headers : List((Str, Str)), invalid_location : [None, Some(U8)], status : U16 }, [BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])
+/// Arguments for Host.http_start!
+/// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str }, { body : [Collect, Stream], idle_timeout : [After(U64), NoTimeout], max_redirects : U64, queue : Bool, trust : [AddPem(List(U8)), DangerAcceptInvalidCerts, Default] } => Try(Resource.Handle([HttpPendingKind]), [HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])])
 /// Refcounted fields are owned by the hosted function.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostHttpSendStreamingArgs {
+pub struct HostHttpStartArgs {
     pub arg0: AnonStruct8bbc5017d7a8cb36,
-    pub arg1: AfterOrNoTimeout,
-    pub arg2: AtOrNoTimeout,
-    pub arg3: AddPemOrDangerAcceptInvalidCertsOrDefault,
+    pub arg1: AnonStruct992060ef3ef34d95,
 }
 
 /// Arguments for Host.path_absolute!
@@ -15625,7 +16504,7 @@ pub struct HostPathTypeArgs {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HostSignalCatchArgs {
-    pub arg0: RocListWith<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388, false>,
+    pub arg0: RocListWith<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394, false>,
 }
 
 /// Arguments for Host.sleep_nanos!
@@ -15982,6 +16861,15 @@ pub struct HostUnixSocketWriteArgs {
     pub arg2: u64,
 }
 
+/// Arguments for Host.wait_any!
+/// Roc signature: List([Always, At(U64), HttpBody(Resource.Handle([HttpResponseKind])), HttpPending(Resource.Handle([HttpPendingKind])), TcpAccept(Resource.Handle([TcpListenerKind])), TcpRead(Resource.Handle([TcpConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]), UnixAccept(Resource.Handle([UnixSocketListenerKind])), UnixRead(Resource.Handle([UnixSocketConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })])]) => Try(U64, [Interrupted, NoSources])
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyArgs {
+    pub arg0: RocList<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>,
+}
+
 // Platform Type Aliases
 
 pub type HostChildCloseErr = IOErrOrOutputLimitExceededOrStartFailedOrTimedOut;
@@ -16069,9 +16957,9 @@ pub type HostChildWriteErrCmdErrTimedOut = AnonStruct3e7554e024207e25;
 pub type HostCmdExecArg2 = UnixBytesOrUtf8OrWindowsU16s;
 pub type HostCmdExecArg2Payload = UnixBytesOrUtf8OrWindowsU16sPayload;
 pub type HostCmdExecArg2Tag = UnixBytesOrUtf8OrWindowsU16sTag;
-pub type FailedOrInterrupted = FailedOrInterruptedType394;
-pub type FailedOrInterruptedPayload = FailedOrInterruptedType394Payload;
-pub type FailedOrInterruptedTag = FailedOrInterruptedType394Tag;
+pub type FailedOrInterrupted = FailedOrInterruptedType400;
+pub type FailedOrInterruptedPayload = FailedOrInterruptedType400Payload;
+pub type FailedOrInterruptedTag = FailedOrInterruptedType400Tag;
 pub type HostCmdRunArg0 = AnonStruct1027aaeb0344dea1;
 pub type HostCmdRunArg0Args = UnixBytesOrUtf8OrWindowsU16s;
 pub type HostCmdRunArg0ArgsPayload = UnixBytesOrUtf8OrWindowsU16sPayload;
@@ -16213,34 +17101,53 @@ pub type HostFileWriterWriteBytesResultTag = HostFileAppendBytesResultTag;
 pub type HostFileWriterWriteUtf8Result = HostFileAppendBytesResult;
 pub type HostFileWriterWriteUtf8ResultPayload = HostFileAppendBytesResultPayload;
 pub type HostFileWriterWriteUtf8ResultTag = HostFileAppendBytesResultTag;
+pub type HostHttpPendingResultErr = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr;
+pub type HostHttpPendingResultErrPayload = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload;
+pub type HostHttpPendingResultErrTag = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag;
+pub type HostHttpPendingResultErrInvalidRedirectUrl = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme;
+pub type HostHttpPendingResultErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
+pub type HostHttpPendingResultErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
+pub type HostHttpPendingResultErrTlsErr = AnonStruct72e076c125c9a394;
+pub type HostHttpPendingResultOk = AnonStructA4f5a5b5f05fa8e8;
+pub type HttpErr = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr;
+pub type HttpErrPayload = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload;
+pub type HttpErrTag = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag;
+pub type HttpErrInvalidRedirectUrl = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme;
+pub type HttpErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
+pub type HttpErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
+pub type HttpErrTlsErr = AnonStruct72e076c125c9a394;
+pub type AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrInvalidRedirectUrl = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme;
+pub type AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
+pub type AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
+pub type AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTlsErr = AnonStruct72e076c125c9a394;
+pub type HostHttpPendingResultOkHeaders = AnonStruct77eaba63dfee299d;
 pub type HostHttpReadBodyErr = EndOfBodyOrHttpErrOrReadLimitExceeded;
 pub type HostHttpReadBodyErrPayload = EndOfBodyOrHttpErrOrReadLimitExceededPayload;
 pub type HostHttpReadBodyErrTag = EndOfBodyOrHttpErrOrReadLimitExceededTag;
-pub type HostHttpReadBodyErrHttpErr = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr;
-pub type HostHttpReadBodyErrHttpErrPayload = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload;
-pub type HostHttpReadBodyErrHttpErrTag = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag;
+pub type HostHttpReadBodyErrHttpErr = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr;
+pub type HostHttpReadBodyErrHttpErrPayload = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload;
+pub type HostHttpReadBodyErrHttpErrTag = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag;
+pub type HostHttpReadBodyErrHttpErrInvalidRedirectUrl = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme;
+pub type HostHttpReadBodyErrHttpErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
+pub type HostHttpReadBodyErrHttpErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
 pub type HostHttpReadBodyErrHttpErrTlsErr = AnonStruct72e076c125c9a394;
-pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErr = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr;
-pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrPayload = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload;
-pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrTag = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag;
+pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErr = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr;
+pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrPayload = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload;
+pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrTag = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag;
+pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrInvalidRedirectUrl = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme;
+pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
+pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
 pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrTlsErr = AnonStruct72e076c125c9a394;
-pub type BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTlsErr = AnonStruct72e076c125c9a394;
-pub type HostHttpSendRequestArg0 = AnonStruct8bbc5017d7a8cb36;
-pub type HostHttpSendRequestArg0Headers = AnonStruct77eaba63dfee299d;
-pub type HostHttpSendRequestErr = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr;
-pub type HostHttpSendRequestErrPayload = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload;
-pub type HostHttpSendRequestErrTag = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag;
-pub type HostHttpSendRequestErrTlsErr = AnonStruct72e076c125c9a394;
-pub type HostHttpSendRequestOk = AnonStructBe6bcbc15f8a1360;
-pub type HostHttpSendRequestOkHeaders = AnonStruct77eaba63dfee299d;
-pub type HostHttpSendStreamingArg0 = AnonStruct8bbc5017d7a8cb36;
-pub type HostHttpSendStreamingArg0Headers = AnonStruct77eaba63dfee299d;
-pub type HostHttpSendStreamingErr = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr;
-pub type HostHttpSendStreamingErrPayload = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload;
-pub type HostHttpSendStreamingErrTag = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag;
-pub type HostHttpSendStreamingErrTlsErr = AnonStruct72e076c125c9a394;
-pub type HostHttpSendStreamingOk = AnonStruct60cbed700549ed13;
-pub type HostHttpSendStreamingOkHeaders = AnonStruct77eaba63dfee299d;
+pub type HostHttpStartArg0 = AnonStruct8bbc5017d7a8cb36;
+pub type HostHttpStartArg0Headers = AnonStruct77eaba63dfee299d;
+pub type HostHttpStartArg1 = AnonStruct992060ef3ef34d95;
+pub type HostHttpStartErr = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr;
+pub type HostHttpStartErrPayload = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrPayload;
+pub type HostHttpStartErrTag = AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag;
+pub type HostHttpStartErrInvalidRedirectUrl = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme;
+pub type HostHttpStartErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
+pub type HostHttpStartErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
+pub type HostHttpStartErrTlsErr = AnonStruct72e076c125c9a394;
 pub type HostPathAbsoluteResult = HostEnvCreateTempDirResult;
 pub type HostPathAbsoluteResultPayload = HostEnvCreateTempDirResultPayload;
 pub type HostPathAbsoluteResultTag = HostEnvCreateTempDirResultTag;
@@ -16272,21 +17179,21 @@ pub type HostPathSymlinkResult = HostEnvSetCwdResult;
 pub type HostPathSymlinkResultPayload = HostEnvSetCwdResultPayload;
 pub type HostPathSymlinkResultTag = HostEnvSetCwdResultTag;
 pub type HostPathTypeOk = DirOrFileOrOtherOrSymLink;
-pub type HostSignalCatchArg0 = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388;
-pub type HostSignalCatchArg0Payload = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Payload;
-pub type HostSignalCatchArg0Tag = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag;
+pub type HostSignalCatchArg0 = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394;
+pub type HostSignalCatchArg0Payload = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Payload;
+pub type HostSignalCatchArg0Tag = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag;
 pub type HostSignalCatchArg0Terminate = SystemUnix;
 pub type HostSignalCatchArg0User1 = SystemUnix;
 pub type HostSignalCatchArg0User2 = SystemUnix;
 pub type HostSignalCatchArg0WindowResize = SystemUnix;
-pub type InterruptOrTerminateOrUser1OrUser2OrWindowResize = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388;
-pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizePayload = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Payload;
-pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizeTag = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag;
+pub type InterruptOrTerminateOrUser1OrUser2OrWindowResize = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394;
+pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizePayload = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Payload;
+pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizeTag = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag;
 pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizeTerminate = SystemUnix;
 pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizeUser1 = SystemUnix;
 pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizeUser2 = SystemUnix;
 pub type InterruptOrTerminateOrUser1OrUser2OrWindowResizeWindowResize = SystemUnix;
-pub type HostSignalPoll = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392;
+pub type HostSignalPoll = InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398;
 pub type HostSqliteCloseErr = AnonStruct8dda646697632dbf;
 pub type HostSqliteExecuteArg2 = BytesOrIntegerOrNullOrRealOrString;
 pub type HostSqliteExecuteArg2Payload = BytesOrIntegerOrNullOrRealOrStringPayload;
@@ -16314,9 +17221,9 @@ pub type HostSqliteNextOk = BytesOrIntegerOrNullOrRealOrText;
 pub type HostSqliteNextOkPayload = BytesOrIntegerOrNullOrRealOrTextPayload;
 pub type HostSqliteNextOkTag = BytesOrIntegerOrNullOrRealOrTextTag;
 pub type ClosedOrDoneOrFailedOrInterruptedFailed = AnonStruct8dda646697632dbf;
-pub type HostSqliteOpenErr = FailedOrInterruptedType117;
-pub type HostSqliteOpenErrPayload = FailedOrInterruptedType117Payload;
-pub type HostSqliteOpenErrTag = FailedOrInterruptedType117Tag;
+pub type HostSqliteOpenErr = FailedOrInterruptedType103;
+pub type HostSqliteOpenErrPayload = FailedOrInterruptedType103Payload;
+pub type HostSqliteOpenErrTag = FailedOrInterruptedType103Tag;
 pub type HostSqliteOpenErrFailed = AnonStruct8dda646697632dbf;
 pub type FailedOrInterruptedFailed = AnonStruct8dda646697632dbf;
 pub type HostSqliteQueryArg2 = BytesOrIntegerOrNullOrRealOrString;
@@ -16436,6 +17343,25 @@ pub type HostUnixSocketReadUpToErrTag = EndOfInputOrUnixSocketErrTag;
 pub type HostUnixSocketWriteResult = HostUnixSocketListenerCloseResult;
 pub type HostUnixSocketWriteResultPayload = HostUnixSocketListenerCloseResultPayload;
 pub type HostUnixSocketWriteResultTag = HostUnixSocketListenerCloseResultTag;
+pub type HostWaitAnyArg0 = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead;
+pub type HostWaitAnyArg0Payload = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
+pub type HostWaitAnyArg0Tag = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag;
+pub type HostWaitAnyArg0TcpRead = BytesOrExactlyOrUntil;
+pub type HostWaitAnyArg0TcpReadPayload = BytesOrExactlyOrUntilPayload;
+pub type HostWaitAnyArg0TcpReadTag = BytesOrExactlyOrUntilTag;
+pub type HostWaitAnyArg0TcpReadUntil = AnonStructFbfd794cf1e73391;
+pub type HostWaitAnyArg0UnixRead = BytesOrExactlyOrUntil;
+pub type HostWaitAnyArg0UnixReadPayload = BytesOrExactlyOrUntilPayload;
+pub type HostWaitAnyArg0UnixReadTag = BytesOrExactlyOrUntilTag;
+pub type HostWaitAnyArg0UnixReadUntil = AnonStructFbfd794cf1e73391;
+pub type AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpRead = BytesOrExactlyOrUntil;
+pub type AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadTag = BytesOrExactlyOrUntilTag;
+pub type AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadUntil = AnonStructFbfd794cf1e73391;
+pub type AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixRead = BytesOrExactlyOrUntil;
+pub type AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadTag = BytesOrExactlyOrUntilTag;
+pub type AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadUntil = AnonStructFbfd794cf1e73391;
+pub type BytesOrExactlyOrUntilUntil = AnonStructFbfd794cf1e73391;
+pub type HostWaitAnyErr = InterruptedOrNoSources;
 pub type MainForHostArg0 = OsStr;
 pub type MainForHostArg0Payload = OsStrPayload;
 pub type MainForHostArg0Tag = OsStrTag;
@@ -17255,279 +18181,6 @@ unsafe impl RocRelease<HostFileTimeAccessedResult> for HostFileTimeAccessedResul
     }
 }
 
-impl HostHttpSendRequestResult {
-    /// Recursively decrement Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted payload.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let mut value = self;
-        let _ = roc_host;
-        match value.tag {
-            HostHttpSendRequestResultTag::Err => {
-                let payload = unsafe { value.take_payload_err_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-            HostHttpSendRequestResultTag::Ok => {
-                let payload = unsafe { value.take_payload_ok_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-        }
-    }
-
-    /// Increment Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        let _ = amount;
-        match value.tag {
-            HostHttpSendRequestResultTag::Err => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-            HostHttpSendRequestResultTag::Ok => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-        }
-    }
-}
-
-pub struct HostHttpSendRequestResultRelease;
-
-unsafe impl RocRelease<HostHttpSendRequestResult> for HostHttpSendRequestResultRelease {
-    unsafe fn release(value: HostHttpSendRequestResult, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr {
-    /// Recursively decrement Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted payload.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let mut value = self;
-        let _ = roc_host;
-        match value.tag {
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadBody => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadPem => {
-                let payload = unsafe { value.take_payload_bad_pem_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Interrupted => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::NetworkError => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Other => {
-                let payload = unsafe { value.take_payload_other_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Timeout => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::TlsErr => {
-                let payload = unsafe { value.take_payload_tls_err_unchecked() };
-                unsafe { payload.decref(roc_host); }
-            },
-        }
-    }
-
-    /// Increment Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        let _ = amount;
-        match value.tag {
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadBody => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::BadPem => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_bad_pem_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Interrupted => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::NetworkError => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Other => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_other_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::Timeout => {},
-            BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag::TlsErr => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_tls_err_unchecked()) };
-                unsafe { payload.incref(amount); }
-            },
-        }
-    }
-}
-
-pub struct BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrRelease;
-
-unsafe impl RocRelease<BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr> for BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrRelease {
-    unsafe fn release(value: BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl AnonStruct72e076c125c9a394 {
-    /// Recursively decrement Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted field.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        unsafe { value.detail.decref(roc_host); }
-        unsafe { value.host.decref(roc_host); }
-        unsafe { value.reason.decref(roc_host); }
-    }
-
-    /// Increment Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        unsafe { value.detail.incref(amount); }
-        unsafe { value.host.incref(amount); }
-        unsafe { value.reason.incref(amount); }
-    }
-}
-
-pub struct AnonStruct72e076c125c9a394Release;
-
-unsafe impl RocRelease<AnonStruct72e076c125c9a394> for AnonStruct72e076c125c9a394Release {
-    unsafe fn release(value: AnonStruct72e076c125c9a394, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl TlsReason {
-    /// Recursively decrement Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted payload.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let _ = self;
-        let _ = roc_host;
-    }
-
-    /// Increment Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let _ = self;
-        let _ = amount;
-    }
-}
-
-pub struct TlsReasonRelease;
-
-unsafe impl RocRelease<TlsReason> for TlsReasonRelease {
-    unsafe fn release(value: TlsReason, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl AnonStructBe6bcbc15f8a1360 {
-    /// Recursively decrement Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted field.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        unsafe { value.body.decref(roc_host); }
-        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
-    }
-
-    /// Increment Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        unsafe { value.body.incref(amount); }
-        unsafe { value.headers.incref(amount); }
-    }
-}
-
-pub struct AnonStructBe6bcbc15f8a1360Release;
-
-unsafe impl RocRelease<AnonStructBe6bcbc15f8a1360> for AnonStructBe6bcbc15f8a1360Release {
-    unsafe fn release(value: AnonStructBe6bcbc15f8a1360, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl AnonStruct77eaba63dfee299d {
-    /// Recursively decrement Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted field.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        unsafe { value._0.decref(roc_host); }
-        unsafe { value._1.decref(roc_host); }
-    }
-
-    /// Increment Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        unsafe { value._0.incref(amount); }
-        unsafe { value._1.incref(amount); }
-    }
-}
-
-pub struct AnonStruct77eaba63dfee299dRelease;
-
-unsafe impl RocRelease<AnonStruct77eaba63dfee299d> for AnonStruct77eaba63dfee299dRelease {
-    unsafe fn release(value: AnonStruct77eaba63dfee299d, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl AnonStruct8bbc5017d7a8cb36 {
-    /// Recursively decrement Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted field.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        unsafe { value.body.decref(roc_host); }
-        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
-        unsafe { value.method_ext.decref(roc_host); }
-        unsafe { value.uri.decref(roc_host); }
-    }
-
-    /// Increment Roc-owned fields.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        unsafe { value.body.incref(amount); }
-        unsafe { value.headers.incref(amount); }
-        unsafe { value.method_ext.incref(amount); }
-        unsafe { value.uri.incref(amount); }
-    }
-}
-
-pub struct AnonStruct8bbc5017d7a8cb36Release;
-
-unsafe impl RocRelease<AnonStruct8bbc5017d7a8cb36> for AnonStruct8bbc5017d7a8cb36Release {
-    unsafe fn release(value: AnonStruct8bbc5017d7a8cb36, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
 impl HostLocaleGetResult {
     /// Recursively decrement Roc-owned payloads.
     ///
@@ -17813,7 +18466,7 @@ unsafe impl RocRelease<HostSqliteOpenResult> for HostSqliteOpenResultRelease {
     }
 }
 
-impl FailedOrInterruptedType117 {
+impl FailedOrInterruptedType103 {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -17822,11 +18475,11 @@ impl FailedOrInterruptedType117 {
         let mut value = self;
         let _ = roc_host;
         match value.tag {
-            FailedOrInterruptedType117Tag::Failed => {
+            FailedOrInterruptedType103Tag::Failed => {
                 let payload = unsafe { value.take_payload_failed_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            FailedOrInterruptedType117Tag::Interrupted => {},
+            FailedOrInterruptedType103Tag::Interrupted => {},
         }
     }
 
@@ -17839,19 +18492,19 @@ impl FailedOrInterruptedType117 {
         let value = self;
         let _ = amount;
         match value.tag {
-            FailedOrInterruptedType117Tag::Failed => {
+            FailedOrInterruptedType103Tag::Failed => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_failed_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            FailedOrInterruptedType117Tag::Interrupted => {},
+            FailedOrInterruptedType103Tag::Interrupted => {},
         }
     }
 }
 
-pub struct FailedOrInterruptedType117Release;
+pub struct FailedOrInterruptedType103Release;
 
-unsafe impl RocRelease<FailedOrInterruptedType117> for FailedOrInterruptedType117Release {
-    unsafe fn release(value: FailedOrInterruptedType117, roc_host: &RocHost) {
+unsafe impl RocRelease<FailedOrInterruptedType103> for FailedOrInterruptedType103Release {
+    unsafe fn release(value: FailedOrInterruptedType103, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -21127,7 +21780,7 @@ unsafe impl RocRelease<HostFileOpenWriterResult> for HostFileOpenWriterResultRel
     }
 }
 
-impl HostHttpSendStreamingResult {
+impl HostHttpStartResult {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -21136,12 +21789,76 @@ impl HostHttpSendStreamingResult {
         let mut value = self;
         let _ = roc_host;
         match value.tag {
-            HostHttpSendStreamingResultTag::Err => {
+            HostHttpStartResultTag::Err => {
                 let payload = unsafe { value.take_payload_err_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            HostHttpSendStreamingResultTag::Ok => {
+            HostHttpStartResultTag::Ok => {
                 let payload = unsafe { value.take_payload_ok_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostHttpStartResultTag::Err => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            HostHttpStartResultTag::Ok => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+        }
+    }
+}
+
+pub struct HostHttpStartResultRelease;
+
+unsafe impl RocRelease<HostHttpStartResult> for HostHttpStartResultRelease {
+    unsafe fn release(value: HostHttpStartResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::AmbiguousRedirectLocation => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadBody => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadPem => {
+                let payload = unsafe { value.take_payload_bad_pem_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InsecureRedirect => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Interrupted => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InvalidRedirectUrl => {
+                let payload = unsafe { value.take_payload_invalid_redirect_url_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::NetworkError => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Other => {
+                let payload = unsafe { value.take_payload_other_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::RedirectLimitExceeded => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Timeout => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::TlsErr => {
+                let payload = unsafe { value.take_payload_tls_err_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
         }
@@ -21156,37 +21873,140 @@ impl HostHttpSendStreamingResult {
         let value = self;
         let _ = amount;
         match value.tag {
-            HostHttpSendStreamingResultTag::Err => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::AmbiguousRedirectLocation => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadBody => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::BadPem => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_bad_pem_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            HostHttpSendStreamingResultTag::Ok => {
-                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InsecureRedirect => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Interrupted => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::InvalidRedirectUrl => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_invalid_redirect_url_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::NetworkError => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Other => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_other_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::RedirectLimitExceeded => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::Timeout => {},
+            AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrTag::TlsErr => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_tls_err_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
         }
     }
 }
 
-pub struct HostHttpSendStreamingResultRelease;
+pub struct AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrRelease;
 
-unsafe impl RocRelease<HostHttpSendStreamingResult> for HostHttpSendStreamingResultRelease {
-    unsafe fn release(value: HostHttpSendStreamingResult, roc_host: &RocHost) {
+unsafe impl RocRelease<AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr> for AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErrRelease {
+    unsafe fn release(value: AmbiguousRedirectLocationOrBadBodyOrBadPemOrInsecureRedirectOrInterruptedOrInvalidRedirectUrlOrNetworkErrorOrOtherOrRedirectLimitExceededOrTimeoutOrTlsErr, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
 
-impl AnonStruct60cbed700549ed13 {
+impl CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::CredentialsNotAllowed => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::EmptyHost => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InternationalHostUnsupported => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidCharacter => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidHost => {
+                let payload = unsafe { value.take_payload_invalid_host_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv4 => {
+                let payload = unsafe { value.take_payload_invalid_ipv4_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv6 => {
+                let payload = unsafe { value.take_payload_invalid_ipv6_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPercentEncoding => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPort => {
+                let payload = unsafe { value.take_payload_invalid_port_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::MissingAuthority => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::MissingScheme => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::PortOutOfRange => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::UnsupportedScheme => {
+                let payload = unsafe { value.take_payload_unsupported_scheme_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::CredentialsNotAllowed => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::EmptyHost => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InternationalHostUnsupported => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidCharacter => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidHost => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_invalid_host_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv4 => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_invalid_ipv4_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidIpv6 => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_invalid_ipv6_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPercentEncoding => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::InvalidPort => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_invalid_port_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::MissingAuthority => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::MissingScheme => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::PortOutOfRange => {},
+            CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag::UnsupportedScheme => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_unsupported_scheme_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeRelease;
+
+unsafe impl RocRelease<CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme> for CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeRelease {
+    unsafe fn release(value: CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedScheme, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStruct72e076c125c9a394 {
     /// Recursively decrement Roc-owned fields.
     ///
     /// # Safety
     /// `self` must own one live Roc reference for each refcounted field.
     pub unsafe fn decref(self, roc_host: &RocHost) {
         let value = self;
-        unsafe { value.content_length.decref(roc_host); }
-        unsafe { decref_box_with(value.body as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
-        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
-        unsafe { value.invalid_location.decref(roc_host); }
+        unsafe { value.detail.decref(roc_host); }
+        unsafe { value.host.decref(roc_host); }
+        unsafe { value.reason.decref(roc_host); }
     }
 
     /// Increment Roc-owned fields.
@@ -21196,33 +22016,156 @@ impl AnonStruct60cbed700549ed13 {
     /// be balanced by later decrefs.
     pub unsafe fn incref(self, amount: isize) {
         let value = self;
-        unsafe { value.content_length.incref(amount); }
-        unsafe { incref_box(value.body as RocBox, amount); }
+        unsafe { value.detail.incref(amount); }
+        unsafe { value.host.incref(amount); }
+        unsafe { value.reason.incref(amount); }
+    }
+}
+
+pub struct AnonStruct72e076c125c9a394Release;
+
+unsafe impl RocRelease<AnonStruct72e076c125c9a394> for AnonStruct72e076c125c9a394Release {
+    unsafe fn release(value: AnonStruct72e076c125c9a394, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl TlsReason {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let _ = self;
+        let _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let _ = self;
+        let _ = amount;
+    }
+}
+
+pub struct TlsReasonRelease;
+
+unsafe impl RocRelease<TlsReason> for TlsReasonRelease {
+    unsafe fn release(value: TlsReason, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStruct8bbc5017d7a8cb36 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value.body.decref(roc_host); }
+        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
+        unsafe { value.method_ext.decref(roc_host); }
+        unsafe { value.uri.decref(roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value.body.incref(amount); }
         unsafe { value.headers.incref(amount); }
-        unsafe { value.invalid_location.incref(amount); }
+        unsafe { value.method_ext.incref(amount); }
+        unsafe { value.uri.incref(amount); }
     }
 }
 
-pub struct AnonStruct60cbed700549ed13Release;
+pub struct AnonStruct8bbc5017d7a8cb36Release;
 
-unsafe impl RocRelease<AnonStruct60cbed700549ed13> for AnonStruct60cbed700549ed13Release {
-    unsafe fn release(value: AnonStruct60cbed700549ed13, roc_host: &RocHost) {
+unsafe impl RocRelease<AnonStruct8bbc5017d7a8cb36> for AnonStruct8bbc5017d7a8cb36Release {
+    unsafe fn release(value: AnonStruct8bbc5017d7a8cb36, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
 
-impl KnownOrUnknown {
+impl AnonStruct77eaba63dfee299d {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value._0.decref(roc_host); }
+        unsafe { value._1.decref(roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value._0.incref(amount); }
+        unsafe { value._1.incref(amount); }
+    }
+}
+
+pub struct AnonStruct77eaba63dfee299dRelease;
+
+unsafe impl RocRelease<AnonStruct77eaba63dfee299d> for AnonStruct77eaba63dfee299dRelease {
+    unsafe fn release(value: AnonStruct77eaba63dfee299d, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStruct992060ef3ef34d95 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value.idle_timeout.decref(roc_host); }
+        unsafe { value.trust.decref(roc_host); }
+        unsafe { value.body.decref(roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value.idle_timeout.incref(amount); }
+        unsafe { value.trust.incref(amount); }
+        unsafe { value.body.incref(amount); }
+    }
+}
+
+pub struct AnonStruct992060ef3ef34d95Release;
+
+unsafe impl RocRelease<AnonStruct992060ef3ef34d95> for AnonStruct992060ef3ef34d95Release {
+    unsafe fn release(value: AnonStruct992060ef3ef34d95, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl CollectOrStream {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
     /// `self` must own one live Roc reference for each refcounted payload.
     pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
+        let _ = self;
         let _ = roc_host;
-        match value.tag {
-            KnownOrUnknownTag::Known => {},
-            KnownOrUnknownTag::Unknown => {},
-        }
     }
 
     /// Increment Roc-owned payloads.
@@ -21231,93 +22174,15 @@ impl KnownOrUnknown {
     /// `self` must point at live Roc allocations. The retained references must
     /// be balanced by later decrefs.
     pub unsafe fn incref(self, amount: isize) {
-        let value = self;
+        let _ = self;
         let _ = amount;
-        match value.tag {
-            KnownOrUnknownTag::Known => {},
-            KnownOrUnknownTag::Unknown => {},
-        }
     }
 }
 
-pub struct KnownOrUnknownRelease;
+pub struct CollectOrStreamRelease;
 
-unsafe impl RocRelease<KnownOrUnknown> for KnownOrUnknownRelease {
-    unsafe fn release(value: KnownOrUnknown, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl NoneOrSome {
-    /// Recursively decrement Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted payload.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        let _ = roc_host;
-        match value.tag {
-            NoneOrSomeTag::None => {},
-            NoneOrSomeTag::Some => {},
-        }
-    }
-
-    /// Increment Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        let _ = amount;
-        match value.tag {
-            NoneOrSomeTag::None => {},
-            NoneOrSomeTag::Some => {},
-        }
-    }
-}
-
-pub struct NoneOrSomeRelease;
-
-unsafe impl RocRelease<NoneOrSome> for NoneOrSomeRelease {
-    unsafe fn release(value: NoneOrSome, roc_host: &RocHost) {
-        unsafe { value.decref(roc_host); }
-    }
-}
-
-impl AtOrNoTimeout {
-    /// Recursively decrement Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must own one live Roc reference for each refcounted payload.
-    pub unsafe fn decref(self, roc_host: &RocHost) {
-        let value = self;
-        let _ = roc_host;
-        match value.tag {
-            AtOrNoTimeoutTag::At => {},
-            AtOrNoTimeoutTag::NoTimeout => {},
-        }
-    }
-
-    /// Increment Roc-owned payloads.
-    ///
-    /// # Safety
-    /// `self` must point at live Roc allocations. The retained references must
-    /// be balanced by later decrefs.
-    pub unsafe fn incref(self, amount: isize) {
-        let value = self;
-        let _ = amount;
-        match value.tag {
-            AtOrNoTimeoutTag::At => {},
-            AtOrNoTimeoutTag::NoTimeout => {},
-        }
-    }
-}
-
-pub struct AtOrNoTimeoutRelease;
-
-unsafe impl RocRelease<AtOrNoTimeout> for AtOrNoTimeoutRelease {
-    unsafe fn release(value: AtOrNoTimeout, roc_host: &RocHost) {
+unsafe impl RocRelease<CollectOrStream> for CollectOrStreamRelease {
+    unsafe fn release(value: CollectOrStream, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -21363,6 +22228,125 @@ pub struct AddPemOrDangerAcceptInvalidCertsOrDefaultRelease;
 
 unsafe impl RocRelease<AddPemOrDangerAcceptInvalidCertsOrDefault> for AddPemOrDangerAcceptInvalidCertsOrDefaultRelease {
     unsafe fn release(value: AddPemOrDangerAcceptInvalidCertsOrDefault, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl HostHttpPendingResultResult {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            HostHttpPendingResultResultTag::Err => {
+                let payload = unsafe { value.take_payload_err_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            HostHttpPendingResultResultTag::Ok => {
+                let payload = unsafe { value.take_payload_ok_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostHttpPendingResultResultTag::Err => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            HostHttpPendingResultResultTag::Ok => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct HostHttpPendingResultResultRelease;
+
+unsafe impl RocRelease<HostHttpPendingResultResult> for HostHttpPendingResultResultRelease {
+    unsafe fn release(value: HostHttpPendingResultResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStructA4f5a5b5f05fa8e8 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value.content_length.decref(roc_host); }
+        unsafe { decref_box_with(value.body as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value.content_length.incref(amount); }
+        unsafe { incref_box(value.body as RocBox, amount); }
+        unsafe { value.headers.incref(amount); }
+    }
+}
+
+pub struct AnonStructA4f5a5b5f05fa8e8Release;
+
+unsafe impl RocRelease<AnonStructA4f5a5b5f05fa8e8> for AnonStructA4f5a5b5f05fa8e8Release {
+    unsafe fn release(value: AnonStructA4f5a5b5f05fa8e8, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl KnownOrUnknown {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        let _ = roc_host;
+        match value.tag {
+            KnownOrUnknownTag::Known => {},
+            KnownOrUnknownTag::Unknown => {},
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            KnownOrUnknownTag::Known => {},
+            KnownOrUnknownTag::Unknown => {},
+        }
+    }
+}
+
+pub struct KnownOrUnknownRelease;
+
+unsafe impl RocRelease<KnownOrUnknown> for KnownOrUnknownRelease {
+    unsafe fn release(value: KnownOrUnknown, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -21541,7 +22525,7 @@ unsafe impl RocRelease<HostSignalCatchResult> for HostSignalCatchResultRelease {
     }
 }
 
-impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
+impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394 {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -21550,20 +22534,20 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
         let mut value = self;
         let _ = roc_host;
         match value.tag {
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Interrupt => {},
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Terminate => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Interrupt => {},
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Terminate => {
                 let payload = unsafe { value.take_payload_terminate_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User1 => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User1 => {
                 let payload = unsafe { value.take_payload_user1_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User2 => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User2 => {
                 let payload = unsafe { value.take_payload_user2_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::WindowResize => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::WindowResize => {
                 let payload = unsafe { value.take_payload_window_resize_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
@@ -21579,20 +22563,20 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
         let value = self;
         let _ = amount;
         match value.tag {
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Interrupt => {},
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::Terminate => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Interrupt => {},
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::Terminate => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_terminate_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User1 => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User1 => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_user1_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::User2 => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::User2 => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_user2_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Tag::WindowResize => {
+            InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Tag::WindowResize => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_window_resize_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
@@ -21600,10 +22584,10 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388 {
     }
 }
 
-pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Release;
+pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Release;
 
-unsafe impl RocRelease<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388> for InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388Release {
-    unsafe fn release(value: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388, roc_host: &RocHost) {
+unsafe impl RocRelease<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394> for InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394Release {
+    unsafe fn release(value: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -21639,7 +22623,7 @@ unsafe impl RocRelease<SystemUnix> for SystemUnixRelease {
     }
 }
 
-impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 {
+impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398 {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -21660,15 +22644,15 @@ impl InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392 {
     }
 }
 
-pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392Release;
+pub struct InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398Release;
 
-unsafe impl RocRelease<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392> for InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392Release {
-    unsafe fn release(value: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392, roc_host: &RocHost) {
+unsafe impl RocRelease<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398> for InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398Release {
+    unsafe fn release(value: InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
 
-impl FailedOrInterruptedType394 {
+impl FailedOrInterruptedType400 {
     /// Recursively decrement Roc-owned payloads.
     ///
     /// # Safety
@@ -21677,11 +22661,11 @@ impl FailedOrInterruptedType394 {
         let mut value = self;
         let _ = roc_host;
         match value.tag {
-            FailedOrInterruptedType394Tag::Failed => {
+            FailedOrInterruptedType400Tag::Failed => {
                 let payload = unsafe { value.take_payload_failed_unchecked() };
                 unsafe { payload.decref(roc_host); }
             },
-            FailedOrInterruptedType394Tag::Interrupted => {},
+            FailedOrInterruptedType400Tag::Interrupted => {},
         }
     }
 
@@ -21694,19 +22678,19 @@ impl FailedOrInterruptedType394 {
         let value = self;
         let _ = amount;
         match value.tag {
-            FailedOrInterruptedType394Tag::Failed => {
+            FailedOrInterruptedType400Tag::Failed => {
                 let payload = unsafe { core::ptr::read(value.borrow_payload_failed_unchecked()) };
                 unsafe { payload.incref(amount); }
             },
-            FailedOrInterruptedType394Tag::Interrupted => {},
+            FailedOrInterruptedType400Tag::Interrupted => {},
         }
     }
 }
 
-pub struct FailedOrInterruptedType394Release;
+pub struct FailedOrInterruptedType400Release;
 
-unsafe impl RocRelease<FailedOrInterruptedType394> for FailedOrInterruptedType394Release {
-    unsafe fn release(value: FailedOrInterruptedType394, roc_host: &RocHost) {
+unsafe impl RocRelease<FailedOrInterruptedType400> for FailedOrInterruptedType400Release {
+    unsafe fn release(value: FailedOrInterruptedType400, roc_host: &RocHost) {
         unsafe { value.decref(roc_host); }
     }
 }
@@ -22386,6 +23370,243 @@ unsafe impl RocRelease<BadPemOrTcpErrOrTlsErr> for BadPemOrTcpErrOrTlsErrRelease
     }
 }
 
+impl HostWaitAnyResult {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            HostWaitAnyResultTag::Err => {
+                let payload = unsafe { value.take_payload_err_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            HostWaitAnyResultTag::Ok => {},
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostWaitAnyResultTag::Err => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            HostWaitAnyResultTag::Ok => {},
+        }
+    }
+}
+
+pub struct HostWaitAnyResultRelease;
+
+unsafe impl RocRelease<HostWaitAnyResult> for HostWaitAnyResultRelease {
+    unsafe fn release(value: HostWaitAnyResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl InterruptedOrNoSources {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let _ = self;
+        let _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let _ = self;
+        let _ = amount;
+    }
+}
+
+pub struct InterruptedOrNoSourcesRelease;
+
+unsafe impl RocRelease<InterruptedOrNoSources> for InterruptedOrNoSourcesRelease {
+    unsafe fn release(value: InterruptedOrNoSources, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::Always => {},
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At => {},
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpBody => {
+                let payload = unsafe { value.take_payload_http_body_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpPending => {
+                let payload = unsafe { value.take_payload_http_pending_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept => {
+                let payload = unsafe { value.take_payload_tcp_accept_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead => {
+                let payload = unsafe { value.take_payload_tcp_read_unchecked() };
+                unsafe { decref_box_with(payload._0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+                unsafe { payload._1.decref(roc_host); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept => {
+                let payload = unsafe { value.take_payload_unix_accept_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead => {
+                let payload = unsafe { value.take_payload_unix_read_unchecked() };
+                unsafe { decref_box_with(payload._0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+                unsafe { payload._1.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::Always => {},
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At => {},
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpBody => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_http_body_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::HttpPending => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_http_pending_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_tcp_accept_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_tcp_read_unchecked()) };
+                unsafe { incref_box(payload._0 as RocBox, amount); }
+                unsafe { payload._1.incref(amount); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_unix_accept_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+            AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_unix_read_unchecked()) };
+                unsafe { incref_box(payload._0 as RocBox, amount); }
+                unsafe { payload._1.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadRelease;
+
+unsafe impl RocRelease<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead> for AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadRelease {
+    unsafe fn release(value: AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl BytesOrExactlyOrUntil {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            BytesOrExactlyOrUntilTag::Bytes => {},
+            BytesOrExactlyOrUntilTag::Exactly => {},
+            BytesOrExactlyOrUntilTag::Until => {
+                let payload = unsafe { value.take_payload_until_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            BytesOrExactlyOrUntilTag::Bytes => {},
+            BytesOrExactlyOrUntilTag::Exactly => {},
+            BytesOrExactlyOrUntilTag::Until => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_until_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct BytesOrExactlyOrUntilRelease;
+
+unsafe impl RocRelease<BytesOrExactlyOrUntil> for BytesOrExactlyOrUntilRelease {
+    unsafe fn release(value: BytesOrExactlyOrUntil, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStructFbfd794cf1e73391 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        let _ = value;
+        let _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = value;
+        let _ = amount;
+    }
+}
+
+pub struct AnonStructFbfd794cf1e73391Release;
+
+unsafe impl RocRelease<AnonStructFbfd794cf1e73391> for AnonStructFbfd794cf1e73391Release {
+    unsafe fn release(value: AnonStructFbfd794cf1e73391, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
 impl SystemTarget {
     /// Recursively decrement Roc-owned fields.
     ///
@@ -22664,17 +23885,6 @@ pub unsafe fn decref_list_of_unix_bytes_or_utf8or_windows_u16s(value: RocList<Un
     unsafe { value.release_with::<UnixBytesOrUtf8OrWindowsU16sRelease>(roc_host); }
 }
 
-/// Release one owned reference to a `RocList<AnonStruct77eaba63dfee299d>`.
-///
-/// The allocation's final reference is claimed atomically before any element
-/// is read, so concurrent owners cannot skip or duplicate element teardown.
-///
-/// # Safety
-/// `value` must own one live Roc list reference.
-pub unsafe fn decref_list_of_anon_struct77eaba63dfee299d(value: RocList<AnonStruct77eaba63dfee299d>, roc_host: &RocHost) {
-    unsafe { value.release_with::<AnonStruct77eaba63dfee299dRelease>(roc_host); }
-}
-
 /// Release one owned reference to a `RocList<RocStr>`.
 ///
 /// The allocation's final reference is claimed atomically before any element
@@ -22717,6 +23927,28 @@ pub unsafe fn decref_list_of_bytes_or_integer_or_null_or_real_or_text(value: Roc
 /// `value` must own one live Roc list reference.
 pub unsafe fn decref_list_of_anon_struct69eee2ff6c448fed(value: RocList<AnonStruct69eee2ff6c448fed>, roc_host: &RocHost) {
     unsafe { value.release_with::<AnonStruct69eee2ff6c448fedRelease>(roc_host); }
+}
+
+/// Release one owned reference to a `RocList<AnonStruct77eaba63dfee299d>`.
+///
+/// The allocation's final reference is claimed atomically before any element
+/// is read, so concurrent owners cannot skip or duplicate element teardown.
+///
+/// # Safety
+/// `value` must own one live Roc list reference.
+pub unsafe fn decref_list_of_anon_struct77eaba63dfee299d(value: RocList<AnonStruct77eaba63dfee299d>, roc_host: &RocHost) {
+    unsafe { value.release_with::<AnonStruct77eaba63dfee299dRelease>(roc_host); }
+}
+
+/// Release one owned reference to a `RocList<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>`.
+///
+/// The allocation's final reference is claimed atomically before any element
+/// is read, so concurrent owners cannot skip or duplicate element teardown.
+///
+/// # Safety
+/// `value` must own one live Roc list reference.
+pub unsafe fn decref_list_of_always_or_at_or_http_body_or_http_pending_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(value: RocList<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>, roc_host: &RocHost) {
+    unsafe { value.release_with::<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadRelease>(roc_host); }
 }
 
 /// Release one owned reference to a `RocList<OsStr>`.
@@ -22866,7 +24098,7 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     ///     unsafe { decref_list_of_unix_bytes_or_utf8or_windows_u16s(arg2, roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn hosted_cmd_exec(arg0: SystemUnix, arg1: UnixBytesOrUtf8OrWindowsU16s, arg2: RocList<UnixBytesOrUtf8OrWindowsU16s>) -> FailedOrInterruptedType394;
+    pub fn hosted_cmd_exec(arg0: SystemUnix, arg1: UnixBytesOrUtf8OrWindowsU16s, arg2: RocList<UnixBytesOrUtf8OrWindowsU16s>) -> FailedOrInterruptedType400;
 
     /// Hosted symbol for Host.cmd_run!
     /// Roc signature: { args : List([UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))]), clear_envs : Bool, cwd : [Dir([UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))]), Inherit], envs : List([UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))]), manage_tree : Bool, output_limit : [MaxBytes(U64), NoLimit], pending_limit : U64, program : [UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))], stderr : [Capture, File({ create_permissions : [Default, OwnerOnly, PublicRead], mode : [Append, RequireNew, Truncate], path : [UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))] }), Inherit, MergeWithStdout, Null, Pipe, Tee], stdin : [Bytes(List(U8)), Inherit, Null, Pipe], stdout : [Capture, File({ create_permissions : [Default, OwnerOnly, PublicRead], mode : [Append, RequireNew, Truncate], path : [UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))] }), Inherit, InheritStderr, Null, Pipe, Tee], timeout : [AfterNanos(U64), NoTimeout] } => Try({ status : [Exited(I32), Signaled(I32)], stderr_bytes : List(U8), stdout_bytes : List(U8) }, [CmdErr([IOErr(IOErr), OutputLimitExceeded({ stderr_bytes : List(U8), stdout_bytes : List(U8) }), StartFailed(IOErr), TimedOut({ stderr_bytes : List(U8), stdout_bytes : List(U8) })]), Interrupted])
@@ -23201,15 +24433,16 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn hosted_file_writer_write_utf8(arg0: *mut u64, arg1: RocStr) -> HostFileAppendBytesResult;
 
-    /// Hosted symbol for Host.http_close_body!
-    /// Roc signature: Resource.Handle([HttpResponseKind]) => {}
+    /// Hosted symbol for Host.http_pending_result!
+    /// Roc signature: Resource.Handle([HttpPendingKind]) => Try({ body : Resource.Handle([HttpResponseKind]), content_length : [Known(U64), Unknown], headers : List((Str, Str)), status : U16 }, [HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])])
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_box_with(arg0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
-    pub fn hosted_http_close_body(arg0: *mut u64);
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn hosted_http_pending_result(arg0: *mut u64) -> HostHttpPendingResultResult;
 
     /// Hosted symbol for Host.http_read_body!
-    /// Roc signature: Resource.Handle([HttpResponseKind]), [Chunk, ToEnd(U64)] => Try(List(U8), [EndOfBody, HttpErr([BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })]), ReadLimitExceeded])
+    /// Roc signature: Resource.Handle([HttpResponseKind]), [Chunk, ToEnd(U64)] => Try(List(U8), [EndOfBody, HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })]), ReadLimitExceeded])
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { decref_box_with(arg0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
@@ -23217,24 +24450,14 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn hosted_http_read_body(arg0: *mut u64, arg1: ChunkOrToEnd) -> HostHttpReadBodyResult;
 
-    /// Hosted symbol for Host.http_send_request!
-    /// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str } => Try({ body : List(U8), headers : List((Str, Str)), status : U16 }, [BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])
-    /// Owned arguments. Release each exactly once before returning, unless it is
-    /// moved into storage or into the result:
-    ///     unsafe { arg0.decref(roc_host); }
-    /// The result is owned by Roc: return exactly one owned reference.
-    pub fn hosted_http_send_request(arg0: HostHttpSendRequestArgs) -> HostHttpSendRequestResult;
-
-    /// Hosted symbol for Host.http_send_streaming!
-    /// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str }, [After(U64), NoTimeout], [At(U64), NoTimeout], [AddPem(List(U8)), DangerAcceptInvalidCerts, Default] => Try({ body : Resource.Handle([HttpResponseKind]), content_length : [Known(U64), Unknown], headers : List((Str, Str)), invalid_location : [None, Some(U8)], status : U16 }, [BadBody, BadPem(Str), Interrupted, NetworkError, Other(List(U8)), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])
+    /// Hosted symbol for Host.http_start!
+    /// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str }, { body : [Collect, Stream], idle_timeout : [After(U64), NoTimeout], max_redirects : U64, queue : Bool, trust : [AddPem(List(U8)), DangerAcceptInvalidCerts, Default] } => Try(Resource.Handle([HttpPendingKind]), [HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])])
     /// Owned arguments. Release each exactly once before returning, unless it is
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     ///     unsafe { arg1.decref(roc_host); }
-    ///     unsafe { arg2.decref(roc_host); }
-    ///     unsafe { arg3.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn hosted_http_send_streaming(arg0: AnonStruct8bbc5017d7a8cb36, arg1: AfterOrNoTimeout, arg2: AtOrNoTimeout, arg3: AddPemOrDangerAcceptInvalidCertsOrDefault) -> HostHttpSendStreamingResult;
+    pub fn hosted_http_start(arg0: AnonStruct8bbc5017d7a8cb36, arg1: AnonStruct992060ef3ef34d95) -> HostHttpStartResult;
 
     /// Hosted symbol for Host.locale_all!
     /// Roc signature: {} => List(Str)
@@ -23336,7 +24559,7 @@ unsafe extern "C" {
     /// moved into storage or into the result:
     ///     unsafe { arg0.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn hosted_signal_catch(arg0: RocListWith<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType388, false>) -> HostSignalCatchResult;
+    pub fn hosted_signal_catch(arg0: RocListWith<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType394, false>) -> HostSignalCatchResult;
 
     /// Hosted symbol for Host.signal_interrupted_exit_code!
     /// Roc signature: {} => I32
@@ -23345,7 +24568,7 @@ unsafe extern "C" {
     /// Hosted symbol for Host.signal_poll!
     /// Roc signature: {} => List([Interrupt, Terminate, User1, User2, WindowResize])
     /// The result is owned by Roc: return exactly one owned reference.
-    pub fn hosted_signal_poll() -> RocListWith<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType392, false>;
+    pub fn hosted_signal_poll() -> RocListWith<InterruptOrTerminateOrUser1OrUser2OrWindowResizeType398, false>;
 
     /// Hosted symbol for Host.sleep_nanos!
     /// Roc signature: U64 => Try({}, [Interrupted])
@@ -23666,6 +24889,13 @@ unsafe extern "C" {
     /// Hosted symbol for Host.utc_now!
     /// Roc signature: {} => Try(I128, [ClockOutOfRange])
     pub fn hosted_utc_now() -> HostUtcNowResult;
+
+    /// Hosted symbol for Host.wait_any!
+    /// Roc signature: List([Always, At(U64), HttpBody(Resource.Handle([HttpResponseKind])), HttpPending(Resource.Handle([HttpPendingKind])), TcpAccept(Resource.Handle([TcpListenerKind])), TcpRead(Resource.Handle([TcpConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]), UnixAccept(Resource.Handle([UnixSocketListenerKind])), UnixRead(Resource.Handle([UnixSocketConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })])]) => Try(U64, [Interrupted, NoSources])
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_list_of_always_or_at_or_http_body_or_http_pending_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(arg0, roc_host); }
+    pub fn hosted_wait_any(arg0: RocList<AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>) -> HostWaitAnyResult;
 
 }
 

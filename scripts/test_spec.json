@@ -363,6 +363,60 @@
       ]
     },
     {
+      "path": "examples/http-concurrent.roc",
+      "cases": [
+        {
+          "name": "every-outcome",
+          "helper": "http",
+          "timeout": 15,
+          "live_handles": 0,
+          "args": [
+            "http://127.0.0.1:9000/delay/500",
+            "http://127.0.0.1:9000/utf8test",
+            "http://127.0.0.1:9000/not-found",
+            "ftp://127.0.0.1/",
+            "http://127.0.0.1:1/"
+          ],
+          "stdout_contains": [
+            "http://127.0.0.1:9000/utf8test: 200, 10 bytes\n",
+            "http://127.0.0.1:9000/not-found: 404, 13 bytes\n",
+            "ftp://127.0.0.1/: failed: InvalidUrl(UnsupportedScheme(\"ftp\"))\n",
+            "http://127.0.0.1:1/: failed: tcp connect error",
+            "http://127.0.0.1:9000/delay/500: 200, 13 bytes\n",
+            "Done: 5 requests\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "examples/http-progress.roc",
+      "cases": [
+        {
+          "name": "server-available",
+          "helper": "http",
+          "timeout": 15,
+          "live_handles": 0,
+          "stdout_contains": [
+            "Working: 1 s\nWorking: 2 s\nFinished with status 200: waited 2500 ms\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "examples/tcp-chat-server.roc",
+      "cases": [
+        {
+          "name": "two-clients",
+          "helper": "chat",
+          "timeout": 20,
+          "live_handles": 0,
+          "stdout_contains": [
+            "alice joined\nbob joined\nalice: hello\nbob: hello alice\nbob left\nalice: everything arrived\nalice left\n"
+          ]
+        }
+      ]
+    },
+    {
       "path": "examples/http-simple.roc",
       "cases": [
         {
@@ -937,6 +991,43 @@
       ]
     },
     {
+      "path": "tests/wait.roc",
+      "cases": [
+        {
+          "name": "every-source-kind",
+          "helper": [
+            "http",
+            "tls"
+          ],
+          "temp_cwd": true,
+          "timeout": 60,
+          "live_handles": 0,
+          "args": [
+            "{root}/tests/tls/localhost-cert.pem"
+          ],
+          "stdout_contains": [
+            "times: ok\ntcp: ok\nunix: ok\ntls: ok\nhttp: ok\nqueue: ok\nmixed: ok\n"
+          ]
+        },
+        {
+          "name": "signal-during-a-wait",
+          "args": [
+            "signal"
+          ],
+          "helper": "http",
+          "pty": true,
+          "await_raw_mode": true,
+          "send_signal": "SIGINT",
+          "exit_code": 0,
+          "live_handles": 0,
+          "timeout": 30,
+          "contains": [
+            "interrupted: ok"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests/http-redirects.roc",
       "cases": [
         {
@@ -950,8 +1041,63 @@
             "method, body and framing rules: ok\n",
             "relative URLs and cross-origin credentials: ok\n",
             "invalid locations, limits and final status: ok\n",
-            "streaming and overall deadlines: ok\n"
+            "streaming and overall deadlines: ok\n",
+            "while waiting for each request: ok\n",
+            "in the background: ok\n"
           ]
+        }
+      ]
+    },
+    {
+      "path": "tests/http-start.roc",
+      "cases": [
+        {
+          "name": "results-and-failures",
+          "args": ["results"],
+          "helper": "http",
+          "timeout": 15,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "stdout_contains": ["repeated whole response: ok\n", "repeated streamed response: ok\n", "failures: ok\n"]
+        },
+        {
+          "name": "progress-while-the-app-sleeps",
+          "args": ["background"],
+          "helper": "http",
+          "timeout": 15,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "valgrind": false,
+          "stdout_contains": ["in the background: ok\n"]
+        },
+        {
+          "name": "more-than-the-connection-limit",
+          "args": ["many"],
+          "helper": "http",
+          "timeout": 30,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "stdout_contains": ["500 responses and 40000000 streamed bytes\n"]
+        },
+        {
+          "name": "exit-with-work-unfinished",
+          "args": ["exit"],
+          "helper": "http",
+          "timeout": 5,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "exit_code": 7,
+          "stdout_contains": ["leaving 151 requests\n"]
+        }
+      ]
+    },
+    {
+      "path": "tests/redirect-urls.roc",
+      "cases": [
+        {
+          "name": "same-rules-as-the-host",
+          "args": ["{root}/tests/redirect-urls.txt"],
+          "contains": ["86 redirect URLs agree"]
         }
       ]
     },
@@ -1171,12 +1317,35 @@
       ]
     },
     {
+      "path": "tests/resource-lifetimes/http-pending.roc",
+      "cases": [
+        {
+          "name": "requests-and-responses",
+          "live_handles": 0,
+          "timeout": 15,
+          "stdout_contains": ["HTTP requests and responses cleaned up"]
+        }
+      ]
+    },
+    {
       "path": "tests/resource-lifetimes/resource-lifetime.roc",
       "cases": [
         {
           "name": "aliases-and-early-returns",
           "live_handles": 0,
           "stdout_contains": ["Resource aliases and early returns cleaned up"]
+        }
+      ]
+    },
+    {
+      "path": "tests/resource-lifetimes/wait-sources.roc",
+      "cases": [
+        {
+          "name": "sources-own-their-handles",
+          "live_handles": 0,
+          "stdout_contains": [
+            "wait sources passed"
+          ]
         }
       ]
     },

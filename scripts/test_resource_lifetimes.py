@@ -62,7 +62,7 @@ def main() -> None:
     shutil.copy2(ROOT / "target/x86_64-unknown-linux-gnu/debug/libhost.a", inputs / "libhost.a")
     for name in (
         "filesystem-tools", "resource-lifetime", "process-control",
-        "binary-file-reader", "binary-file-chunks",
+        "binary-file-reader", "binary-file-chunks", "http-pending", "wait-sources",
     ):
         source = (ROOT / "tests" / "resource-lifetimes" / f"{name}.roc").read_text()
         source, replacements = re.subn(r'platform "[^"]+"', 'platform "platform/main.roc"', source, count=1)
@@ -80,10 +80,13 @@ def main() -> None:
         )
         print("+", *command, flush=True)
         result = subprocess.run(
-            command, cwd=work, text=True, check=True, stderr=subprocess.PIPE,
+            command, cwd=work, text=True, stderr=subprocess.PIPE,
             env={**os.environ, "BASIC_CLI_LIVE_HANDLES": "1"},
         )
         print(result.stderr, end="", flush=True)
+        if result.returncode != 0:
+            print(log.read_text(), end="", flush=True)
+            raise SystemExit(f"{name}: exit code {result.returncode} under Valgrind")
         # Child processes inherit the variable and may report too.
         reports = re.findall(r"^live handles: (\d+)$", result.stderr, re.MULTILINE)
         if not reports or any(count != "0" for count in reports):

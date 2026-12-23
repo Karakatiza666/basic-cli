@@ -1,46 +1,40 @@
+//! HTTP requests, whole (`Http.send!`, `Http.start!`) and streamed (`Http.send_streaming!`,
+//! `Http.start_streaming!`).
+//!
+//! Every request is an [`Exchange`]: a task on the network runtime that queues, sends the request on
+//! a pooled connection (`http_pool.rs`), follows redirects (`http_redirect.rs`), applies the
+//! timeouts and, for a whole response, reads the body. It proceeds whatever the Roc thread does.
+//! That thread only starts exchanges and waits for their results. It reads the body of a streamed
+//! response itself, through [`StreamingBody`]; the connection stops reading when nobody asks for
+//! more, so an unread body does not fill memory.
 use core::mem::ManuallyDrop;
-use std::sync::{Arc, LazyLock};
+use std::future::{poll_fn, Future};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::task::{ready, Context, Poll};
 use std::time::{Duration, Instant};
 
+use bytes::{Bytes, BytesMut};
+use http_body_util::{BodyExt, Full};
+use hyper::body::Body;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+
+use crate::http_pool::{BoxError, HyperRequest, Pool, ResponseBody, Slot};
+use crate::http_url::ParseErr;
 use crate::roc_platform_abi::*;
-use crate::{resources, roc_host, roc_u8_list_from_slice};
+use crate::{http_redirect, resources, roc_host, roc_u8_list_from_slice, runtime};
 
-// The generated glue names the request/response records by anonymous-struct
-// number; alias them to stable semantic names. Host ABI headers are `(Str, Str)`
-// tuples, rendered as a struct with `_0` (name) and `_1` (value) fields.
-type HttpResponse = HostHttpSendRequestOk;
-type HttpHeader = HostHttpSendRequestArg0Headers;
-type HttpResult = HostHttpSendRequestResult;
-type HttpResultPayload = HostHttpSendRequestResultPayload;
-type HttpResultTag = HostHttpSendRequestResultTag;
-type HttpTransportErr = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErr;
-type HttpTransportErrPayload =
-    BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrPayload;
-type HttpTransportErrTag = BadBodyOrBadPemOrInterruptedOrNetworkErrorOrOtherOrTimeoutOrTlsErrTag;
+// Host ABI headers are `(Str, Str)` tuples, rendered as a struct with `_0` (name) and `_1`
+// (value) fields.
+type HttpHeader = HostHttpStartArg0Headers;
 
-// Deliberately a `static`, so this runtime is never dropped.
-//
-// Hyper previously resolved names with `getaddrinfo` on tokio's blocking pool, whose
-// threads linger for ten seconds after their last job, and dropping a runtime
-// waits for each of them to acknowledge the shutdown. This used to be a thread
-// local, which is dropped when its thread exits. On Windows the main thread's
-// thread locals are dropped during `ExitProcess`, after the OS has already
-// terminated every other thread, so a program that had sent a request in its
-// last ten seconds waited forever for a pool thread that no longer existed.
-// Leaking the runtime at exit costs nothing, since the OS reclaims it either way.
-//
-// So: do not give this runtime an owner that drops it, and do not shut it down
-// from `lib.rs` alongside `process_service::shutdown`. Either reintroduces the
-// hang. `examples/http-client.roc` guards the exit path by reaching the test
-// server by host name. DNS now uses our bounded broker, whose native workers
-// are also process-owned and never joined during host teardown.
-static TOKIO_RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .expect("failed to build tokio runtime")
-});
+/// The largest chunk handed to Roc.
+const MAX_CHUNK_BYTES: usize = 64 * 1024;
+
+// ============================================================================
+// Requests
 
 // Numeric method tags must match `to_host_method` in platform/InternalHttp.roc.
 fn as_hyper_method(method: u8, method_ext: &str) -> Option<hyper::Method> {
@@ -59,103 +53,384 @@ fn as_hyper_method(method: u8, method_ext: &str) -> Option<hyper::Method> {
     }
 }
 
-fn http_ok(response: HttpResponse) -> HttpResult {
-    HttpResult {
-        payload: HttpResultPayload {
-            ok: ManuallyDrop::new(response),
-        },
-        tag: HttpResultTag::Ok,
-    }
-}
+/// Fields that belong to one connection, or that the host sets itself. So do those `Connection` names.
+const HOP_BY_HOP: [&str; 9] = [
+    "host",
+    "content-length",
+    "connection",
+    "keep-alive",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
 
-fn http_err(error: HttpTransportErr) -> HttpResult {
-    HttpResult {
-        payload: HttpResultPayload {
-            err: ManuallyDrop::new(error),
-        },
-        tag: HttpResultTag::Err,
-    }
-}
-
-fn http_err_interrupted() -> HttpTransportErr {
-    HttpTransportErr {
-        payload: HttpTransportErrPayload { interrupted: [] },
-        tag: HttpTransportErrTag::Interrupted,
-    }
-}
-
-fn http_err_timeout() -> HttpTransportErr {
-    HttpTransportErr {
-        payload: HttpTransportErrPayload { timeout: [] },
-        tag: HttpTransportErrTag::Timeout,
-    }
-}
-
-fn http_err_bad_body() -> HttpTransportErr {
-    HttpTransportErr {
-        payload: HttpTransportErrPayload { bad_body: [] },
-        tag: HttpTransportErrTag::BadBody,
-    }
-}
-
-fn http_err_other(message: &str, roc_host: &RocHost) -> HttpTransportErr {
-    HttpTransportErr {
-        payload: HttpTransportErrPayload {
-            other: ManuallyDrop::new(roc_u8_list_from_slice(message.as_bytes(), roc_host)),
-        },
-        tag: HttpTransportErrTag::Other,
-    }
-}
-
-type HyperRequest = hyper::Request<http_body_util::Full<bytes::Bytes>>;
-
-/// The request record as it crosses the host boundary. `Http.send!` receives
-/// its fields as the hosted function's arguments and `Http.send_streaming!`
-/// receives them as one record; both build the same hyper request from this.
-struct RequestParts<'a> {
-    method: u8,
-    method_ext: &'a str,
-    uri: &'a str,
-    headers: &'a [HttpHeader],
-    body: &'a [u8],
-}
-
-impl<'a> From<&'a HostHttpSendRequestArgs> for RequestParts<'a> {
-    fn from(args: &'a HostHttpSendRequestArgs) -> Self {
-        Self {
-            method: args.method,
-            method_ext: args.method_ext.as_str(),
-            uri: args.uri.as_str(),
-            headers: args.headers.as_slice(),
-            body: args.body.as_slice(),
-        }
-    }
-}
-
-impl<'a> From<&'a HostHttpSendStreamingArg0> for RequestParts<'a> {
-    fn from(request: &'a HostHttpSendStreamingArg0) -> Self {
-        Self {
-            method: request.method,
-            method_ext: request.method_ext.as_str(),
-            uri: request.uri.as_str(),
-            headers: request.headers.as_slice(),
-            body: request.body.as_slice(),
-        }
-    }
-}
-
-fn build_hyper_request(parts: RequestParts<'_>) -> Result<HyperRequest, String> {
-    let method = as_hyper_method(parts.method, parts.method_ext)
+fn build_hyper_request(request: &HostHttpStartArg0) -> Result<HyperRequest, String> {
+    let method = as_hyper_method(request.method, request.method_ext.as_str())
         .ok_or_else(|| "invalid HTTP method".to_string())?;
-    let mut builder = hyper::Request::builder().method(method).uri(parts.uri);
+    let mut builder = hyper::Request::builder()
+        .method(method)
+        .uri(request.uri.as_str());
 
-    // Defaults are resolved once in Roc. Never resurrect body headers after redirects.
-    for header in parts.headers {
-        builder = builder.header(header._0.as_str(), header._1.as_str());
+    let headers = request.headers.as_slice();
+    let named_by_connection: Vec<String> = headers
+        .iter()
+        .filter(|header| header._0.as_str().eq_ignore_ascii_case("connection"))
+        .flat_map(|header| header._1.as_str().split(','))
+        .map(|name| name.trim().to_ascii_lowercase())
+        .collect();
+    for header in headers {
+        let name = header._0.as_str().to_ascii_lowercase();
+        // Defaults are resolved in Roc. None is added here, where it could reappear after a
+        // redirect has dropped it.
+        if !HOP_BY_HOP.contains(&name.as_str()) && !named_by_connection.contains(&name) {
+            builder = builder.header(name, header._1.as_str());
+        }
     }
 
-    let body = http_body_util::Full::new(bytes::Bytes::from(parts.body.to_vec()));
+    let body = Full::new(Bytes::from(request.body.as_slice().to_vec()));
     builder.body(body).map_err(|err| err.to_string())
+}
+
+/// The host a request is sent to, as `Tcp.connect_tls!` would be given it: an IPv6 address
+/// without its URI brackets.
+fn request_host(request: &HyperRequest) -> String {
+    let host = request.uri().host().unwrap_or_default();
+    host.strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host)
+        .to_string()
+}
+
+// ============================================================================
+// Failures
+
+/// A transport failure, as `Http.TransportErr` names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    Interrupted,
+    Timeout,
+    BadBody,
+    Other(String),
+    RedirectLimitExceeded(u64),
+    InvalidRedirectUrl(ParseErr),
+    AmbiguousRedirectLocation,
+    InsecureRedirect,
+    /// A failed TLS handshake with `host`, the hop that was being sent.
+    Tls {
+        host: String,
+        reason: crate::tls::Reason,
+        detail: String,
+    },
+    /// Unusable `AddPem` roots, found before anything was sent.
+    BadPem(String),
+}
+
+impl Failure {
+    fn to_roc(&self, roc_host: &RocHost) -> HttpErr {
+        type Payload = HttpErrPayload;
+        type Tag = HttpErrTag;
+        let (tag, payload) = match self {
+            Failure::Interrupted => (Tag::Interrupted, Payload { interrupted: [] }),
+            Failure::Timeout => (Tag::Timeout, Payload { timeout: [] }),
+            Failure::BadBody => (Tag::BadBody, Payload { bad_body: [] }),
+            Failure::Other(message) => (
+                Tag::Other,
+                Payload {
+                    other: ManuallyDrop::new(roc_u8_list_from_slice(message.as_bytes(), roc_host)),
+                },
+            ),
+            Failure::RedirectLimitExceeded(max) => (
+                Tag::RedirectLimitExceeded,
+                Payload {
+                    redirect_limit_exceeded: ManuallyDrop::new(*max),
+                },
+            ),
+            Failure::InvalidRedirectUrl(error) => (
+                Tag::InvalidRedirectUrl,
+                Payload {
+                    invalid_redirect_url: ManuallyDrop::new(error.to_roc(roc_host)),
+                },
+            ),
+            Failure::AmbiguousRedirectLocation => (
+                Tag::AmbiguousRedirectLocation,
+                Payload {
+                    ambiguous_redirect_location: [],
+                },
+            ),
+            Failure::InsecureRedirect => (
+                Tag::InsecureRedirect,
+                Payload {
+                    insecure_redirect: [],
+                },
+            ),
+            Failure::Tls {
+                host,
+                reason,
+                detail,
+            } => (
+                Tag::TlsErr,
+                Payload {
+                    tls_err: ManuallyDrop::new(crate::tls::tls_err_to_roc(
+                        host, *reason, detail, roc_host,
+                    )),
+                },
+            ),
+            Failure::BadPem(message) => (
+                Tag::BadPem,
+                Payload {
+                    bad_pem: ManuallyDrop::new(RocStr::from_str(message, roc_host)),
+                },
+            ),
+        };
+        HttpErr { payload, tag }
+    }
+
+    /// A TLS failure on the way to `host`.
+    fn tls(host: &str, failure: crate::tls::TlsFailure) -> Self {
+        match failure {
+            crate::tls::TlsFailure::Handshake { reason, detail } => Failure::Tls {
+                host: host.to_string(),
+                reason,
+                detail,
+            },
+            crate::tls::TlsFailure::BadPem(message) => Failure::BadPem(message),
+        }
+    }
+
+    /// A request to `host` that got no response.
+    fn unanswered(host: &str, error: &BoxError) -> Self {
+        match crate::tls::rustls_error_in(error.as_ref()) {
+            Some(tls) => Failure::tls(host, crate::tls::TlsFailure::from_rustls(tls)),
+            None => Failure::Other(describe(error.as_ref())),
+        }
+    }
+}
+
+/// An error and its causes, leaving out a cause that the text before it already names.
+fn describe(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        let message = error.to_string();
+        if !text.contains(&message) {
+            text = format!("{text}: {message}");
+        }
+        cause = error.source();
+    }
+    text
+}
+
+// ============================================================================
+// Exchanges
+
+struct Options {
+    /// Read the whole body before the exchange is finished.
+    collect: bool,
+    /// The longest wait for the head of each hop, and for each part of a streamed body.
+    idle_timeout: Option<Duration>,
+    /// The `Request` timeout, which covers everything after the queue.
+    timeout: Option<Duration>,
+    max_redirects: u64,
+    /// Wait for a slot. Otherwise the app is about to block on the exchange.
+    queue: bool,
+}
+
+/// The resource behind a `Resource.HttpPending` handle. Dropping it cancels the request.
+pub struct Exchange {
+    state: State,
+    turn: Arc<Turn>,
+}
+
+enum State {
+    Running(JoinHandle<Result<Arrived, Failure>>),
+    /// The whole response. Every result hands Roc its own reader of `body`.
+    Whole {
+        head: Head,
+        body: Bytes,
+    },
+    /// A streamed response. Every result hands Roc the same `handle`, made for the first one.
+    Streamed {
+        head: Head,
+        body: Option<StreamingBody>,
+        handle: *mut u64,
+    },
+    Failed(Failure),
+}
+
+/// What an exchange's task ends with.
+enum Arrived {
+    Whole(Head, Bytes),
+    Streamed(Head, StreamingBody),
+}
+
+/// An exchange's place in the queue, shared by its task and the Roc thread.
+#[derive(Default)]
+struct Turn {
+    queued: AtomicBool,
+    skip: Notify,
+}
+
+/// The status line and headers of a response.
+struct Head {
+    status: u16,
+    headers: Vec<(String, String)>,
+    content_length: Option<u64>,
+}
+
+impl Exchange {
+    fn start(
+        pool: &'static Pool,
+        request: HyperRequest,
+        config: Arc<rustls::ClientConfig>,
+        options: Options,
+    ) -> Self {
+        let turn = Arc::new(Turn {
+            queued: AtomicBool::new(options.queue),
+            skip: Notify::new(),
+        });
+        let task = run(pool, request, config, options, turn.clone());
+        Self {
+            state: State::Running(runtime::handle().spawn(task)),
+            turn,
+        }
+    }
+
+    /// An exchange that failed before anything could be sent.
+    fn failed(failure: Failure) -> Self {
+        Self {
+            state: State::Failed(failure),
+            turn: Arc::default(),
+        }
+    }
+
+    /// Ready once `result` would not wait. Never consumes the outcome.
+    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        if let State::Running(task) = &mut self.state {
+            let ended = ready!(Pin::new(task).poll(cx));
+            // The task is aborted only by `drop`, so a failure to join it is a panic.
+            self.state = match ended.unwrap_or_else(|e| Err(Failure::Other(e.to_string()))) {
+                Ok(Arrived::Whole(head, body)) => State::Whole { head, body },
+                Ok(Arrived::Streamed(head, body)) => State::Streamed {
+                    head,
+                    body: Some(body),
+                    handle: std::ptr::null_mut(),
+                },
+                Err(failure) => State::Failed(failure),
+            };
+        }
+        Poll::Ready(())
+    }
+
+    /// Whether the request still waits for a slot, so nothing of it has been sent.
+    pub(crate) fn is_queued(&self) -> bool {
+        self.turn.queued.load(Ordering::Acquire)
+    }
+
+    /// Send the request now, whatever is ahead of it: the app is waiting for it.
+    pub(crate) fn skip_queue(&self) {
+        // Kept for the task if it does not wait yet, and without effect once it has a slot.
+        self.turn.skip.notify_one();
+    }
+
+    /// Wait for the outcome. `Interrupted` leaves the exchange as it is.
+    fn wait(&mut self) -> Result<(), Failure> {
+        self.skip_queue();
+        runtime::handle().block_on(await_io(None, poll_fn(|cx| self.poll_ready(cx))))?;
+        // An event that came while the ready outcome was being polled still wins over it.
+        if crate::signals::is_pending() {
+            return Err(Failure::Interrupted);
+        }
+        Ok(())
+    }
+
+    /// Wait for the response, and make the handle Roc reads its body through.
+    fn result(&mut self, roc_host: &RocHost) -> Result<HostHttpPendingResultOk, Failure> {
+        self.wait()?;
+        let boxed = |body| {
+            resources::box_resource(body, roc_host)
+                .map_err(|error| Failure::Other(error.to_string()))
+        };
+        match &mut self.state {
+            State::Running(_) => unreachable!("the wait ended without an outcome"),
+            State::Failed(failure) => Err(failure.clone()),
+            State::Whole { head, body } => {
+                let handle = boxed(StreamingBody::whole(body.clone()))?;
+                Ok(head.to_roc(handle, roc_host))
+            }
+            State::Streamed { head, body, handle } => {
+                if let Some(body) = body.take() {
+                    match boxed(body) {
+                        Ok(new) => *handle = new,
+                        Err(failure) => {
+                            self.state = State::Failed(failure.clone());
+                            return Err(failure);
+                        }
+                    }
+                }
+                // A reference for Roc; this resource keeps its own.
+                unsafe { incref_box(handle.cast(), 1) };
+                Ok(head.to_roc(*handle, roc_host))
+            }
+        }
+    }
+}
+
+impl Drop for Exchange {
+    fn drop(&mut self) {
+        match &self.state {
+            State::Running(task) => task.abort(),
+            State::Streamed { handle, .. } if !handle.is_null() => {
+                resources::release(*handle, &resources::make_host());
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Turn {
+    /// Wait for a slot, or go without one when told to skip the queue.
+    async fn take(&self, pool: &Pool) -> Option<Slot> {
+        let slot = tokio::select! {
+            biased;
+            slot = pool.slot() => Some(slot),
+            _ = self.skip.notified() => None,
+        };
+        self.queued.store(false, Ordering::Release);
+        slot
+    }
+}
+
+impl Head {
+    fn new(status: hyper::StatusCode, headers: &hyper::HeaderMap) -> Self {
+        Self {
+            status: status.as_u16(),
+            headers: header_pairs(headers),
+            content_length: declared_content_length(headers),
+        }
+    }
+
+    fn to_roc(&self, body: *mut u64, roc_host: &RocHost) -> HostHttpPendingResultOk {
+        let content_length = match self.content_length {
+            Some(length) => KnownOrUnknown {
+                payload: KnownOrUnknownPayload {
+                    known: ManuallyDrop::new(length),
+                },
+                tag: KnownOrUnknownTag::Known,
+            },
+            None => KnownOrUnknown {
+                payload: KnownOrUnknownPayload { unknown: [] },
+                tag: KnownOrUnknownTag::Unknown,
+            },
+        };
+        HostHttpPendingResultOk {
+            content_length,
+            body,
+            headers: build_roc_headers(&self.headers, roc_host),
+            status: self.status,
+        }
+    }
 }
 
 fn header_pairs(headers: &hyper::HeaderMap) -> Vec<(String, String)> {
@@ -172,17 +447,6 @@ fn header_pairs(headers: &hyper::HeaderMap) -> Vec<(String, String)> {
         .collect()
 }
 
-fn invalid_location(headers: &hyper::HeaderMap) -> Option<u8> {
-    headers
-        .get_all(hyper::header::LOCATION)
-        .iter()
-        .find_map(|value| {
-            std::str::from_utf8(value.as_bytes())
-                .err()
-                .map(|error| value.as_bytes()[error.valid_up_to()])
-        })
-}
-
 fn build_roc_headers(pairs: &[(String, String)], roc_host: &RocHost) -> RocList<HttpHeader> {
     let list = unsafe { RocList::<HttpHeader>::allocate(pairs.len(), roc_host) };
     for (index, (name, value)) in pairs.iter().enumerate() {
@@ -197,188 +461,98 @@ fn build_roc_headers(pairs: &[(String, String)], roc_host: &RocHost) -> RocList<
     list
 }
 
-fn https_connector(
+/// The task of an exchange.
+async fn run(
+    pool: &'static Pool,
+    request: HyperRequest,
     config: Arc<rustls::ClientConfig>,
-) -> hyper_rustls::HttpsConnector<
-    hyper_util::client::legacy::connect::HttpConnector<crate::dns::HttpResolver>,
-> {
-    let mut http = hyper_util::client::legacy::connect::HttpConnector::new_with_resolver(
-        crate::dns::HttpResolver,
-    );
-    http.enforce_http(false);
-    hyper_rustls::HttpsConnectorBuilder::new()
-        .with_tls_config(rustls::ClientConfig::clone(&config))
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(http)
+    options: Options,
+    turn: Arc<Turn>,
+) -> Result<Arrived, Failure> {
+    let slot = if options.queue {
+        turn.take(pool).await
+    } else {
+        None
+    };
+    // The queue is ours, so it must not use up the request's time.
+    let deadline = options
+        .timeout
+        .and_then(|timeout| Instant::now().checked_add(timeout));
+    let response = send(pool, request, config, &options, deadline, slot).await?;
+    let (parts, body) = response.into_parts();
+    let head = Head::new(parts.status, &parts.headers);
+    if !options.collect {
+        let body = StreamingBody::open(body, options.idle_timeout, deadline);
+        return Ok(Arrived::Streamed(head, body));
+    }
+    match within(deadline, body.collect()).await? {
+        Ok(collected) => Ok(Arrived::Whole(head, collected.to_bytes())),
+        Err(_) => Err(Failure::BadBody),
+    }
 }
 
-async fn async_send_request(request: HyperRequest, roc_host: &RocHost) -> HttpResult {
-    use http_body_util::BodyExt;
-    use hyper_util::client::legacy::Client;
-    use hyper_util::rt::TokioExecutor;
-
-    let client: Client<_, http_body_util::Full<bytes::Bytes>> =
-        Client::builder(TokioExecutor::new()).build(https_connector(crate::tls::default_config()));
-
-    match client.request(request).await {
-        Ok(response) => {
-            let status = response.status().as_u16();
-            let pairs = header_pairs(response.headers());
-
-            match response.into_body().collect().await {
-                Ok(collected) => {
-                    let bytes = collected.to_bytes();
-                    http_ok(HttpResponse {
-                        body: roc_u8_list_from_slice(&bytes, roc_host),
-                        headers: build_roc_headers(&pairs, roc_host),
-                        status,
-                    })
-                }
-                Err(_) => http_err(http_err_bad_body()),
-            }
+/// Send `request` and follow redirects until the head of the final response is there.
+async fn send(
+    pool: &'static Pool,
+    mut request: HyperRequest,
+    config: Arc<rustls::ClientConfig>,
+    options: &Options,
+    deadline: Option<Instant>,
+    slot: Option<Slot>,
+) -> Result<hyper::Response<ResponseBody>, Failure> {
+    let mut followed = 0;
+    loop {
+        let now = Instant::now();
+        let budget = wait_budget(options.idle_timeout, deadline, now)
+            .ok()
+            .filter(|budget| *budget != Some(Duration::ZERO))
+            .ok_or(Failure::Timeout)?;
+        let until = budget.and_then(|budget| now.checked_add(budget));
+        let host = request_host(&request);
+        // Kept only while there are redirects to follow.
+        let next = (followed < options.max_redirects).then(|| request.clone());
+        let sent = pool.send(request, config.clone(), slot.clone());
+        let (response, released) = within(until, sent)
+            .await?
+            .map_err(|error| Failure::unanswered(&host, &error))?;
+        if options.max_redirects == 0 {
+            return Ok(response);
         }
-        Err(err) => {
-            let detail = err.to_string();
-            http_err(http_err_other(&detail, roc_host))
-        }
+        let status = response.status();
+        let Some(location) = http_redirect::location(status, response.headers())? else {
+            return Ok(response);
+        };
+        let Some(mut next) = next else {
+            return Err(Failure::RedirectLimitExceeded(options.max_redirects));
+        };
+        http_redirect::follow(&mut next, status, &location)?;
+        drop(response);
+        // So that the next hop can use the connection. This takes a moment at most.
+        let _ = released.await;
+        request = next;
+        followed += 1;
     }
 }
 
-#[no_mangle]
-pub extern "C" fn hosted_http_send_request(args: HostHttpSendRequestArgs) -> HttpResult {
-    let roc_host = roc_host();
-    let timeout_ms = args.timeout_ms;
-
-    // Build the hyper request from the borrowed args, then release the owned
-    // Roc values (the request has copied everything it needs).
-    let request_result = build_hyper_request((&args).into());
-    unsafe {
-        args.body.decref(roc_host);
-        for header in args.headers.as_slice() {
-            header.decref(roc_host);
-        }
-        args.headers.decref(roc_host);
-        args.method_ext.decref(roc_host);
-        args.uri.decref(roc_host);
-    }
-
-    match request_result {
-        Ok(request) => send_request(request, timeout_ms, roc_host),
-        Err(err) => http_err(http_err_other(&err, roc_host)),
+/// Await `operation` until `until`. What has arrived by then wins.
+async fn within<T>(
+    until: Option<Instant>,
+    operation: impl Future<Output = T>,
+) -> Result<T, Failure> {
+    match until {
+        Some(until) => tokio::time::timeout_at(until.into(), operation)
+            .await
+            .map_err(|_| Failure::Timeout),
+        None => Ok(operation.await),
     }
 }
 
-// A zero timeout means the caller did not set one.
-fn send_request(request: HyperRequest, timeout_ms: u64, roc_host: &RocHost) -> HttpResult {
-    if crate::signals::is_pending() {
-        return http_err(http_err_interrupted());
-    }
-    let until = (timeout_ms > 0)
-        .then(|| Instant::now().checked_add(Duration::from_millis(timeout_ms)))
-        .flatten();
-    TOKIO_RUNTIME
-        .block_on(await_io(until, async_send_request(request, roc_host)))
-        .unwrap_or_else(|failure| http_err(failure.to_roc(roc_host)))
-}
-
-// ============================================================================
-// Streaming responses
-//
-// `Http.send_streaming!` returns once the status and headers have arrived and
-// leaves the body in the host, behind a `Resource.HttpResponse` handle. Every
-// stream and `read_to_end!` call of one response reads through that handle, so
-// they share one cursor.
-//
-// The request is sent by the same client type as `Http.send!`, with pooling
-// off: each response owns its connection, which hyper drives from a task on
-// `TOKIO_RUNTIME`. That task only runs while a hosted call is inside
-// `block_on`, so wherever the body is given up (`StreamingBody::close`) the
-// runtime is turned a few times to let the task see it and close the socket.
-// ----------------------------------------------------------------------------
-
-/// The largest chunk handed to Roc.
-const MAX_CHUNK_BYTES: usize = 64 * 1024;
-
-/// How often the runtime is turned after a body has been given up. One turn
-/// lets the connection task observe the dropped body and finish; the others
-/// cover a TLS session that needs another poll to shut down.
-const SETTLE_TURNS: usize = 4;
-
-/// A transport failure, as `Http.TransportErr` names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Failure {
-    Interrupted,
-    Timeout,
-    BadBody,
-    Other(String),
-    /// A failed TLS handshake with `host`, the hop that was being sent.
-    Tls {
-        host: String,
-        reason: crate::tls::Reason,
-        detail: String,
-    },
-    /// Unusable `AddPem` roots, found before anything was sent.
-    BadPem(String),
-}
-
-impl Failure {
-    fn to_roc(&self, roc_host: &RocHost) -> HttpTransportErr {
-        match self {
-            Failure::Interrupted => http_err_interrupted(),
-            Failure::Timeout => http_err_timeout(),
-            Failure::BadBody => http_err_bad_body(),
-            Failure::Other(message) => http_err_other(message, roc_host),
-            Failure::Tls {
-                host,
-                reason,
-                detail,
-            } => HttpTransportErr {
-                payload: HttpTransportErrPayload {
-                    tls_err: ManuallyDrop::new(crate::tls::tls_err_to_roc(
-                        host, *reason, detail, roc_host,
-                    )),
-                },
-                tag: HttpTransportErrTag::TlsErr,
-            },
-            Failure::BadPem(message) => HttpTransportErr {
-                payload: HttpTransportErrPayload {
-                    bad_pem: ManuallyDrop::new(RocStr::from_str(message, roc_host)),
-                },
-                tag: HttpTransportErrTag::BadPem,
-            },
-        }
-    }
-
-    /// A TLS failure on the way to `host`.
-    fn tls(host: &str, failure: crate::tls::TlsFailure) -> Self {
-        match failure {
-            crate::tls::TlsFailure::Handshake { reason, detail } => Failure::Tls {
-                host: host.to_string(),
-                reason,
-                detail,
-            },
-            crate::tls::TlsFailure::BadPem(message) => Failure::BadPem(message),
-        }
-    }
-}
-
-/// The host a request is sent to, as `Tcp.connect_tls!` would be given it: an IPv6 address
-/// without its URI brackets.
-fn request_host(request: &HyperRequest) -> String {
-    let host = request.uri().host().unwrap_or_default();
-    host.strip_prefix('[')
-        .and_then(|inner| inner.strip_suffix(']'))
-        .unwrap_or(host)
-        .to_string()
-}
-
-/// Poll cancellation, then the clock, then readiness. `tokio::time::timeout`
-/// polls its inner future first, which would let ready I/O beat an expired
-/// timeout. Use an absolute clock so constructing a connector costs time too.
+/// Wait on the Roc thread. Poll cancellation, then the clock, then readiness:
+/// `tokio::time::timeout` polls its inner future first, which would let ready
+/// I/O beat an expired timeout.
 async fn await_io<T>(
     until: Option<Instant>,
-    operation: impl std::future::Future<Output = T>,
+    operation: impl Future<Output = T>,
 ) -> Result<T, Failure> {
     if crate::signals::is_pending() {
         return Err(Failure::Interrupted);
@@ -391,13 +565,16 @@ async fn await_io<T>(
         _ = crate::signals::cancelled() => Err(Failure::Interrupted),
         _ = async {
             match until {
-                Some(until) => tokio::time::sleep_until(tokio::time::Instant::from_std(until)).await,
+                Some(until) => tokio::time::sleep_until(until.into()).await,
                 None => std::future::pending::<()>().await,
             }
         } => Err(Failure::Timeout),
         result = operation => Ok(result),
     }
 }
+
+// ============================================================================
+// Response bodies
 
 #[derive(Debug, PartialEq, Eq)]
 enum ReadToEndErr {
@@ -408,48 +585,27 @@ enum ReadToEndErr {
 
 enum BodyState {
     /// The connection is open and the body has not ended.
-    Open(hyper::body::Incoming),
-    /// The body ended and the connection has been released.
+    Open(ResponseBody),
+    /// The body has arrived in full. Its last bytes may still be `pending`.
     Ended,
     /// The body failed for good and the connection has been released. Every
     /// later read reports the same failure.
     Failed(Failure),
 }
 
-/// The resource behind a `Resource.HttpResponse` handle.
+/// The resource behind a `Resource.HttpResponse` handle. Every stream and
+/// `read_to_end!` call of one response reads through it, so they share one
+/// cursor. Dropping it gives an unread body up, which closes its connection.
 pub struct StreamingBody {
     state: BodyState,
     /// Bytes that have arrived and not been handed to Roc yet: the tail of a
     /// frame larger than one chunk, or what `read_to_end` had collected when
     /// it stopped at an idle timeout or at its limit.
-    pending: bytes::BytesMut,
+    pending: Bytes,
     /// The longest single wait for the next part of the body.
     idle_timeout: Option<Duration>,
     /// The `Request` timeout: when the whole exchange has to be over.
     deadline: Option<Instant>,
-}
-
-/// Why a wait for the next frame stopped without one.
-enum Stalled {
-    Interrupted,
-    /// Nothing arrived within the idle timeout. The body is intact and the
-    /// wait can be repeated.
-    Idle,
-    Failed(Failure),
-}
-
-/// Let the connection task of a body that was just given up close its socket.
-fn settle() {
-    // Never reached from inside the runtime: hosted calls drop handles only
-    // after `block_on` has returned. A nested `block_on` would panic.
-    if tokio::runtime::Handle::try_current().is_ok() {
-        return;
-    }
-    TOKIO_RUNTIME.block_on(async {
-        for _ in 0..SETTLE_TURNS {
-            tokio::task::yield_now().await;
-        }
-    });
 }
 
 /// The time allowed for one wait: the idle timeout, cut short by the deadline.
@@ -485,6 +641,86 @@ fn declared_content_length(headers: &hyper::HeaderMap) -> Option<u64> {
 }
 
 impl StreamingBody {
+    fn open(body: ResponseBody, idle_timeout: Option<Duration>, deadline: Option<Instant>) -> Self {
+        Self {
+            state: BodyState::Open(body),
+            pending: Bytes::new(),
+            idle_timeout,
+            deadline,
+        }
+    }
+
+    /// A body that has already arrived in full.
+    fn whole(bytes: Bytes) -> Self {
+        Self {
+            state: BodyState::Ended,
+            pending: bytes,
+            idle_timeout: None,
+            deadline: None,
+        }
+    }
+
+    /// When the request deadline ends the body, unless it has already ended.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        match self.state {
+            BodyState::Open(_) => self.deadline,
+            _ => None,
+        }
+    }
+
+    fn is_past_deadline(&self) -> bool {
+        self.deadline()
+            .is_some_and(|deadline| deadline <= Instant::now())
+    }
+
+    /// Ready once `read_chunk` would not wait. Consumes nothing. The caller
+    /// wakes itself at `deadline`.
+    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        if !self.pending.is_empty() || self.is_past_deadline() {
+            return Poll::Ready(());
+        }
+        self.poll_more(cx)
+    }
+
+    /// Take in the next part of the body: bytes are added to `pending`, and
+    /// the end or a failure changes `state`.
+    fn poll_more(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        while let BodyState::Open(body) = &mut self.state {
+            match ready!(Pin::new(body).poll_frame(cx)) {
+                Some(Ok(frame)) => match frame.into_data() {
+                    Ok(data) if !data.is_empty() => {
+                        self.append(data);
+                        break;
+                    }
+                    // An empty frame carries nothing, and trailers are not exposed.
+                    _ => {}
+                },
+                Some(Err(_)) => {
+                    self.fail(Failure::BadBody);
+                }
+                None => self.state = BodyState::Ended,
+            }
+        }
+        Poll::Ready(())
+    }
+
+    fn append(&mut self, data: Bytes) {
+        self.pending = if self.pending.is_empty() {
+            data
+        } else {
+            let mut bytes = BytesMut::from(std::mem::take(&mut self.pending));
+            bytes.extend_from_slice(&data);
+            bytes.freeze()
+        };
+    }
+
+    fn fail(&mut self, failure: Failure) -> Failure {
+        self.pending.clear();
+        // Dropping an open body gives its connection up.
+        self.state = BodyState::Failed(failure.clone());
+        failure
+    }
+
     fn check_read(&mut self) -> Result<(), Failure> {
         if crate::signals::is_pending() {
             return Err(Failure::Interrupted);
@@ -492,110 +728,40 @@ impl StreamingBody {
         if let BodyState::Failed(failure) = &self.state {
             return Err(failure.clone());
         }
-        if matches!(self.state, BodyState::Open(_))
-            && self
-                .deadline
-                .is_some_and(|deadline| deadline <= Instant::now())
-        {
+        if self.is_past_deadline() {
             return Err(self.fail(Failure::Timeout));
         }
         Ok(())
     }
 
-    /// Give up the connection and remember how the body finished.
-    fn close(&mut self, state: BodyState) {
-        let was_open = matches!(self.state, BodyState::Open(_));
-        // Dropping the body is what tells the connection task to stop.
-        self.state = state;
-        if was_open {
-            settle();
-        }
-    }
-
-    fn fail(&mut self, failure: Failure) -> Failure {
-        self.pending.clear();
-        self.close(BodyState::Failed(failure.clone()));
-        failure
-    }
-
-    /// Wait for the next non-empty data frame. `Ok(None)` is the end of the body.
-    fn next_frame(&mut self) -> Result<Option<bytes::Bytes>, Stalled> {
-        use http_body_util::BodyExt;
-
-        loop {
-            if crate::signals::is_pending() {
-                return Err(Stalled::Interrupted);
-            }
-            let body = match &mut self.state {
-                BodyState::Open(body) => body,
-                BodyState::Ended => return Ok(None),
-                BodyState::Failed(failure) => return Err(Stalled::Failed(failure.clone())),
-            };
-            let now = Instant::now();
-            let Ok(budget) = wait_budget(self.idle_timeout, self.deadline, now) else {
-                return Err(Stalled::Failed(self.fail(Failure::Timeout)));
-            };
-            // Abandoning `frame()` at a timeout loses nothing: the future holds
-            // no data, and a frame that was not returned stays in the body.
-            let until = budget.and_then(|budget| now.checked_add(budget));
-            let frame = match TOKIO_RUNTIME.block_on(await_io(until, body.frame())) {
-                Ok(frame) => frame,
-                Err(Failure::Interrupted) => return Err(Stalled::Interrupted),
-                Err(Failure::Timeout)
-                    if !self
-                        .deadline
-                        .is_some_and(|deadline| deadline <= Instant::now()) =>
-                {
-                    return Err(Stalled::Idle);
-                }
-                Err(failure) => return Err(Stalled::Failed(self.fail(failure))),
-            };
-            match frame {
-                Some(Ok(frame)) => match frame.into_data() {
-                    Ok(data) if !data.is_empty() => return Ok(Some(data)),
-                    // An empty frame carries nothing, and trailers are not exposed.
-                    _ => continue,
-                },
-                Some(Err(_)) => {
-                    if crate::signals::is_pending() {
-                        // Remember the native failure for the next read without
-                        // exposing it ahead of the pending interruption.
-                        self.close(BodyState::Failed(Failure::BadBody));
-                        return Err(Stalled::Interrupted);
-                    }
-                    self.check_read().map_err(Stalled::Failed)?;
-                    return Err(Stalled::Failed(self.fail(Failure::BadBody)));
-                }
-                None => {
-                    // EOF can be polled again. Leave the body open if an
-                    // interruption wins, so its deadline remains effective.
-                    self.check_read().map_err(|failure| match failure {
-                        Failure::Interrupted => Stalled::Interrupted,
-                        failure => Stalled::Failed(failure),
-                    })?;
-                    self.close(BodyState::Ended);
-                    return Ok(None);
-                }
-            }
+    /// Wait for the next part of the body. After `Interrupted`, or `Timeout`
+    /// before the deadline, the body is intact and the wait can be repeated.
+    fn wait(&mut self) -> Result<(), Failure> {
+        let now = Instant::now();
+        let until = wait_budget(self.idle_timeout, self.deadline, now)
+            .unwrap_or(Some(Duration::ZERO))
+            .and_then(|budget| now.checked_add(budget));
+        let waited = await_io(until, poll_fn(|cx| self.poll_more(cx)));
+        match runtime::handle().block_on(waited) {
+            Err(Failure::Timeout) if self.is_past_deadline() => Err(self.fail(Failure::Timeout)),
+            waited => waited,
         }
     }
 
     /// The next non-empty chunk of at most `MAX_CHUNK_BYTES`, or `None` at the
     /// end of the body.
-    fn read_chunk(&mut self) -> Result<Option<bytes::Bytes>, Failure> {
-        self.check_read()?;
-        if self.pending.is_empty() {
-            match self.next_frame() {
-                Ok(Some(frame)) => self.pending.extend_from_slice(&frame),
-                Ok(None) => return Ok(None),
-                Err(Stalled::Interrupted) => return Err(Failure::Interrupted),
-                Err(Stalled::Idle) => return Err(Failure::Timeout),
-                Err(Stalled::Failed(failure)) => return Err(failure),
+    fn read_chunk(&mut self) -> Result<Option<Bytes>, Failure> {
+        loop {
+            self.check_read()?;
+            if !self.pending.is_empty() {
+                let len = self.pending.len().min(MAX_CHUNK_BYTES);
+                return Ok(Some(self.pending.split_to(len)));
             }
+            if matches!(self.state, BodyState::Ended) {
+                return Ok(None);
+            }
+            self.wait()?;
         }
-        self.check_read()?;
-        let len = self.pending.len().min(MAX_CHUNK_BYTES);
-        Ok(Some(self.pending.split_to(len).freeze()))
     }
 
     /// Everything that has not been read, once the body has ended.
@@ -603,243 +769,117 @@ impl StreamingBody {
     /// Fails as soon as more than `max` unread bytes have arrived. Whatever
     /// had been collected when this stops at the limit or at an idle timeout
     /// stays unread, so a later read continues from the same place.
-    fn read_to_end(&mut self, max: u64) -> Result<bytes::Bytes, ReadToEndErr> {
+    fn read_to_end(&mut self, max: u64) -> Result<Bytes, ReadToEndErr> {
         loop {
             self.check_read().map_err(ReadToEndErr::Failed)?;
             if self.pending.len() as u64 > max {
                 return Err(ReadToEndErr::LimitExceeded);
             }
-            match self.next_frame() {
-                Ok(Some(frame)) => self.pending.extend_from_slice(&frame),
-                Ok(None) => {
-                    self.check_read().map_err(ReadToEndErr::Failed)?;
-                    return Ok(self.pending.split().freeze());
-                }
-                Err(Stalled::Interrupted) => {
-                    return Err(ReadToEndErr::Failed(Failure::Interrupted))
-                }
-                Err(Stalled::Idle) => return Err(ReadToEndErr::Failed(Failure::Timeout)),
-                Err(Stalled::Failed(failure)) => return Err(ReadToEndErr::Failed(failure)),
+            if matches!(self.state, BodyState::Ended) {
+                return Ok(std::mem::take(&mut self.pending));
             }
+            self.wait().map_err(ReadToEndErr::Failed)?;
         }
     }
 }
 
-impl Drop for StreamingBody {
-    fn drop(&mut self) {
-        // An unread body still holds its connection.
-        self.close(BodyState::Ended);
-    }
-}
-
-/// The status line and headers of a response whose body has not been read.
-struct StreamingHead {
-    status: u16,
-    headers: Vec<(String, String)>,
-    invalid_location: Option<u8>,
-    content_length: Option<u64>,
-}
-
-/// Send `request` and wait for the status and headers.
-///
-/// `timeout_ms` is the `Request` timeout, the deadline for the whole exchange,
-/// where zero means none. `idle_timeout` bounds this wait and each later wait
-/// for part of the body; zero expires before anything is sent.
-#[cfg(test)]
-fn send_streaming(
-    request: HyperRequest,
-    timeout_ms: u64,
-    idle_timeout: Option<Duration>,
-) -> Result<(StreamingHead, StreamingBody), Failure> {
-    let deadline = match timeout_ms {
-        0 => None,
-        ms => Instant::now().checked_add(Duration::from_millis(ms)),
-    };
-    send_streaming_at(
-        request,
-        idle_timeout,
-        deadline,
-        crate::tls::default_config(),
-    )
-}
-
-/// A failed `client.request` to `host`: a TLS handshake failure names its cause.
-fn client_failure(error: &hyper_util::client::legacy::Error, host: &str) -> Failure {
-    match crate::tls::rustls_error_in(error) {
-        Some(tls) => Failure::tls(host, crate::tls::TlsFailure::from_rustls(tls)),
-        None => Failure::Other(error.to_string()),
-    }
-}
-
-fn send_streaming_at(
-    request: HyperRequest,
-    idle_timeout: Option<Duration>,
-    deadline: Option<Instant>,
-    config: Arc<rustls::ClientConfig>,
-) -> Result<(StreamingHead, StreamingBody), Failure> {
-    use hyper_util::client::legacy::Client;
-    use hyper_util::rt::TokioExecutor;
-    if crate::signals::is_pending() {
-        return Err(Failure::Interrupted);
-    }
-    if idle_timeout == Some(Duration::ZERO) {
-        return Err(Failure::Timeout);
-    }
-    let now = Instant::now();
-    let budget = wait_budget(idle_timeout, deadline, now).map_err(|()| Failure::Timeout)?;
-    let until = budget.and_then(|budget| now.checked_add(budget));
-    let host = request_host(&request);
-
-    let response = TOKIO_RUNTIME.block_on(async {
-        // The same client as `async_send_request`, so both entry points put
-        // the same request on the wire. Without a pool the connection is not
-        // kept for a later request: it closes when its response is finished
-        // with.
-        let client: Client<_, http_body_util::Full<bytes::Bytes>> =
-            Client::builder(TokioExecutor::new())
-                .pool_max_idle_per_host(0)
-                .build(https_connector(config));
-        await_io(until, client.request(request)).await
-    });
-    let response = match response {
-        Ok(Ok(response)) => response,
-        Ok(Err(error)) => return Err(client_failure(&error, &host)),
-        Err(failure) => {
-            settle();
-            return Err(failure);
-        }
-    };
-
-    // The result has not crossed to Roc yet. An event that arrived while the
-    // ready response was being polled must still win over its headers.
-    let stopped = if crate::signals::is_pending() {
-        Some(Failure::Interrupted)
-    } else if until.is_some_and(|until| until <= Instant::now()) {
-        Some(Failure::Timeout)
-    } else {
-        None
-    };
-    if let Some(failure) = stopped {
-        drop(response);
-        settle();
-        return Err(failure);
-    }
-
-    let (parts, body) = response.into_parts();
-    let head = StreamingHead {
-        status: parts.status.as_u16(),
-        headers: header_pairs(&parts.headers),
-        invalid_location: invalid_location(&parts.headers),
-        content_length: declared_content_length(&parts.headers),
-    };
-    let body = StreamingBody {
-        state: BodyState::Open(body),
-        pending: bytes::BytesMut::new(),
-        idle_timeout,
-        deadline,
-    };
-    Ok((head, body))
-}
-
-fn streaming_err(failure: &Failure, roc_host: &RocHost) -> HostHttpSendStreamingResult {
-    HostHttpSendStreamingResult {
-        payload: HostHttpSendStreamingResultPayload {
-            err: ManuallyDrop::new(failure.to_roc(roc_host)),
-        },
-        tag: HostHttpSendStreamingResultTag::Err,
-    }
-}
+// ============================================================================
+// Hosted functions
 
 #[no_mangle]
-pub extern "C" fn hosted_http_send_streaming(
-    request: HostHttpSendStreamingArg0,
-    idle_timeout: AfterOrNoTimeout,
-    deadline: AtOrNoTimeout,
-    trust: AddPemOrDangerAcceptInvalidCertsOrDefault,
-) -> HostHttpSendStreamingResult {
-    http_send_streaming(request, idle_timeout, deadline, trust, roc_host())
+pub extern "C" fn hosted_http_start(
+    request: HostHttpStartArg0,
+    options: HostHttpStartArg1,
+) -> HostHttpStartResult {
+    http_start(request, options, roc_host())
 }
 
-fn http_send_streaming(
-    request: HostHttpSendStreamingArg0,
-    idle_timeout: AfterOrNoTimeout,
-    deadline: AtOrNoTimeout,
-    trust: AddPemOrDangerAcceptInvalidCertsOrDefault,
+fn http_start(
+    request: HostHttpStartArg0,
+    options: HostHttpStartArg1,
     roc_host: &RocHost,
-) -> HostHttpSendStreamingResult {
-    let trust = crate::tls::Trust::from_roc(trust, roc_host);
-    let deadline = match deadline.tag {
-        AtOrNoTimeoutTag::At => crate::monotonic_origin()
-            .checked_add(Duration::from_nanos(unsafe { *deadline.payload.at })),
-        AtOrNoTimeoutTag::NoTimeout => None,
+) -> HostHttpStartResult {
+    let trust = crate::tls::Trust::from_roc(options.trust, roc_host);
+    let options = Options {
+        collect: options.body == CollectOrStream::Collect,
+        idle_timeout: match options.idle_timeout.tag {
+            AfterOrNoTimeoutTag::After => Some(Duration::from_nanos(unsafe {
+                *options.idle_timeout.payload.after
+            })),
+            AfterOrNoTimeoutTag::NoTimeout => None,
+        },
+        // Zero means the caller did not set one.
+        timeout: (request.timeout_ms > 0).then(|| Duration::from_millis(request.timeout_ms)),
+        max_redirects: options.max_redirects,
+        queue: options.queue,
     };
-    let idle_timeout = match idle_timeout.tag {
-        AfterOrNoTimeoutTag::After => {
-            Some(Duration::from_nanos(unsafe { *idle_timeout.payload.after }))
-        }
-        AfterOrNoTimeoutTag::NoTimeout => None,
-    };
-
     // The hyper request copies what it needs, so the Roc values can go.
-    let hyper_request = build_hyper_request((&request).into());
+    let hyper_request = build_hyper_request(&request);
     unsafe { request.decref(roc_host) };
 
-    let sent = hyper_request.map_err(Failure::Other).and_then(|request| {
-        let config = crate::tls::client_config(&trust)
-            .map_err(|failure| Failure::tls(&request_host(&request), failure))?;
-        send_streaming_at(request, idle_timeout, deadline, config)
-    });
-    let (head, body) = match sent {
-        Ok(sent) => sent,
-        Err(failure) => return streaming_err(&failure, roc_host),
+    let started = if !options.queue && crate::signals::is_pending() {
+        Err(Failure::Interrupted)
+    } else {
+        let exchange = hyper_request
+            .map_err(Failure::Other)
+            .and_then(|request| {
+                let config = crate::tls::client_config(&trust)
+                    .map_err(|failure| Failure::tls(&request_host(&request), failure))?;
+                let pool = crate::http_pool::shared();
+                Ok(Exchange::start(pool, request, config, options))
+            })
+            .unwrap_or_else(Exchange::failed);
+        resources::box_resource(exchange, roc_host)
+            .map_err(|error| Failure::Other(error.to_string()))
     };
-    let handle = match resources::box_resource(body, roc_host) {
-        Ok(handle) => handle,
-        Err(error) => return streaming_err(&Failure::Other(error.to_string()), roc_host),
-    };
-    let content_length = match head.content_length {
-        Some(length) => KnownOrUnknown {
-            payload: KnownOrUnknownPayload {
-                known: ManuallyDrop::new(length),
+    match started {
+        Ok(handle) => HostHttpStartResult {
+            payload: HostHttpStartResultPayload {
+                ok: ManuallyDrop::new(handle),
             },
-            tag: KnownOrUnknownTag::Known,
+            tag: HostHttpStartResultTag::Ok,
         },
-        None => KnownOrUnknown {
-            payload: KnownOrUnknownPayload { unknown: [] },
-            tag: KnownOrUnknownTag::Unknown,
-        },
-    };
-    let invalid_location = match head.invalid_location {
-        Some(byte) => NoneOrSome {
-            payload: NoneOrSomePayload {
-                some: ManuallyDrop::new(byte),
+        Err(failure) => HostHttpStartResult {
+            payload: HostHttpStartResultPayload {
+                err: ManuallyDrop::new(failure.to_roc(roc_host)),
             },
-            tag: NoneOrSomeTag::Some,
+            tag: HostHttpStartResultTag::Err,
         },
-        None => NoneOrSome {
-            payload: NoneOrSomePayload { none: [] },
-            tag: NoneOrSomeTag::None,
-        },
-    };
-    HostHttpSendStreamingResult {
-        payload: HostHttpSendStreamingResultPayload {
-            ok: ManuallyDrop::new(HostHttpSendStreamingOk {
-                content_length,
-                invalid_location,
-                body: handle,
-                headers: build_roc_headers(&head.headers, roc_host),
-                status: head.status,
-            }),
-        },
-        tag: HostHttpSendStreamingResultTag::Ok,
     }
 }
 
+/// # Safety
+///
+/// `handle` must be a live handle from `hosted_http_start`.
 #[no_mangle]
-pub extern "C" fn hosted_http_close_body(handle: *mut u64) {
-    let host = roc_host();
-    unsafe { resources::resource_ref::<StreamingBody>(handle) }.close(BodyState::Ended);
-    resources::release(handle, host);
+pub unsafe extern "C" fn hosted_http_pending_result(
+    handle: *mut u64,
+) -> HostHttpPendingResultResult {
+    unsafe { http_pending_result(handle, roc_host()) }
+}
+
+/// # Safety
+///
+/// As `hosted_http_pending_result`.
+unsafe fn http_pending_result(handle: *mut u64, roc_host: &RocHost) -> HostHttpPendingResultResult {
+    let exchange = unsafe { resources::resource_ref::<Exchange>(handle) };
+    let result = match exchange.result(roc_host) {
+        Ok(response) => HostHttpPendingResultResult {
+            payload: HostHttpPendingResultResultPayload {
+                ok: ManuallyDrop::new(response),
+            },
+            tag: HostHttpPendingResultResultTag::Ok,
+        },
+        Err(failure) => HostHttpPendingResultResult {
+            payload: HostHttpPendingResultResultPayload {
+                err: ManuallyDrop::new(failure.to_roc(roc_host)),
+            },
+            tag: HostHttpPendingResultResultTag::Err,
+        },
+    };
+    // Only now: this may be the last reference.
+    resources::release(handle, roc_host);
+    result
 }
 
 fn read_body_err(error: HostHttpReadBodyErr) -> HostHttpReadBodyResult {
@@ -871,7 +911,7 @@ fn read_body_failed(failure: &Failure, roc_host: &RocHost) -> HostHttpReadBodyRe
 
 /// # Safety
 ///
-/// `handle` must be a live response handle from `hosted_http_send_streaming`.
+/// `handle` must be a live response handle from `hosted_http_pending_result`.
 #[no_mangle]
 pub unsafe extern "C" fn hosted_http_read_body(
     handle: *mut u64,
@@ -899,7 +939,7 @@ pub unsafe extern "C" fn hosted_http_read_body(
             Err(ReadToEndErr::Failed(failure)) => read_body_failed(&failure, roc_host),
         },
     };
-    // Only now, outside `block_on`: this may be the last reference.
+    // Only now: this may be the last reference.
     resources::release(handle, roc_host);
     result
 }
@@ -907,11 +947,16 @@ pub unsafe extern "C" fn hosted_http_read_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::http_pool::testing::{answer, eventually, ok, Server};
+    use crate::tls::{
+        client_config,
+        testing::{server_config, LOCALHOST_PEM},
+        Reason, Trust,
+    };
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc;
     use std::thread;
-    use std::time::Duration;
 
     #[test]
     fn ring_tls_handshake_and_untrusted_certificate_rejection() {
@@ -1002,36 +1047,120 @@ mod tests {
 
         // The actual HTTP connector trusts WebPKI roots, so our test certificate
         // must fail even though the same ring implementation completed TLS above.
-        TOKIO_RUNTIME.block_on(async {
-            let client: hyper_util::client::legacy::Client<_, http_body_util::Full<bytes::Bytes>> =
-                hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
-                    .build(https_connector(crate::tls::default_config()));
-            let request = hyper::Request::builder()
-                .uri(format!("https://localhost:{}/", address.port()))
-                .body(http_body_util::Full::new(bytes::Bytes::new()))
-                .unwrap();
-            assert!(
-                tokio::time::timeout(Duration::from_secs(5), client.request(request))
-                    .await
-                    .unwrap()
-                    .is_err()
-            );
-        });
+        let sent = start(
+            Pool::leaked(1),
+            &format!("https://localhost:{}/", address.port()),
+            Options {
+                timeout: Some(Duration::from_secs(5)),
+                ..STREAM
+            },
+        );
+        assert_eq!(
+            failure_of(opened(sent)),
+            ("localhost".to_string(), Reason::UnknownIssuer)
+        );
         server.join().unwrap();
     }
 
-    fn request_args(
+    const STREAM: Options = Options {
+        collect: false,
+        idle_timeout: None,
+        timeout: None,
+        max_redirects: 0,
+        queue: false,
+    };
+    const COLLECT: Options = Options {
+        collect: true,
+        ..STREAM
+    };
+    const FIVE_SECONDS: Option<Duration> = Some(Duration::from_secs(5));
+
+    /// The options behind `send!`, `send_streaming!`, `start!` and `start_streaming!`.
+    fn entry_points(max_redirects: u64) -> [Options; 4] {
+        [(true, false), (false, false), (true, true), (false, true)].map(|(collect, queue)| {
+            Options {
+                collect,
+                queue,
+                max_redirects,
+                timeout: FIVE_SECONDS,
+                idle_timeout: None,
+            }
+        })
+    }
+
+    fn get(uri: &str) -> HyperRequest {
+        hyper::Request::get(uri).body(Full::default()).unwrap()
+    }
+
+    fn start(pool: &'static Pool, uri: &str, options: Options) -> Exchange {
+        Exchange::start(pool, get(uri), crate::tls::default_config(), options)
+    }
+
+    /// Wait for the outcome and take it out of the exchange, as `result` hands it to Roc.
+    fn opened(mut exchange: Exchange) -> Result<(Head, StreamingBody), Failure> {
+        exchange.wait()?;
+        match std::mem::replace(&mut exchange.state, State::Failed(Failure::Interrupted)) {
+            State::Whole { head, body } => Ok((head, StreamingBody::whole(body))),
+            State::Streamed { head, body, .. } => Ok((head, body.expect("not opened before"))),
+            State::Failed(failure) => Err(failure),
+            State::Running(_) => unreachable!(),
+        }
+    }
+
+    /// The status and body of the outcome.
+    fn fetched(exchange: Exchange) -> Result<(u16, Vec<u8>), Failure> {
+        let (head, mut body) = opened(exchange)?;
+        match body.read_to_end(u64::MAX) {
+            Ok(bytes) => Ok((head.status, bytes.to_vec())),
+            Err(ReadToEndErr::Failed(failure)) => Err(failure),
+            Err(ReadToEndErr::LimitExceeded) => unreachable!(),
+        }
+    }
+
+    fn open_stream(
+        uri: &str,
+        timeout_ms: u64,
+        idle_timeout: Option<Duration>,
+    ) -> Result<(Head, StreamingBody), Failure> {
+        let options = Options {
+            timeout: (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms)),
+            idle_timeout,
+            ..STREAM
+        };
+        opened(start(Pool::leaked(8), uri, options))
+    }
+
+    /// Makes a caught signal pending for the calling test until dropped.
+    struct PendingSignal;
+    impl PendingSignal {
+        fn new() -> Self {
+            crate::signals::set_test_pending(true);
+            Self
+        }
+    }
+    impl Drop for PendingSignal {
+        fn drop(&mut self) {
+            crate::signals::set_test_pending(false);
+        }
+    }
+
+    fn poll_once(mut poll: impl FnMut(&mut Context<'_>) -> Poll<()>) -> bool {
+        let _runtime = runtime::handle().enter();
+        poll(&mut Context::from_waker(std::task::Waker::noop())).is_ready()
+    }
+
+    fn roc_request(
         method: u8,
         method_ext: &str,
         uri: &str,
         headers: &[(&str, &str)],
         host: &RocHost,
-    ) -> HostHttpSendRequestArgs {
+    ) -> HostHttpStartArg0 {
         let headers: Vec<(String, String)> = headers
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect();
-        HostHttpSendRequestArgs {
+        HostHttpStartArg0 {
             timeout_ms: 0,
             body: roc_u8_list_from_slice(b"payload", host),
             headers: build_roc_headers(&headers, host),
@@ -1041,16 +1170,21 @@ mod tests {
         }
     }
 
-    fn content_types(args: HostHttpSendRequestArgs, host: &RocHost) -> Vec<String> {
-        let request = build_hyper_request((&args).into()).unwrap();
-        unsafe { args.decref(host) };
-        request
-            .headers()
-            .get_all("content-type")
-            .iter()
-            .map(|value| value.to_str().unwrap().to_string())
-            .collect()
+    /// The request built from what Roc passes.
+    fn built(
+        method: u8,
+        method_ext: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<HyperRequest, String> {
+        let host = resources::make_host();
+        let request = roc_request(method, method_ext, uri, headers, &host);
+        let built = build_hyper_request(&request);
+        unsafe { request.decref(&host) };
+        built
     }
+
+    // ---- Requests -----------------------------------------------------------
 
     // Serves one connection after consuming the request head, so closing the
     // socket cannot reset it while the client is still writing.
@@ -1072,21 +1206,6 @@ mod tests {
             handler(stream);
         });
         (uri, server)
-    }
-
-    fn get(uri: &str, timeout_ms: u64, host: &RocHost) -> HttpResult {
-        let request = hyper::Request::builder()
-            .uri(uri)
-            .body(http_body_util::Full::default())
-            .unwrap();
-        send_request(request, timeout_ms, host)
-    }
-
-    fn transport_err_tag(result: HttpResult, host: &RocHost) -> HttpTransportErrTag {
-        assert!(result.tag == HttpResultTag::Err);
-        let tag = unsafe { result.payload.err.tag };
-        unsafe { result.decref(host) };
-        tag
     }
 
     // Mirrors `to_host_method` in platform/InternalHttp.roc: the two tables can
@@ -1120,26 +1239,22 @@ mod tests {
     }
 
     #[test]
-    fn request_preserves_resolved_content_type_without_adding_defaults() {
-        let host = crate::resources::make_host();
+    fn requests_carry_the_headers_roc_resolved_and_no_default() {
         let uri = "http://example.invalid/";
-
-        let defaulted = request_args(7, "", uri, &[("Accept", "*/*")], &host);
-        assert!(content_types(defaulted, &host).is_empty());
-
-        let explicit = request_args(7, "", uri, &[("content-TYPE", "application/json")], &host);
-        assert_eq!(content_types(explicit, &host), ["application/json"]);
+        let request = built(7, "", uri, &[("Accept", "*/*")]).unwrap();
+        assert_eq!(request.headers().len(), 1);
+        let request = built(7, "", uri, &[("content-TYPE", "application/json")]).unwrap();
+        assert_eq!(request.headers()["content-type"], "application/json");
+        assert_eq!(built(2, "QUERY", uri, &[]).unwrap().method(), "QUERY");
     }
 
     #[test]
     fn unbuildable_requests_report_why() {
-        let host = crate::resources::make_host();
         let uri = "http://example.invalid/";
         let rejects = |method, method_ext, uri, headers| {
-            let args = request_args(method, method_ext, uri, headers, &host);
-            let error = build_hyper_request((&args).into()).unwrap_err();
-            unsafe { args.decref(&host) };
-            assert!(!error.is_empty());
+            assert!(!built(method, method_ext, uri, headers)
+                .unwrap_err()
+                .is_empty());
         };
         rejects(10, "", uri, &[]);
         rejects(2, "not a token", uri, &[]);
@@ -1148,117 +1263,702 @@ mod tests {
     }
 
     #[test]
-    fn redirect_header_metadata_preserves_utf8_and_reports_invalid_bytes() {
-        let mut headers = hyper::HeaderMap::new();
-        headers.append(
-            "Location",
-            hyper::header::HeaderValue::from_bytes("/caf\u{e9}".as_bytes()).unwrap(),
-        );
-        assert_eq!(invalid_location(&headers), None);
-        assert_eq!(
-            header_pairs(&headers),
-            [("location".into(), "/caf\u{e9}".into())]
-        );
-        headers.append(
-            "Location",
-            hyper::header::HeaderValue::from_bytes(b"/bad\xff").unwrap(),
-        );
-        assert_eq!(invalid_location(&headers), Some(255));
+    fn hop_by_hop_headers_are_not_sent() {
+        let mut headers = vec![
+            ("X-First", "1"),
+            ("CONNECTION", "X-Hop , x-other"),
+            ("connection", "X-Third"),
+            ("x-hop", "private"),
+            ("X-Other", "private"),
+            ("X-Third", "private"),
+            ("X-Last", "2"),
+            ("x-first", "3"),
+        ];
+        // Even one that could not be sent does no harm.
+        headers.extend(HOP_BY_HOP.map(|name| (name, "not\na value")));
+        let request = built(3, "", "http://example.invalid/", &headers).unwrap();
+        let sent: Vec<_> = request
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.to_str().unwrap()))
+            .collect();
+        assert_eq!(sent, [("x-first", "1"), ("x-first", "3"), ("x-last", "2")]);
     }
 
     #[test]
-    fn response_status_headers_and_body_reach_roc() {
-        let host = crate::resources::make_host();
-        let (uri, server) = local_server(|mut stream| {
-            stream
-                .write_all(
-                    b"HTTP/1.1 404 Not Found\r\nX-Test: yes\r\nContent-Length: 4\r\n\r\nbody",
-                )
-                .unwrap();
-        });
-
-        let result = get(&uri, 5_000, &host);
-        server.join().unwrap();
-
-        assert!(result.tag == HttpResultTag::Ok);
-        {
-            let response = unsafe { &result.payload.ok };
-            assert_eq!(response.status, 404);
-            assert_eq!(response.body.as_slice(), b"body");
-            assert!(response
-                .headers
-                .as_slice()
-                .iter()
-                .any(|header| header._0.as_str() == "x-test" && header._1.as_str() == "yes"));
+    fn every_entry_point_puts_the_same_request_on_the_wire() {
+        let server = Server::http(|_, stream| ok(stream));
+        let uri = server.uri("/path?query=1");
+        for options in entry_points(1) {
+            let request = built(7, "", &uri, &[("X-A", "b")]).unwrap();
+            let config = crate::tls::default_config();
+            let sent = Exchange::start(Pool::leaked(1), request, config, options);
+            assert_eq!(fetched(sent), Ok((200, b"ok".to_vec())));
         }
-        unsafe { result.decref(&host) };
+        for seen in server.seen() {
+            assert_eq!(
+                (seen.method.as_str(), seen.target.as_str()),
+                ("POST", "/path?query=1")
+            );
+            assert_eq!(seen.body, b"payload");
+            let mut headers = seen.headers;
+            headers.sort();
+            let host = format!("127.0.0.1:{}", server.port);
+            let expected = [("content-length", "7"), ("host", &host), ("x-a", "b")];
+            assert_eq!(
+                headers,
+                expected.map(|(n, v)| (n.to_string(), v.to_string()))
+            );
+        }
+        assert_eq!(server.seen().len(), 4);
     }
 
     #[test]
-    fn stalled_response_maps_to_timeout() {
-        let host = crate::resources::make_host();
-        let (release_tx, release_rx) = mpsc::channel::<()>();
-        let (uri, server) = local_server(move |_stream| {
-            let _ = release_rx.recv();
-        });
-
-        let result = get(&uri, 50, &host);
-        drop(release_tx);
-        server.join().unwrap();
-
-        assert!(transport_err_tag(result, &host) == HttpTransportErrTag::Timeout);
-    }
-
-    #[test]
-    fn truncated_body_maps_to_bad_body() {
-        let host = crate::resources::make_host();
+    fn a_body_that_ends_early_is_bad_and_a_refused_connection_says_so() {
         let (uri, server) = local_server(|mut stream| {
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhi")
                 .unwrap();
         });
-
-        let result = get(&uri, 5_000, &host);
+        let sent = start(Pool::leaked(1), &uri, COLLECT);
+        assert_eq!(fetched(sent), Err(Failure::BadBody));
         server.join().unwrap();
 
-        assert!(transport_err_tag(result, &host) == HttpTransportErrTag::BadBody);
+        // Nobody listens there any more.
+        for options in entry_points(0) {
+            match fetched(start(Pool::leaked(1), &uri, options)) {
+                Err(Failure::Other(message)) => {
+                    assert!(message.contains("tcp connect error"), "{message}");
+                    assert!(
+                        message.contains("os error"),
+                        "the cause is missing: {message}"
+                    );
+                }
+                other => panic!("expected a connection error, got {other:?}"),
+            }
+        }
     }
 
     #[test]
-    fn refused_connection_maps_to_other_with_a_message() {
-        let host = crate::resources::make_host();
-        // Bind then drop, so the port is known to have no listener.
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let uri = format!(
-            "http://127.0.0.1:{}/",
-            listener.local_addr().unwrap().port()
-        );
-        drop(listener);
-
-        let result = get(&uri, 5_000, &host);
-
-        assert!(result.tag == HttpResultTag::Err);
-        {
-            let error = unsafe { &result.payload.err };
-            assert!(error.tag == HttpTransportErrTag::Other);
-            assert!(!unsafe { &error.payload.other }.as_slice().is_empty());
+    fn an_error_is_described_with_its_causes_once() {
+        #[derive(Debug)]
+        struct Outer(&'static str, std::io::Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
         }
-        unsafe { result.decref(&host) };
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.1)
+            }
+        }
+        let cause = || std::io::Error::other("the cause");
+        assert_eq!(
+            describe(&Outer("it failed", cause())),
+            "it failed: the cause"
+        );
+        assert_eq!(
+            describe(&Outer("it failed: the cause", cause())),
+            "it failed: the cause"
+        );
     }
 
-    // ---- Streaming responses ------------------------------------------------
+    // ---- Exchanges ------------------------------------------------------------
 
-    fn open_stream(
-        uri: &str,
-        timeout_ms: u64,
-        idle_timeout: Option<Duration>,
-    ) -> Result<(StreamingHead, StreamingBody), Failure> {
-        let request = hyper::Request::builder()
-            .uri(uri)
-            .body(http_body_util::Full::default())
-            .unwrap();
-        send_streaming(request, timeout_ms, idle_timeout)
+    /// A server whose `/hold…` answers wait until the returned sender is dropped, and whose others
+    /// come at once.
+    fn holding_server() -> (Server, mpsc::Sender<()>) {
+        let (release, held) = mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let server = Server::http(move |seen, stream| {
+            if seen.target.starts_with("/hold") {
+                let _ = held.lock().unwrap().recv();
+            }
+            ok(stream)
+        });
+        (server, release)
     }
+
+    #[test]
+    fn a_request_finishes_while_nobody_waits() {
+        for options in entry_points(1) {
+            let server = Server::http(|seen, stream| match seen.target.as_str() {
+                "/a" => answer(stream, 302, "Location: /b\r\n", b""),
+                _ => ok(stream),
+            });
+            let mut exchange = start(Pool::leaked(1), &server.uri("/a"), options);
+            // No hosted call in between: a redirect is followed and the response taken in.
+            eventually("both hops", || server.seen().len() == 2);
+            let State::Running(task) = &exchange.state else {
+                panic!("nothing polled it");
+            };
+            eventually("the task ends", || task.is_finished());
+            assert!(poll_once(|cx| exchange.poll_ready(cx)));
+            assert_eq!(fetched(exchange), Ok((200, b"ok".to_vec())));
+        }
+    }
+
+    #[test]
+    fn poll_ready_reports_the_outcome_and_consumes_nothing() {
+        let (server, release) = holding_server();
+        let mut exchange = start(Pool::leaked(1), &server.uri("/hold"), COLLECT);
+        eventually("the request arrives", || server.seen().len() == 1);
+        assert!(!poll_once(|cx| exchange.poll_ready(cx)));
+        drop(release);
+        // The waker of the last poll is what ends this wait.
+        runtime::handle().block_on(poll_fn(|cx| exchange.poll_ready(cx)));
+        assert!(poll_once(|cx| exchange.poll_ready(cx)));
+        assert_eq!(fetched(exchange), Ok((200, b"ok".to_vec())));
+
+        let mut failed = start(Pool::leaked(1), "http://127.0.0.1:1/", COLLECT);
+        runtime::handle().block_on(poll_fn(|cx| failed.poll_ready(cx)));
+        assert!(poll_once(|cx| failed.poll_ready(cx)));
+        assert!(poll_once(
+            |cx| Exchange::failed(Failure::Timeout).poll_ready(cx)
+        ));
+    }
+
+    #[test]
+    fn background_requests_queue_in_order_and_a_request_waited_for_passes_them() {
+        let (server, release) = holding_server();
+        let pool = Pool::leaked(1);
+        let queued = |path: &str| {
+            let options = Options {
+                queue: true,
+                ..COLLECT
+            };
+            start(pool, &server.uri(path), options)
+        };
+        let holder = queued("/hold");
+        eventually("the first is sent", || server.seen().len() == 1);
+        assert!(!holder.is_queued());
+        let waiting: Vec<_> = (0..5).map(|n| queued(&format!("/{n}"))).collect();
+        let cancelled = queued("/cancelled");
+
+        // What `send!` does.
+        assert!(fetched(start(pool, &server.uri("/now"), COLLECT)).is_ok());
+        // What `response!` does for one that is queued.
+        let urgent = queued("/urgent");
+        assert!(urgent.is_queued());
+        assert!(fetched(urgent).is_ok());
+        // What `wait_any!` does.
+        let skipping = queued("/skipping");
+        skipping.skip_queue();
+        eventually("it is sent", || !skipping.is_queued());
+        assert!(fetched(skipping).is_ok());
+
+        assert!(waiting.iter().all(Exchange::is_queued));
+        assert!(cancelled.is_queued());
+        drop(cancelled);
+        drop(release);
+        eventually("the queue is empty", || server.seen().len() == 9);
+        for exchange in waiting {
+            assert!(!exchange.is_queued());
+            assert!(fetched(exchange).is_ok());
+        }
+        assert!(fetched(holder).is_ok());
+        let paths: Vec<_> = server
+            .seen()
+            .iter()
+            .map(|seen| seen.target.clone())
+            .collect();
+        let expected = [
+            "/hold",
+            "/now",
+            "/urgent",
+            "/skipping",
+            "/0",
+            "/1",
+            "/2",
+            "/3",
+            "/4",
+        ];
+        assert_eq!(paths, expected);
+        eventually("every place is free", || pool.free_slots() == 1);
+    }
+
+    #[test]
+    fn unread_streams_take_places_but_block_nothing_the_app_waits_for() {
+        const COUNT: usize = 40;
+        let server = Server::http(|seen, stream| {
+            // Far more than the sockets' buffers hold.
+            let body = vec![seen.target.len() as u8; 8_000_000];
+            answer(stream, 200, "", &body)
+        });
+        let pool = Pool::leaked(4);
+        let mut exchanges: Vec<_> = (0..COUNT)
+            .map(|_| {
+                start(
+                    pool,
+                    &server.uri("/"),
+                    Options {
+                        queue: true,
+                        ..STREAM
+                    },
+                )
+            })
+            .collect();
+        eventually("the places are taken", || server.seen().len() == 4);
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(server.seen().len(), 4);
+        assert_eq!(pool.free_slots(), 0);
+
+        // The last one first; then all are held at once, and each can still be read.
+        let last = opened(exchanges.pop().unwrap()).unwrap();
+        let mut held: Vec<_> = exchanges.into_iter().map(|e| opened(e).unwrap()).collect();
+        held.push(last);
+        for (_, body) in &mut held {
+            assert_eq!(body.read_to_end(u64::MAX).unwrap().len(), 8_000_000);
+        }
+        eventually("every place is free", || pool.free_slots() == 4);
+    }
+
+    #[test]
+    fn cancelling_closes_the_connection_and_frees_the_place() {
+        let (server, _release) = holding_server();
+        let pool = Pool::leaked(1);
+        let options = || Options {
+            queue: true,
+            ..COLLECT
+        };
+        let running = start(pool, &server.uri("/hold"), options());
+        eventually("it is sent", || server.seen().len() == 1);
+        let next = start(pool, &server.uri("/next"), options());
+        assert!(next.is_queued());
+        drop(running);
+        eventually("the next gets the place", || server.seen().len() == 2);
+        assert!(fetched(next).is_ok());
+        eventually("only the finished one is kept", || {
+            pool.idle() == 1 && pool.sockets().now() == 1 && pool.free_slots() == 1
+        });
+        assert_eq!(server.connections(), 2);
+    }
+
+    #[test]
+    fn the_timeouts_do_not_count_time_in_the_queue() {
+        const LIMIT: Duration = Duration::from_millis(400);
+        let (server, release) = holding_server();
+        let pool = Pool::leaked(1);
+        let options = |queue| Options {
+            timeout: Some(LIMIT),
+            queue,
+            ..COLLECT
+        };
+        let holder = start(
+            pool,
+            &server.uri("/hold"),
+            Options {
+                queue: true,
+                ..COLLECT
+            },
+        );
+        eventually("the first is sent", || server.seen().len() == 1);
+        let queued = start(pool, &server.uri("/queued"), options(true));
+        thread::sleep(LIMIT * 2);
+        assert!(queued.is_queued());
+        drop(release);
+        eventually("it is sent", || server.seen().len() == 2);
+        assert!(fetched(queued).is_ok());
+        assert!(fetched(holder).is_ok());
+
+        // From then on they do.
+        let (server, _release) = holding_server();
+        for queue in [false, true] {
+            let sent = start(pool, &server.uri("/hold"), options(queue));
+            assert_eq!(fetched(sent), Err(Failure::Timeout));
+        }
+        // A response that came in time is not lost by asking for it late.
+        let sent = start(pool, &server.uri("/"), options(true));
+        thread::sleep(LIMIT * 2);
+        assert!(fetched(sent).is_ok());
+    }
+
+    #[test]
+    fn one_deadline_covers_every_hop_and_the_body() {
+        // Each part takes less than the deadline, and no two fit in it.
+        const PART: Duration = Duration::from_millis(500);
+        for slow_parts in [["/a", "/b"], ["/b", "/body"], ["/a", "/body"]] {
+            let server = Server::http(move |seen, stream| {
+                let nap = |part| {
+                    if slow_parts.contains(&part) {
+                        thread::sleep(PART);
+                    }
+                };
+                nap(seen.target.as_str());
+                if seen.target == "/a" {
+                    return answer(stream, 302, "Location: /b\r\n", b"");
+                }
+                let head = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nha";
+                let sent = stream.write_all(head).and_then(|()| stream.flush());
+                nap("/body");
+                sent.is_ok() && stream.write_all(b"lf").is_ok()
+            });
+            for options in entry_points(1) {
+                let deadline = Options {
+                    timeout: Some(PART * 8 / 5),
+                    ..options
+                };
+                let mut sent = start(Pool::leaked(1), &server.uri("/a"), deadline);
+                if slow_parts == ["/a", "/b"] {
+                    // The second hop itself is cut short, before there is a body.
+                    sent.wait().unwrap();
+                    assert!(matches!(sent.state, State::Failed(Failure::Timeout)));
+                }
+                assert_eq!(fetched(sent), Err(Failure::Timeout), "{slow_parts:?}");
+            }
+            let enough = Options {
+                max_redirects: 1,
+                ..COLLECT
+            };
+            let sent = start(Pool::leaked(1), &server.uri("/a"), enough);
+            assert_eq!(fetched(sent), Ok((200, b"half".to_vec())));
+        }
+    }
+
+    #[test]
+    fn the_idle_timeout_counts_from_the_start_of_each_hop() {
+        const NAP: Duration = Duration::from_millis(400);
+        let server = Server::http(|seen, stream| {
+            thread::sleep(NAP);
+            match seen.target.as_str() {
+                "/a" => answer(stream, 302, "Location: /b\r\n", b""),
+                _ => ok(stream),
+            }
+        });
+        let get = |idle_timeout| {
+            let options = Options {
+                idle_timeout: Some(idle_timeout),
+                max_redirects: 1,
+                ..STREAM
+            };
+            fetched(start(Pool::leaked(1), &server.uri("/a"), options))
+        };
+        // Longer than one hop takes, and shorter than both.
+        assert_eq!(get(NAP * 7 / 4), Ok((200, b"ok".to_vec())));
+        assert_eq!(get(NAP / 4), Err(Failure::Timeout));
+    }
+
+    #[test]
+    fn a_signal_ends_the_wait_and_not_the_request() {
+        for options in entry_points(0) {
+            let (server, release) = holding_server();
+            let mut exchange = start(Pool::leaked(1), &server.uri("/hold"), options);
+            {
+                let _signal = PendingSignal::new();
+                assert_eq!(exchange.wait(), Err(Failure::Interrupted));
+            }
+            drop(release);
+            exchange.wait().unwrap();
+            {
+                // Also once the response is there.
+                let _signal = PendingSignal::new();
+                assert_eq!(exchange.wait(), Err(Failure::Interrupted));
+            }
+            assert_eq!(fetched(exchange), Ok((200, b"ok".to_vec())));
+            assert_eq!(server.log(), ["GET /hold 0"]);
+        }
+    }
+
+    // ---- Redirects ------------------------------------------------------------
+
+    /// What came of following redirects, from every entry point: they must agree.
+    fn follow(
+        max_redirects: u64,
+        config: Arc<rustls::ClientConfig>,
+        request: impl Fn() -> HyperRequest,
+    ) -> Result<(u16, Vec<u8>), Failure> {
+        let mut outcomes = entry_points(max_redirects).map(|options| {
+            // A pool each, so that no entry point finds the connections of another.
+            let pool = Pool::leaked(1);
+            let outcome = fetched(Exchange::start(pool, request(), config.clone(), options));
+            eventually("the place is free", || pool.free_slots() == 1);
+            outcome
+        });
+        let last = outcomes[3].clone();
+        assert!(
+            outcomes.iter_mut().all(|outcome| *outcome == last),
+            "{outcomes:?}"
+        );
+        last
+    }
+
+    fn redirect_to(status: u16, location: impl AsRef<[u8]>) -> Server {
+        let location = location.as_ref().to_vec();
+        Server::http(move |seen, stream| {
+            if seen.target != "/start" {
+                return ok(stream);
+            }
+            let mut head = format!("HTTP/1.1 {status} Moved\r\nContent-Length: 0\r\n").into_bytes();
+            head.extend(b"Location: ");
+            head.extend(&location);
+            head.extend(b"\r\n\r\n");
+            stream.write_all(&head).is_ok()
+        })
+    }
+
+    const SECRETS: [&str; 3] = ["authorization", "cookie", "proxy-authorization"];
+    const ABOUT_THE_BODY: [&str; 5] = [
+        "content-type",
+        "content-language",
+        "content-md5",
+        "digest",
+        "expect",
+    ];
+
+    /// A request with a body, credentials and headers about the body.
+    fn loaded(method: &str, uri: &str) -> HyperRequest {
+        let mut request = get(uri);
+        *request.method_mut() = method.parse().unwrap();
+        *request.body_mut() = Full::from("payload");
+        for name in SECRETS.iter().chain(&ABOUT_THE_BODY).chain(&["x-public"]) {
+            request
+                .headers_mut()
+                .insert(*name, hyper::header::HeaderValue::from_static("v"));
+        }
+        request
+    }
+
+    fn follow_once(server: &Server, method: &str) -> Vec<crate::http_pool::testing::Seen> {
+        let before = server.seen().len();
+        let config = crate::tls::default_config();
+        let uri = server.uri("/start");
+        let followed = follow(1, config, || loaded(method, &uri));
+        // A HEAD response has no body.
+        assert_eq!(followed.unwrap().0, 200);
+        server.seen()[before..].to_vec()
+    }
+
+    #[test]
+    fn a_redirect_changes_the_method_and_drops_the_body_by_status() {
+        for (status, method, next) in [
+            (301, "POST", "GET"),
+            (302, "POST", "GET"),
+            (303, "POST", "GET"),
+            (307, "POST", "POST"),
+            (308, "POST", "POST"),
+            (301, "PUT", "PUT"),
+            (302, "PUT", "PUT"),
+            (303, "PUT", "GET"),
+            (307, "PUT", "PUT"),
+            (303, "DELETE", "GET"),
+            (303, "HEAD", "HEAD"),
+            (302, "HEAD", "HEAD"),
+        ] {
+            let server = Server::http(move |seen, stream| {
+                let status = if seen.target == "/start" { status } else { 200 };
+                answer(stream, status, "Location: /next\r\n", b"")
+            });
+            for hops in follow_once(&server, method).chunks(2) {
+                let [first, second] = hops else {
+                    panic!("one request was not followed");
+                };
+                let case = format!("{status} of {method}");
+                assert_eq!((&*first.method, &*first.body), (method, &b"payload"[..]));
+                assert_eq!(second.method, next, "{case}");
+                let rewritten = method != next;
+                let body: &[u8] = if rewritten { b"" } else { b"payload" };
+                assert_eq!(second.body, body, "{case}");
+                for name in ABOUT_THE_BODY {
+                    assert_eq!(second.header(name).is_none(), rewritten, "{name} on {case}");
+                }
+                assert_eq!(second.header("content-length").is_none(), rewritten);
+                for name in SECRETS.iter().chain(&["x-public"]) {
+                    assert_eq!(second.header(name), Some("v"), "{name} on {case}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn credentials_do_not_cross_origins_nor_come_back() {
+        let home = Arc::new(std::sync::Mutex::new(String::new()));
+        let back = home.clone();
+        let other = Server::http(move |_, stream| {
+            let location = format!("Location: {}\r\n", back.lock().unwrap());
+            answer(stream, 307, &location, b"")
+        });
+        let server = redirect_to(307, other.uri("/elsewhere"));
+        *home.lock().unwrap() = server.uri("/end");
+        let config = crate::tls::default_config();
+        follow(2, config, || loaded("POST", &server.uri("/start"))).unwrap();
+
+        let (first, last): (Vec<_>, Vec<_>) = server
+            .seen()
+            .into_iter()
+            .partition(|r| r.target == "/start");
+        assert_eq!((first.len(), other.seen().len(), last.len()), (4, 4, 4));
+        for name in SECRETS {
+            assert!(first.iter().all(|r| r.header(name) == Some("v")));
+            assert!(
+                other.seen().iter().all(|r| r.header(name).is_none()),
+                "{name} leaked"
+            );
+            assert!(
+                last.iter().all(|r| r.header(name).is_none()),
+                "{name} came back"
+            );
+        }
+        for request in other.seen().iter().chain(&last) {
+            assert_eq!(request.body, b"payload");
+            assert_eq!(request.header("x-public"), Some("v"));
+            assert_eq!(request.header("content-type"), Some("v"));
+        }
+        // `Host` is that of each hop.
+        let host = format!("127.0.0.1:{}", other.port);
+        assert!(other.seen().iter().all(|r| r.header("host") == Some(&host)));
+
+        // Another name for the same server is another origin.
+        let port = server.port;
+        let renamed = redirect_to(307, format!("http://localhost:{port}/end"));
+        follow_once(&renamed, "GET");
+        assert!(server
+            .seen()
+            .iter()
+            .rev()
+            .take(4)
+            .all(|r| r.header("cookie").is_none()));
+    }
+
+    #[test]
+    fn redirects_are_followed_up_to_the_limit() {
+        // `/3` redirects three times.
+        let server = Server::http(|seen, stream| {
+            let left: u32 = seen.target[1..].parse().unwrap();
+            if left == 0 {
+                return ok(stream);
+            }
+            answer(
+                stream,
+                302,
+                &format!("Location: /{}\r\n", left - 1),
+                b"moved",
+            )
+        });
+        let config = crate::tls::default_config();
+        let get = |max| follow(max, config.clone(), || get(&server.uri("/3")));
+        // Without redirects the first response is the result, body included.
+        assert_eq!(get(0), Ok((302, b"moved".to_vec())));
+        assert_eq!(get(1), Err(Failure::RedirectLimitExceeded(1)));
+        assert_eq!(get(2), Err(Failure::RedirectLimitExceeded(2)));
+        assert_eq!(get(3), Ok((200, b"ok".to_vec())));
+        assert_eq!(get(u64::MAX), Ok((200, b"ok".to_vec())));
+        assert_eq!(server.seen().len(), 4 * (1 + 2 + 3 + 4 + 4));
+        // The hops of each of these GETs share one connection.
+        assert_eq!(server.connections(), 4 * 5);
+    }
+
+    #[test]
+    fn refused_redirects_send_nothing_more() {
+        let refused = |server: Server, max| {
+            let outcome = follow(max, crate::tls::default_config(), || {
+                get(&server.uri("/start"))
+            });
+            assert_eq!(server.seen().len(), 4, "it was followed");
+            outcome
+        };
+        let invalid = |error| Err(Failure::InvalidRedirectUrl(error));
+        for (location, error) in [
+            (&b"http://[::1"[..], ParseErr::InvalidIpv6("[::1".into())),
+            (
+                b"ftp://127.0.0.1/",
+                ParseErr::UnsupportedScheme("ftp".into()),
+            ),
+            (b"http://u:p@127.0.0.1/", ParseErr::CredentialsNotAllowed),
+            (b"/caf\xff", ParseErr::InvalidCharacter(255)),
+            (
+                b"http://h:99999999999999999999999/",
+                ParseErr::PortOutOfRange(u64::MAX),
+            ),
+        ] {
+            assert_eq!(refused(redirect_to(302, location), 1), invalid(error));
+        }
+        // Two locations are ambiguous even if they agree, and even past the limit.
+        let two = || redirect_to(302, "/a\r\nLocation: /a");
+        assert_eq!(refused(two(), 1), Err(Failure::AmbiguousRedirectLocation));
+        // None, and a status that is no redirect, are the response.
+        let without = Server::http(|_, stream| answer(stream, 302, "", b"here"));
+        assert_eq!(refused(without, 1), Ok((302, b"here".to_vec())));
+        assert_eq!(refused(redirect_to(304, "/a"), 1).unwrap().0, 304);
+        assert_eq!(refused(redirect_to(300, "/a"), 1).unwrap().0, 300);
+        assert_eq!(refused(redirect_to(201, "/a"), 1).unwrap().0, 201);
+        // Nothing is wrong with any of them when redirects are off.
+        assert_eq!(refused(two(), 0).unwrap().0, 302);
+        assert_eq!(refused(redirect_to(302, b"/caf\xff"), 0).unwrap().0, 302);
+    }
+
+    #[test]
+    fn the_checks_of_a_redirect_come_in_order() {
+        // The limit comes before the validity of the location, and after ambiguity.
+        let chain = |second: &'static str| {
+            Server::http(move |seen, stream| {
+                let location = if seen.target == "/start" {
+                    "/next"
+                } else {
+                    second
+                };
+                answer(stream, 302, &format!("Location: {location}\r\n"), b"")
+            })
+        };
+        let get = |server: Server| {
+            follow(1, crate::tls::default_config(), || {
+                get(&server.uri("/start"))
+            })
+        };
+        let limit = Err(Failure::RedirectLimitExceeded(1));
+        assert_eq!(get(chain("http://[::1")), limit);
+        assert_eq!(
+            get(chain("/a\r\nLocation: /b")),
+            Err(Failure::AmbiguousRedirectLocation)
+        );
+    }
+
+    #[test]
+    fn https_is_never_left_for_http() {
+        let plain = Server::http(|_, stream| ok(stream));
+        let location = format!("Location: {}\r\n", plain.uri("/"));
+        let secure = Server::https(move |_, stream| answer(stream, 307, &location, b""));
+        let config = client_config(&Trust::AddPem(LOCALHOST_PEM.to_vec())).unwrap();
+        let sent = follow(5, config, || get(&secure.uri("/")));
+        assert_eq!(sent, Err(Failure::InsecureRedirect));
+        assert_eq!((secure.seen().len(), plain.seen().len()), (4, 0));
+    }
+
+    #[test]
+    fn the_trust_applies_to_every_hop() {
+        let target = Arc::new(Server::https(|_, stream| ok(stream)));
+        let uri = target.uri("/end");
+        let hop = redirect_to(302, &uri);
+        let pem = client_config(&Trust::AddPem(LOCALHOST_PEM.to_vec())).unwrap();
+        let sent = follow(1, pem.clone(), || get(&hop.uri("/start")));
+        assert_eq!(sent, Ok((200, b"ok".to_vec())));
+
+        // The certificate is not trusted by default, and not for another name.
+        let by_address = redirect_to(302, uri.replace("localhost", "127.0.0.1"));
+        for (hop, config, host, reason) in [
+            (
+                &hop,
+                crate::tls::default_config(),
+                "localhost",
+                Reason::UnknownIssuer,
+            ),
+            (&by_address, pem, "127.0.0.1", Reason::NameMismatch),
+        ] {
+            match follow(1, config, || get(&hop.uri("/start"))) {
+                Err(Failure::Tls {
+                    host: failed,
+                    reason: why,
+                    ..
+                }) => {
+                    assert_eq!((failed.as_str(), why), (host, reason));
+                }
+                other => panic!("expected a TLS failure, got {other:?}"),
+            }
+        }
+        assert_eq!(target.seen().len(), 4);
+    }
+
+    // ---- Response bodies ------------------------------------------------------
 
     /// An idle timeout for tests that wait for it to expire. Long enough that
     /// a loaded machine still delivers a local response inside it.
@@ -1387,9 +2087,6 @@ mod tests {
             // Nothing more until the client has looked at the head.
             send_rest_rx.recv().unwrap();
             stream.write_all(&sent[10..]).unwrap();
-            // The connection is released at the end of the body, not when the
-            // response is dropped: the test still holds it below.
-            assert!(peer_closed(&mut stream));
         });
 
         let (head, mut stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
@@ -1422,7 +2119,6 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
                 .unwrap();
             stream.write_all(&wire).unwrap();
-            assert!(peer_closed(&mut stream));
         });
 
         let (head, mut stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
@@ -1493,7 +2189,7 @@ mod tests {
     #[test]
     fn an_expired_wait_does_not_poll_ready_io() {
         let mut polled = false;
-        let result = TOKIO_RUNTIME.block_on(await_io(Some(Instant::now()), async {
+        let result = runtime::handle().block_on(await_io(Some(Instant::now()), async {
             polled = true;
         }));
         assert_eq!(result, Err(Failure::Timeout));
@@ -1501,44 +2197,7 @@ mod tests {
     }
 
     #[test]
-    fn interruption_precedes_timeout_and_sends_nothing() {
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                crate::signals::set_test_pending(false);
-            }
-        }
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let uri = format!("http://{}/", listener.local_addr().unwrap());
-        let _reset = Reset;
-        crate::signals::set_test_pending(true);
-        let mut polled = false;
-        let result = TOKIO_RUNTIME.block_on(await_io(Some(Instant::now()), async {
-            polled = true;
-        }));
-        assert_eq!(result, Err(Failure::Interrupted));
-        assert!(!polled);
-        assert_eq!(
-            open_stream(&uri, 1, Some(Duration::ZERO)).err(),
-            Some(Failure::Interrupted)
-        );
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock
-        );
-        let host = crate::resources::make_host();
-        assert!(transport_err_tag(get(&uri, 1, &host), &host) == HttpTransportErrTag::Interrupted);
-    }
-
-    #[test]
     fn interrupted_body_reads_keep_the_cursor_and_collected_prefix() {
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                crate::signals::set_test_pending(false);
-            }
-        }
         let (resume_tx, resume_rx) = mpsc::channel::<()>();
         let (uri, server) = local_server(move |mut stream| {
             stream
@@ -1553,8 +2212,7 @@ mod tests {
             Err(ReadToEndErr::Failed(Failure::Timeout))
         );
         assert_eq!(&stream.pending[..], b"half");
-        let reset = Reset;
-        crate::signals::set_test_pending(true);
+        let signal = PendingSignal::new();
         assert_eq!(stream.read_chunk(), Err(Failure::Interrupted));
         assert_eq!(
             stream.read_to_end(u64::MAX),
@@ -1562,7 +2220,7 @@ mod tests {
         );
         assert_eq!(&stream.pending[..], b"half");
         assert!(matches!(stream.state, BodyState::Open(_)));
-        drop(reset);
+        drop(signal);
         resume_tx.send(()).unwrap();
         assert_eq!(&stream.read_to_end(u64::MAX).unwrap()[..], b"halftime");
         server.join().unwrap();
@@ -1737,20 +2395,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn failing_to_connect_reports_why() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let uri = format!(
-            "http://127.0.0.1:{}/",
-            listener.local_addr().unwrap().port()
-        );
-        drop(listener);
-        match open_stream(&uri, 5_000, Some(Duration::from_secs(5))).err() {
-            Some(Failure::Other(message)) => assert!(!message.is_empty()),
-            other => panic!("expected a connection error, got {other:?}"),
-        }
-    }
-
     // Both ways of giving a body up before its end must close the socket
     // without another hosted call: dropping the resource directly, and
     // releasing the last reference to its handle through the allocator.
@@ -1783,134 +2427,131 @@ mod tests {
         }
     }
 
-    /// The bytes a client puts on the wire for one request.
-    fn captured_request(send: impl FnOnce(&str)) -> String {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut byte = [0u8; 1];
-            // The head, then the seven-byte body `request_args` sends.
-            while !request.ends_with(b"\r\n\r\npayload") && stream.read(&mut byte).unwrap() == 1 {
-                request.push(byte[0]);
-            }
+    #[test]
+    fn a_body_is_ready_for_a_chunk_its_end_a_failure_and_the_deadline() {
+        let (resume_tx, resume_rx) = mpsc::channel::<()>();
+        let (uri, server) = local_server(move |mut stream| {
             stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
                 .unwrap();
-            String::from_utf8(request)
-                .unwrap()
-                .replace(&port.to_string(), "PORT")
+            for part in [b"ab", b"cd"] {
+                resume_rx.recv().unwrap();
+                stream.write_all(part).unwrap();
+            }
         });
-        send(&format!("http://127.0.0.1:{port}/path?query=1"));
-        server.join().unwrap()
+        let (_, mut body) = open_stream(&uri, 0, None).unwrap();
+        assert!(!poll_once(|cx| body.poll_ready(cx)));
+        let ready = |body: &mut StreamingBody| {
+            runtime::handle().block_on(poll_fn(|cx| body.poll_ready(cx)));
+            // It stays ready, and says so without the network.
+            assert!(poll_once(|cx| body.poll_ready(cx)));
+        };
+        for part in [b"ab", b"cd"] {
+            resume_tx.send(()).unwrap();
+            ready(&mut body);
+            assert_eq!(body.read_chunk().unwrap().unwrap(), &part[..]);
+        }
+        ready(&mut body);
+        assert!(matches!(body.state, BodyState::Ended));
+        assert_eq!(body.read_chunk(), Ok(None));
+        server.join().unwrap();
+
+        // A failure, which the read then reports, after the bytes before it.
+        let (uri, server) = local_server(|mut stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab")
+                .unwrap();
+        });
+        let (_, mut body) = open_stream(&uri, 0, None).unwrap();
+        server.join().unwrap();
+        ready(&mut body);
+        assert_eq!(body.read_chunk().unwrap().unwrap(), "ab");
+        ready(&mut body);
+        assert_eq!(body.read_chunk(), Err(Failure::BadBody));
+
+        // The deadline, for which the waiter needs a timer.
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (uri, server) = local_server(move |mut stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+                .unwrap();
+            let _ = release_rx.recv();
+        });
+        let (_, mut body) = open_stream(&uri, 300, None).unwrap();
+        assert!(!poll_once(|cx| body.poll_ready(cx)));
+        let deadline = body.deadline().unwrap();
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        ready(&mut body);
+        assert_eq!(body.read_chunk(), Err(Failure::Timeout));
+        assert_eq!(body.deadline(), None);
+        drop(release_tx);
+        server.join().unwrap();
+        assert!(poll_once(
+            |cx| StreamingBody::whole(Bytes::new()).poll_ready(cx)
+        ));
     }
 
+    // ---- `wait_any!` ---------------------------------------------------------
+
     #[test]
-    fn streaming_sends_the_same_request_as_send() {
-        let host = crate::resources::make_host();
-        let build = |uri: &str, headers: &[(&str, &str)]| {
-            let args = request_args(7, "", uri, headers, &host);
-            let request = build_hyper_request((&args).into()).unwrap();
-            unsafe { args.decref(&host) };
-            request
+    fn a_wait_for_queued_requests_alone_sends_the_first() {
+        use crate::wait::testing::first_of;
+        const SHORT: Duration = Duration::from_millis(100);
+        const LONG: Duration = Duration::from_secs(10);
+        let host = resources::make_host();
+        let (server, release) = holding_server();
+        let pool = Pool::leaked(1);
+        let queued = |path: &str| {
+            let options = Options {
+                queue: true,
+                ..COLLECT
+            };
+            resources::box_resource(start(pool, &server.uri(path), options), &host).unwrap()
         };
-        for headers in [
-            &[][..],
-            &[("Content-Type", "application/json"), ("X-A", "b")],
-        ] {
-            let buffered = captured_request(|uri| {
-                let result = send_request(build(uri, headers), 5_000, &host);
-                assert!(result.tag == HttpResultTag::Ok);
-                unsafe { result.decref(&host) };
-            });
-            let streamed = captured_request(|uri| {
-                let (head, mut stream) =
-                    send_streaming(build(uri, headers), 5_000, Some(Duration::from_secs(5)))
-                        .unwrap();
-                assert_eq!(head.status, 200);
-                assert_eq!(stream.read_chunk(), Ok(None));
-            });
-            assert_eq!(streamed, buffered);
-            assert!(buffered.starts_with("POST /path?query=1 HTTP/1.1\r\n"));
-            assert!(buffered.ends_with("\r\n\r\npayload"));
-            assert!(!buffered
-                .to_ascii_lowercase()
-                .contains("content-type: text/plain\r\n"));
+        let holder = queued("/hold");
+        eventually("the first is sent", || server.seen().len() == 1);
+        let (a, b) = (queued("/a"), queued("/b"));
+        // One of these is under way, so the others keep their turn.
+        assert_eq!(first_of(&[a, holder, b], &[], SHORT), 3);
+        assert_eq!(server.seen().len(), 1);
+        // These would wait for a request that is not in the list.
+        assert_eq!(first_of(&[b, a], &[], LONG), 0);
+        assert_eq!(first_of(&[a], &[], LONG), 0);
+        let paths: Vec<_> = server
+            .seen()
+            .iter()
+            .map(|seen| seen.target.clone())
+            .collect();
+        assert_eq!(paths, ["/hold", "/b", "/a"]);
+        drop(release);
+        for request in [holder, a, b] {
+            resources::release(request, &host);
         }
     }
 
-    // The two argument shapes the glue generates for the request record must
-    // stay field-for-field the same, since one builder reads both.
     #[test]
-    fn both_request_records_build_the_same_request() {
-        let host = crate::resources::make_host();
-        let args = request_args(2, "QUERY", "http://example.invalid/x", &[("A", "b")], &host);
-        let record = HostHttpSendStreamingArg0 {
-            timeout_ms: args.timeout_ms,
-            body: args.body,
-            headers: args.headers,
-            method_ext: args.method_ext,
-            uri: args.uri,
-            method: args.method,
-        };
-        let from_args = build_hyper_request((&args).into()).unwrap();
-        let from_record = build_hyper_request((&record).into()).unwrap();
-        assert_eq!(from_args.method(), from_record.method());
-        assert_eq!(from_args.method().as_str(), "QUERY");
-        assert_eq!(from_args.uri(), from_record.uri());
-        assert_eq!(from_args.headers(), from_record.headers());
-        // `record` shares the Roc values with `args`; release them once.
-        unsafe { args.decref(&host) };
-    }
-
-    // Guards the shape of `TOKIO_RUNTIME`: a thread that used it must be able to
-    // exit while the blocking pool still holds work. An owned runtime blocks in
-    // `Drop` until every pool thread acknowledges the shutdown, which is the
-    // Windows exit hang described above the static. A blocking task held until
-    // after the join stands in for a pool thread that cannot acknowledge.
-    //
-    // This only covers the declaration; the exit path itself is covered by the
-    // `http-client` run cases in scripts/test_spec.json, which reach the test
-    // server by host name and so actually put work on the blocking pool.
-    #[test]
-    fn thread_exit_does_not_wait_for_the_blocking_pool() {
-        // Generous: the passing case finishes in microseconds. This only has to
-        // be shorter than a hang, which never ends.
-        const EXIT_BUDGET: Duration = Duration::from_secs(5);
-
+    fn a_wait_ends_at_the_deadline_of_a_body() {
+        use crate::wait::testing::first_of;
+        let host = resources::make_host();
         let (release_tx, release_rx) = mpsc::channel::<()>();
-        let user = thread::spawn(move || {
-            TOKIO_RUNTIME.spawn_blocking(move || {
-                let _ = release_rx.recv();
-            });
+        let (uri, server) = local_server(move |mut stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+                .unwrap();
+            let _ = release_rx.recv();
         });
-
-        let (exited_tx, exited_rx) = mpsc::channel::<()>();
-        let watcher = thread::spawn(move || {
-            let _ = user.join();
-            let _ = exited_tx.send(());
-        });
-
-        let exited = exited_rx.recv_timeout(EXIT_BUDGET).is_ok();
-        // Release the pool before asserting, so a failure unwinds instead of
-        // leaving `user` parked in `Drop` and `watcher` joined to it forever.
+        let (_, body) = open_stream(&uri, 300, None).unwrap();
+        let deadline = body.deadline().unwrap();
+        let body = resources::box_resource(body, &host).unwrap();
+        assert_eq!(first_of(&[], &[body], Duration::from_millis(20)), 1);
+        assert_eq!(first_of(&[], &[body], Duration::from_secs(10)), 0);
+        assert!(Instant::now() >= deadline);
+        resources::release(body, &host);
         drop(release_tx);
-        watcher.join().expect("watcher thread panicked");
-
-        assert!(
-            exited,
-            "a thread that used the HTTP runtime hung on exit while a blocking task was running"
-        );
+        server.join().unwrap();
     }
 
     // ---- TLS trust -----------------------------------------------------------
-
-    use crate::tls::{
-        client_config,
-        testing::{server_config, LOCALHOST_PEM},
-        Reason, Trust,
-    };
 
     /// An HTTPS server for one connection, bound to `host`. It answers any
     /// request with `200` and `ok`. A client that rejects the certificate ends
@@ -1945,23 +2586,16 @@ mod tests {
         (port, server)
     }
 
-    fn https_request(host: &str, port: u16) -> HyperRequest {
-        hyper::Request::builder()
-            .uri(format!("https://{host}:{port}/"))
-            .body(http_body_util::Full::default())
-            .unwrap()
-    }
-
     /// Send one request with `trust` to a fresh HTTPS server at `host`.
-    fn https_get(host: &str, trust: &Trust) -> Result<(StreamingHead, StreamingBody), Failure> {
+    fn https_get(host: &str, trust: &Trust) -> Result<(Head, StreamingBody), Failure> {
         let (port, server) = https_server(host);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let sent = send_streaming_at(
-            https_request(host, port),
-            None,
-            Some(deadline),
-            client_config(trust).unwrap(),
-        );
+        let options = Options {
+            timeout: Some(Duration::from_secs(10)),
+            ..STREAM
+        };
+        let request = get(&format!("https://{host}:{port}/"));
+        let config = client_config(trust).unwrap();
+        let sent = opened(Exchange::start(Pool::leaked(1), request, config, options));
         // A rejected certificate may leave the server without a request to read.
         let sent = sent.map(|(head, mut body)| {
             assert_eq!(drain(&mut body), b"ok");
@@ -1972,7 +2606,7 @@ mod tests {
     }
 
     /// The host and reason of a failed handshake.
-    fn failure_of(result: Result<(StreamingHead, StreamingBody), Failure>) -> (String, Reason) {
+    fn failure_of(result: Result<(Head, StreamingBody), Failure>) -> (String, Reason) {
         match result {
             Err(Failure::Tls { host, reason, .. }) => (host, reason),
             Err(Failure::Other(message)) => panic!("expected a TLS failure, got Other({message})"),
@@ -2021,7 +2655,7 @@ mod tests {
             detail: "certificate expired".into(),
         }
         .to_roc(&host);
-        assert_eq!(error.tag, HttpTransportErrTag::TlsErr);
+        assert_eq!(error.tag, HttpErrTag::TlsErr);
         let tls_err = unsafe { ManuallyDrop::into_inner(error.payload.tls_err) };
         assert_eq!(tls_err.host.as_str(), "::1");
         assert_eq!(tls_err.reason, TlsReason::Expired);
@@ -2032,7 +2666,7 @@ mod tests {
         }
 
         let error = Failure::BadPem("no CERTIFICATE section found".into()).to_roc(&host);
-        assert_eq!(error.tag, HttpTransportErrTag::BadPem);
+        assert_eq!(error.tag, HttpErrTag::BadPem);
         let message = unsafe { ManuallyDrop::into_inner(error.payload.bad_pem) };
         assert_eq!(message.as_str(), "no CERTIFICATE section found");
         unsafe { message.decref(&host) };
@@ -2043,104 +2677,220 @@ mod tests {
         assert_eq!(request_host(&request("https://localhost/")), "localhost");
     }
 
-    /// Call `http_send_streaming` with a GET of `uri` and no timeouts.
-    fn hosted_get(uri: &str, trust: Trust, host: &RocHost) -> HostHttpSendStreamingResult {
-        let request = HostHttpSendStreamingArg0 {
-            timeout_ms: 0,
-            body: roc_u8_list_from_slice(b"", host),
-            headers: build_roc_headers(&[], host),
-            method_ext: RocStr::from_str("", host),
-            uri: RocStr::from_str(uri, host),
-            method: 3,
-        };
-        let trust = match trust {
-            Trust::AddPem(pem) => AddPemOrDangerAcceptInvalidCertsOrDefault {
-                payload: AddPemOrDangerAcceptInvalidCertsOrDefaultPayload {
+    #[test]
+    fn redirect_failures_cross_with_their_payloads() {
+        let host = resources::make_host();
+        let limit = Failure::RedirectLimitExceeded(7).to_roc(&host);
+        assert_eq!(limit.tag, HttpErrTag::RedirectLimitExceeded);
+        assert_eq!(unsafe { *limit.payload.redirect_limit_exceeded }, 7);
+        let invalid = Failure::InvalidRedirectUrl(ParseErr::PortOutOfRange(70_000)).to_roc(&host);
+        assert_eq!(invalid.tag, HttpErrTag::InvalidRedirectUrl);
+        let url = unsafe { &invalid.payload.invalid_redirect_url };
+        assert_eq!(unsafe { *url.payload.port_out_of_range }, 70_000);
+        for (failure, tag) in [
+            (
+                Failure::AmbiguousRedirectLocation,
+                HttpErrTag::AmbiguousRedirectLocation,
+            ),
+            (Failure::InsecureRedirect, HttpErrTag::InsecureRedirect),
+        ] {
+            assert_eq!(failure.to_roc(&host).tag, tag);
+        }
+    }
+
+    // ---- Hosted functions -----------------------------------------------------
+
+    /// Call `http_start` with a GET of `uri` and no timeouts.
+    fn hosted_start(
+        uri: &str,
+        body: CollectOrStream,
+        queue: bool,
+        trust: Trust,
+        host: &RocHost,
+    ) -> HostHttpStartResult {
+        type TrustTag = AddPemOrDangerAcceptInvalidCertsOrDefaultTag;
+        type TrustPayload = AddPemOrDangerAcceptInvalidCertsOrDefaultPayload;
+        let (tag, payload) = match trust {
+            Trust::AddPem(pem) => (
+                TrustTag::AddPem,
+                TrustPayload {
                     add_pem: ManuallyDrop::new(roc_u8_list_from_slice(&pem, host)),
                 },
-                tag: AddPemOrDangerAcceptInvalidCertsOrDefaultTag::AddPem,
-            },
-            Trust::DangerAcceptInvalidCerts => AddPemOrDangerAcceptInvalidCertsOrDefault {
-                payload: AddPemOrDangerAcceptInvalidCertsOrDefaultPayload {
+            ),
+            Trust::DangerAcceptInvalidCerts => (
+                TrustTag::DangerAcceptInvalidCerts,
+                TrustPayload {
                     danger_accept_invalid_certs: [],
                 },
-                tag: AddPemOrDangerAcceptInvalidCertsOrDefaultTag::DangerAcceptInvalidCerts,
-            },
-            Trust::Default => AddPemOrDangerAcceptInvalidCertsOrDefault {
-                payload: AddPemOrDangerAcceptInvalidCertsOrDefaultPayload { default: [] },
-                tag: AddPemOrDangerAcceptInvalidCertsOrDefaultTag::Default,
-            },
+            ),
+            Trust::Default => (TrustTag::Default, TrustPayload { default: [] }),
         };
-        http_send_streaming(
-            request,
-            AfterOrNoTimeout {
-                payload: AfterOrNoTimeoutPayload { no_timeout: [] },
-                tag: AfterOrNoTimeoutTag::NoTimeout,
+        http_start(
+            roc_request(3, "", uri, &[], host),
+            HostHttpStartArg1 {
+                idle_timeout: AfterOrNoTimeout {
+                    payload: AfterOrNoTimeoutPayload { no_timeout: [] },
+                    tag: AfterOrNoTimeoutTag::NoTimeout,
+                },
+                max_redirects: 0,
+                trust: AddPemOrDangerAcceptInvalidCertsOrDefault { payload, tag },
+                body,
+                queue,
             },
-            AtOrNoTimeout {
-                payload: AtOrNoTimeoutPayload { no_timeout: [] },
-                tag: AtOrNoTimeoutTag::NoTimeout,
-            },
-            trust,
             host,
         )
     }
 
-    /// The tag of a failed send, and for `TlsErr` its host and reason, releasing the result.
-    fn hosted_err(
-        result: HostHttpSendStreamingResult,
+    fn started(result: HostHttpStartResult) -> *mut u64 {
+        assert_eq!(result.tag, HostHttpStartResultTag::Ok);
+        unsafe { *result.payload.ok }
+    }
+
+    /// The outcome of `handle`, keeping the caller's reference to it.
+    fn hosted_result(
+        handle: *mut u64,
         host: &RocHost,
-    ) -> (HttpTransportErrTag, Option<(String, TlsReason)>) {
-        assert_eq!(result.tag, HostHttpSendStreamingResultTag::Err);
-        let error = unsafe { result.borrow_payload_err_unchecked() };
-        let tls = (error.tag == HttpTransportErrTag::TlsErr).then(|| {
-            let tls_err = unsafe { &error.payload.tls_err };
-            (tls_err.host.as_str().to_string(), tls_err.reason)
+    ) -> Result<HostHttpPendingResultOk, HttpErrTag> {
+        unsafe { incref_box(handle.cast(), 1) };
+        let result = unsafe { http_pending_result(handle, host) };
+        match result.tag {
+            HostHttpPendingResultResultTag::Ok => Ok(unsafe { *result.payload.ok }),
+            HostHttpPendingResultResultTag::Err => {
+                let tag = unsafe { result.payload.err.tag };
+                unsafe { result.decref(host) };
+                Err(tag)
+            }
+        }
+    }
+
+    fn body_of(response: &HostHttpPendingResultOk) -> &'static mut StreamingBody {
+        unsafe { resources::resource_ref::<StreamingBody>(response.body) }
+    }
+
+    #[test]
+    fn a_whole_response_can_be_asked_for_again() {
+        let host = resources::make_host();
+        let server = Server::http(|_, stream| answer(stream, 404, "X-Test: yes\r\n", b"body"));
+        for queue in [false, true] {
+            let uri = server.uri("/");
+            let started_result =
+                hosted_start(&uri, CollectOrStream::Collect, queue, Trust::Default, &host);
+            let handle = started(started_result);
+            for _ in 0..2 {
+                let response = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
+                assert_eq!(response.status, 404);
+                assert_eq!(unsafe { *response.content_length.payload.known }, 4);
+                let headers = response.headers.as_slice();
+                assert!(headers
+                    .iter()
+                    .any(|header| header._0.as_str() == "x-test" && header._1.as_str() == "yes"));
+                assert_eq!(body_of(&response).read_to_end(u64::MAX).unwrap(), "body");
+                unsafe { response.decref(&host) };
+            }
+            resources::release(handle, &host);
+        }
+        assert_eq!(server.seen().len(), 2);
+    }
+
+    #[test]
+    fn a_streamed_response_is_one_body_that_outlives_the_request() {
+        let host = resources::make_host();
+        let (uri, server) = local_server(|mut stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\npart")
+                .unwrap();
+            assert!(peer_closed(&mut stream));
         });
-        let tag = error.tag;
-        unsafe { result.decref(host) };
-        (tag, tls)
+        let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Default, &host);
+        let handle = started(start);
+        let first = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
+        let second = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(first.body, second.body);
+        // Neither the request nor the first copy is what keeps it open.
+        resources::release(handle, &host);
+        unsafe { first.decref(&host) };
+        assert_eq!(body_of(&second).read_chunk().unwrap().unwrap(), "part");
+        assert!(matches!(body_of(&second).state, BodyState::Open(_)));
+        unsafe { second.decref(&host) };
+        server.join().unwrap();
+
+        // A response nobody asked for goes with the request.
+        let (uri, server) = local_server(|mut stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\npart")
+                .unwrap();
+            assert!(peer_closed(&mut stream));
+        });
+        let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Default, &host);
+        let handle = started(start);
+        let exchange = unsafe { resources::resource_ref::<Exchange>(handle) };
+        runtime::handle().block_on(poll_fn(|cx| exchange.poll_ready(cx)));
+        resources::release(handle, &host);
+        server.join().unwrap();
     }
 
     #[test]
-    fn hosted_send_streaming_applies_the_trust_it_is_given() {
-        let host = crate::resources::make_host();
-        let (port, server) = https_server("localhost");
-        let uri = format!("https://localhost:{port}/");
-        let result = hosted_get(&uri, Trust::AddPem(LOCALHOST_PEM.to_vec()), &host);
-        assert_eq!(result.tag, HostHttpSendStreamingResultTag::Ok);
-        assert_eq!(unsafe { result.borrow_payload_ok_unchecked() }.status, 200);
-        unsafe { result.decref(&host) };
-        server.join().unwrap();
+    fn a_pending_signal_stops_a_blocking_send_before_it_starts() {
+        let host = resources::make_host();
+        let server = Server::http(|_, stream| ok(stream));
+        let uri = server.uri("/");
+        let signal = PendingSignal::new();
+        let blocking = hosted_start(&uri, CollectOrStream::Collect, false, Trust::Default, &host);
+        assert_eq!(blocking.tag, HostHttpStartResultTag::Err);
+        assert_eq!(unsafe { blocking.payload.err.tag }, HttpErrTag::Interrupted);
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(server.connections(), 0);
 
-        let (port, server) = https_server("localhost");
-        let uri = format!("https://localhost:{port}/");
+        // `start!` sends, and only its wait is interrupted.
+        let start = hosted_start(&uri, CollectOrStream::Collect, true, Trust::Default, &host);
+        let handle = started(start);
         assert_eq!(
-            hosted_err(hosted_get(&uri, Trust::Default, &host), &host),
+            hosted_result(handle, &host).err(),
+            Some(HttpErrTag::Interrupted)
+        );
+        drop(signal);
+        let response = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
+        unsafe { response.decref(&host) };
+        resources::release(handle, &host);
+        assert_eq!(server.log(), ["GET / 0"]);
+    }
+
+    #[test]
+    fn the_trust_reaches_the_connection_and_a_bad_pem_reaches_none() {
+        let host = resources::make_host();
+        let server = Server::https(|_, stream| ok(stream));
+        let pem = || Trust::AddPem(LOCALHOST_PEM.to_vec());
+        let bad = || Trust::AddPem(b"not a certificate".to_vec());
+        // The PEM is reported for plain HTTP too, so a bad CA file does not hide behind it.
+        for (uri, trust, expected) in [
+            (server.uri("/"), pem(), None),
+            (server.uri("/"), Trust::Default, Some(HttpErrTag::TlsErr)),
+            (server.uri("/"), bad(), Some(HttpErrTag::BadPem)),
             (
-                HttpTransportErrTag::TlsErr,
-                Some(("localhost".to_string(), TlsReason::UnknownIssuer))
-            )
-        );
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn unusable_pem_fails_before_any_connection() {
-        // Nothing listens here, and the URL is plain HTTP: the PEM is still
-        // reported, so a bad CA file does not hide behind an `http://` setup.
-        let host = crate::resources::make_host();
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
-        let result = hosted_get(
-            &format!("http://127.0.0.1:{port}/"),
-            Trust::AddPem(b"not a certificate".to_vec()),
-            &host,
-        );
-        assert_eq!(
-            hosted_err(result, &host),
-            (HttpTransportErrTag::BadPem, None)
-        );
+                "http://127.0.0.1:1/".into(),
+                bad(),
+                Some(HttpErrTag::BadPem),
+            ),
+        ] {
+            for queue in [false, true] {
+                let connections = server.connections();
+                let trust = trust.clone();
+                let start = hosted_start(&uri, CollectOrStream::Stream, queue, trust, &host);
+                let handle = started(start);
+                for _ in 0..2 {
+                    match hosted_result(handle, &host) {
+                        Ok(response) => {
+                            assert_eq!((response.status, expected), (200, None));
+                            unsafe { response.decref(&host) };
+                        }
+                        Err(tag) => assert_eq!(Some(tag), expected),
+                    }
+                }
+                resources::release(handle, &host);
+                if expected == Some(HttpErrTag::BadPem) {
+                    assert_eq!(server.connections(), connections);
+                }
+            }
+        }
     }
 }

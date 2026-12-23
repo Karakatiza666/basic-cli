@@ -11,7 +11,7 @@ platform ""
 		## error to stderr) on any other `Err`.
 		main! : List(OsStr) => Try({}, [Exit(I32), Interrupted, ..])
 	}
-	exposes [Cmd, Duration, Env, File, Http, IOErr, Locale, Monotonic, OsStr, Path, Random, Signal, Sleep, Sqlite, Stderr, Stdin, Stdout, System, Tcp, Tls, Tty, UnixSocket, Url, Utc]
+	exposes [Cmd, Duration, Env, File, Http, IOErr, Locale, Monotonic, OsStr, Path, Random, Signal, Sleep, Sqlite, Stderr, Stdin, Stdout, System, Tcp, Tls, Tty, UnixSocket, Url, Utc, Wait]
 	packages {
 		# HTTP data types (Method, Request, Response) come from the shared
 		# roc-lang/http package so apps and other packages using it see the same
@@ -72,10 +72,9 @@ platform ""
 		"hosted_file_writer_flush": Host.file_writer_flush!,
 		"hosted_file_writer_write_bytes": Host.file_writer_write_bytes!,
 		"hosted_file_writer_write_utf8": Host.file_writer_write_utf8!,
-		"hosted_http_close_body": Host.http_close_body!,
+		"hosted_http_pending_result": Host.http_pending_result!,
 		"hosted_http_read_body": Host.http_read_body!,
-		"hosted_http_send_request": Host.http_send_request!,
-		"hosted_http_send_streaming": Host.http_send_streaming!,
+		"hosted_http_start": Host.http_start!,
 		"hosted_locale_all": Host.locale_all!,
 		"hosted_locale_get": Host.locale_get!,
 		"hosted_monotonic_now": Host.monotonic_now!,
@@ -134,6 +133,7 @@ platform ""
 		"hosted_unix_socket_read_up_to": Host.unix_socket_read_up_to!,
 		"hosted_unix_socket_write": Host.unix_socket_write!,
 		"hosted_utc_now": Host.utc_now!,
+		"hosted_wait_any": Host.wait_any!,
 	}
 	targets: {
 		inputs_dir: "targets/",
@@ -170,6 +170,7 @@ import Tty
 import UnixSocket
 import Url
 import Utc
+import Wait
 
 ## The native host removes the invocation name (`argv[0]`) before calling this
 ## function. Applications can read that value separately with `Env.program_name!`.

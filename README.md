@@ -7,7 +7,7 @@
 
 A Roc [platform](https://github.com/roc-lang/roc/wiki/Roc-concepts-explained#platform) for command-line programs.
 
-`basic-cli` provides filesystem, process, terminal, networking (HTTP, TCP/TLS, Unix sockets), SQLite, environment, random, locale, and clock effects for native CLI apps.
+`basic-cli` provides filesystem, process, terminal, networking (HTTP with concurrent requests and connection reuse, TCP/TLS, Unix sockets), SQLite, environment, random, locale, and clock effects for native CLI apps.
 
 ## Supported targets
 

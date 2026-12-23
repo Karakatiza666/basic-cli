@@ -86,6 +86,12 @@ async fn handle_request(req: Request<Incoming>) -> Result<Response<BoxBody>, Gen
     if req.uri().path().starts_with("/redirect/") {
         return handle_redirect(req).await;
     }
+    // Answers only after the given number of milliseconds, as a server does
+    // with a long-running request. Used by tests/http-start.roc.
+    if let Some(ms) = req.uri().path().strip_prefix("/delay/") {
+        tokio::time::sleep(Duration::from_millis(ms.parse()?)).await;
+        return Ok(Response::new(full(format!("waited {ms} ms"))));
+    }
     let response = match (req.method(), req.uri().path()) {
         (&Method::GET, "/utf8test") => {
             // UTF-8 encoded "Hello utf8"
@@ -132,6 +138,16 @@ async fn handle_request(req: Request<Incoming>) -> Result<Response<BoxBody>, Gen
             .body(parts([
                 Part::Data(Bytes::from_static(b"one,")),
                 Part::Pause(Duration::from_secs(1)),
+                Part::Data(Bytes::from_static(b"two")),
+            ]))?,
+        // Goes quiet for a minute in the middle of the body, which is longer
+        // than any test waits. Used by tests/wait.roc.
+        (&Method::GET, "/stream/stalled") => Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(parts([
+                Part::Data(Bytes::from_static(b"one,")),
+                Part::Pause(Duration::from_secs(60)),
                 Part::Data(Bytes::from_static(b"two")),
             ]))?,
         // Sends 70,000 bytes, then drops the connection mid-body.

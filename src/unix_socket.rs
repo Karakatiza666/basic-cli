@@ -1,11 +1,12 @@
 //! Native pathname AF_UNIX stream sockets on Unix and Windows 10 1803+.
 //! The socket pathname is never removed implicitly.
 use crate::roc_platform_abi::*;
-use crate::socket::{Deadline, ReadUntilError};
+use crate::socket::{Deadline, ListeningSocket, ReadUntilError};
 use crate::{roc_host, roc_u8_list_from_slice};
 use core::mem::ManuallyDrop;
 use std::io;
 use std::path::Path;
+use std::task::{Context, Poll};
 
 pub(crate) struct Connection(crate::socket::BufferedSocket);
 impl Connection {
@@ -26,7 +27,17 @@ impl std::ops::DerefMut for Connection {
 }
 
 pub(crate) struct Listener {
-    socket: Option<socket2::Socket>,
+    socket: Option<ListeningSocket>,
+}
+
+impl Listener {
+    /// Ready when `accept` would not wait, which includes a closed listener.
+    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        match &mut self.socket {
+            Some(socket) => socket.poll_ready(cx),
+            None => Poll::Ready(()),
+        }
+    }
 }
 
 fn address(path: &Path) -> io::Result<socket2::SockAddr> {
@@ -67,10 +78,8 @@ fn listen(path: &Path) -> io::Result<Listener> {
     let address = address(path)?;
     let socket = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)?;
     socket.bind(&address)?;
-    socket.listen(128)?;
-    socket.set_nonblocking(true)?;
     Ok(Listener {
-        socket: Some(socket),
+        socket: Some(ListeningSocket::new(socket)?),
     })
 }
 
@@ -337,19 +346,9 @@ pub extern "C" fn hosted_unix_socket_accept(
         AfterOrNoTimeoutTag::NoTimeout => None,
     };
     let accepted = (|| {
-        let socket = listener.socket.as_ref().ok_or(None)?;
+        let socket = listener.socket.as_mut().ok_or(None)?;
         let deadline = Deadline::for_wait(wait).map_err(Some)?;
-        loop {
-            deadline.remaining().map_err(Some)?;
-            match socket.accept() {
-                Ok((stream, _)) => return connection_result(Ok(stream), host).map_err(Some),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    crate::socket::wait_ready(socket, false, deadline).map_err(Some)?
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(Some(error)),
-            }
-        }
+        connection_result(socket.accept(deadline), host).map_err(Some)
     })();
     crate::resources::release(handle, host);
     match accepted {
@@ -449,9 +448,10 @@ mod tests {
         let mut listener = listen(&path).unwrap();
         assert!(listen(&path).is_err());
         let socket = connect(&path, LONG).unwrap();
-        let listening = listener.socket.as_ref().unwrap();
-        crate::socket::wait_ready(listening, false, Deadline::after_nanos(LONG).unwrap()).unwrap();
-        let (peer, _) = listening.accept().unwrap();
+        let listening = listener.socket.as_mut().unwrap();
+        let peer = listening
+            .accept(Deadline::after_nanos(LONG).unwrap())
+            .unwrap();
         peer.set_nonblocking(false).unwrap();
         let mut peer = peer;
         let mut connection = Connection::new(socket).unwrap();
