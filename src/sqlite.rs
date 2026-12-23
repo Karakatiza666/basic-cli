@@ -11,12 +11,24 @@
 //! Every prepared statement belongs to its connection, never to a cursor: it is
 //! either idle in the connection's cache or listed as active while a cursor
 //! steps it. Closing finalizes both sets and clears the connection pointer. A
-//! cursor therefore never touches its statement without first checking that the
-//! connection is still open, and reports `Closed` when it is not.
+//! cursor knows its statement only by a number, so it cannot touch one that is
+//! gone, and reports `Closed` when the connection is not open any more.
+//!
+//! # Tasks
+//!
+//! A connection belongs to the task that opened it. Every operation first
+//! compares the caller with the owner ([`Connection::enter`]), before it waits
+//! for anything or looks at the connection, and fails with `OtherTask`.
+//!
+//! Handles can be released in any task. A cursor that another task releases
+//! leaves its number on a list, which the owner clears at its next operation: the
+//! owner may be running a query at that moment. The last reference closes the
+//! connection on whatever thread it is, because then nobody else can use it.
 use core::mem::ManuallyDrop;
-use std::cell::{Cell as LocalCell, RefCell};
+use std::cell::Cell as LocalCell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use libsqlite3_sys as ffi;
@@ -64,11 +76,22 @@ pub(crate) enum Problem {
     WrongParamCount { expected: u64, given: u64 },
     ReturnsRows,
     MultipleStatements,
+    OtherTask,
 }
 
 impl From<Failure> for Problem {
     fn from(failure: Failure) -> Self {
         Problem::Failed(failure)
+    }
+}
+
+/// The caller is not the task that opened the connection.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct OtherTask;
+
+impl From<OtherTask> for Problem {
+    fn from(_: OtherTask) -> Self {
+        Problem::OtherTask
     }
 }
 
@@ -78,6 +101,26 @@ pub(crate) enum StepError {
     Interrupted,
     Closed,
     Failed(Failure),
+    OtherTask,
+}
+
+impl From<OtherTask> for StepError {
+    fn from(_: OtherTask) -> Self {
+        StepError::OtherTask
+    }
+}
+
+/// Why a connection was not closed properly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CloseError {
+    Failed(Failure),
+    OtherTask,
+}
+
+impl From<OtherTask> for CloseError {
+    fn from(_: OtherTask) -> Self {
+        CloseError::OtherTask
+    }
 }
 
 // The names are the public ones, `Sqlite.OpenOptions.mode`.
@@ -110,8 +153,8 @@ pub(crate) enum Cell<'a> {
     Blob(&'a [u8]),
 }
 
-// These callbacks execute synchronously inside SQLite. Their stable context is
-// outside State's RefCell: borrowing State again from a callback would panic.
+// These callbacks execute synchronously inside SQLite, while the State is locked:
+// their context is reached without it, as locking it again would never end.
 struct Callbacks {
     timeout: LocalCell<Duration>,
     busy_started: LocalCell<Option<Instant>>,
@@ -209,29 +252,59 @@ struct IdleStatement {
     stmt: *mut ffi::sqlite3_stmt,
 }
 
+struct ActiveStatement {
+    /// What its cursor knows it by.
+    number: u64,
+    sql: String,
+    stmt: *mut ffi::sqlite3_stmt,
+}
+
 struct State {
     /// Null once the connection has been closed.
     raw: *mut ffi::sqlite3,
     /// Reset statements ready for reuse, least recently used first.
     idle: Vec<IdleStatement>,
     /// Statements being stepped by a cursor.
-    active: Vec<*mut ffi::sqlite3_stmt>,
+    active: Vec<ActiveStatement>,
+    /// The number of the next active statement. None is used twice.
+    next_number: u64,
     /// How many statements have been prepared for the cache, for tests.
     prepared: u64,
-    callbacks: *const Callbacks,
+    /// SQLite holds a pointer to it as long as `raw` is open.
+    callbacks: Rc<Callbacks>,
     uncached: Vec<*mut ffi::sqlite3_stmt>,
 }
 
+// SAFETY: SQLite is built so that a connection and its statements may be used by
+// one thread after the other (`sqlite3_threadsafe`), and nothing in them belongs
+// to a thread. Everything that points to them, `callbacks` too, is in this one
+// value and does not leave it.
+unsafe impl Send for State {}
+
 pub(crate) struct Connection {
-    state: RefCell<State>,
-    callbacks: Box<Callbacks>,
+    /// The task that opened it: `task::current_number`.
+    owner: u64,
+    /// Locked by the owner only, so nobody waits for it.
+    state: Mutex<State>,
+    /// Cursors that other tasks have released.
+    released: Mutex<Vec<u64>>,
 }
 
 /// The value behind a `Resource.SqliteDb` handle.
-pub(crate) struct SqliteDb(Rc<Connection>);
+pub(crate) struct SqliteDb(Arc<Connection>);
 
 /// The value behind a `Resource.SqliteRows` handle.
 pub(crate) struct SqliteRows(Cursor);
+
+const _: fn() = || {
+    fn shared_by_tasks<T: Send + Sync>() {}
+    shared_by_tasks::<SqliteDb>();
+    shared_by_tasks::<SqliteRows>();
+};
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn sqlite_transient() -> ffi::sqlite3_destructor_type {
     Some(unsafe {
@@ -282,6 +355,17 @@ fn holds_statement(state: &State, sql: &[u8]) -> Result<bool, Problem> {
     Ok(false)
 }
 
+/// Text without a statement takes no values.
+fn nothing_to_bind(params: &[Param]) -> Result<(), Problem> {
+    if params.is_empty() {
+        return Ok(());
+    }
+    Err(Problem::WrongParamCount {
+        expected: 0,
+        given: params.len() as u64,
+    })
+}
+
 fn check_sql_text(sql: &str) -> Result<(), Failure> {
     if sql.as_bytes().contains(&0) {
         // SQLite would stop reading at the NUL and ignore the rest.
@@ -301,12 +385,12 @@ impl State {
         Failure::new(code, error_message(self.raw, code))
     }
 
-    fn callbacks(&self) -> &Callbacks {
-        unsafe { &*self.callbacks }
+    fn callbacks_context(&self) -> *mut c_void {
+        Rc::as_ptr(&self.callbacks).cast_mut().cast()
     }
     fn problem(&self, code: c_int) -> Problem {
         if code & 0xff == ffi::SQLITE_INTERRUPT
-            || (self.callbacks().cancelled.get()
+            || (self.callbacks.cancelled.get()
                 && matches!(code & 0xff, ffi::SQLITE_BUSY | ffi::SQLITE_LOCKED))
         {
             Problem::Interrupted
@@ -317,7 +401,7 @@ impl State {
     // busy_timeout setters take effect during prepare, not step. Read the new
     // native budget and restore our handler before any following statement.
     fn reconcile_busy(&self) -> Result<bool, Problem> {
-        let callbacks = self.callbacks();
+        let callbacks = &*self.callbacks;
         if !callbacks.busy_setting.replace(false) {
             return Ok(false);
         }
@@ -349,7 +433,7 @@ impl State {
             unsafe { ffi::sqlite3_finalize(stmt) };
         }
         unsafe {
-            ffi::sqlite3_busy_handler(self.raw, Some(busy), self.callbacks.cast_mut().cast());
+            ffi::sqlite3_busy_handler(self.raw, Some(busy), self.callbacks_context());
         }
         result
     }
@@ -357,7 +441,7 @@ impl State {
         &self,
         sql: &[u8],
     ) -> Result<(*mut ffi::sqlite3_stmt, *const c_char, bool), Problem> {
-        if self.callbacks().pending() {
+        if self.callbacks.pending() {
             return Err(Problem::Interrupted);
         }
         let mut stmt = std::ptr::null_mut();
@@ -377,13 +461,9 @@ impl State {
             // A failed preparation may have reached the PRAGMA authorizer
             // before applying the setter. Preserve our previous budget and
             // restore the callback without replacing the original failure.
-            if self.callbacks().busy_setting.replace(false) {
+            if self.callbacks.busy_setting.replace(false) {
                 unsafe {
-                    ffi::sqlite3_busy_handler(
-                        self.raw,
-                        Some(busy),
-                        self.callbacks.cast_mut().cast(),
-                    );
+                    ffi::sqlite3_busy_handler(self.raw, Some(busy), self.callbacks_context());
                 }
             }
             Ok(false)
@@ -519,6 +599,100 @@ impl State {
         Ok(())
     }
 
+    /// Run one statement that has no result columns.
+    fn execute(&mut self, sql: &str, params: &[Param]) -> Result<(), Problem> {
+        self.callbacks.begin()?;
+        let Some(stmt) = self.checkout(sql)? else {
+            return nothing_to_bind(params);
+        };
+        let result = if unsafe { ffi::sqlite3_column_count(stmt) } > 0 {
+            Err(Problem::ReturnsRows)
+        } else {
+            self.bind(stmt, params).and_then(|()| {
+                // A statement without result columns produces no row.
+                match unsafe { ffi::sqlite3_step(stmt) } {
+                    ffi::SQLITE_DONE | ffi::SQLITE_ROW => Ok(()),
+                    code => Err(self.problem(code)),
+                }
+            })
+        };
+        self.checkin(sql, stmt);
+        result
+    }
+
+    /// Run every statement in `sql`, discarding any rows.
+    fn execute_script(&self, sql: &str) -> Result<(), Problem> {
+        self.callbacks.begin()?;
+        if self.raw.is_null() {
+            return Err(Problem::Closed);
+        }
+        check_sql_text(sql)?;
+        let mut rest = sql.as_bytes();
+        while !rest.is_empty() {
+            let (stmt, tail, _) = self.prepare(rest)?;
+            let consumed = (tail as usize).saturating_sub(rest.as_ptr() as usize);
+            if !stmt.is_null() {
+                let result = loop {
+                    if self.callbacks.pending() {
+                        break Err(Problem::Interrupted);
+                    }
+                    let code = unsafe { ffi::sqlite3_step(stmt) };
+                    match code {
+                        ffi::SQLITE_ROW => {}
+                        ffi::SQLITE_DONE => break Ok(()),
+                        code => break Err(self.problem(code)),
+                    }
+                };
+                unsafe { ffi::sqlite3_finalize(stmt) };
+                result?;
+            }
+            if consumed == 0 || consumed > rest.len() {
+                break;
+            }
+            rest = &rest[consumed..];
+        }
+        Ok(())
+    }
+
+    /// Prepare and bind a statement for a cursor, and return its number.
+    fn start(&mut self, sql: &str, params: &[Param]) -> Result<u64, Problem> {
+        self.callbacks.begin()?;
+        let stmt = self.checkout(sql)?;
+        match stmt {
+            Some(stmt) => {
+                if let Err(problem) = self.bind(stmt, params) {
+                    self.checkin(sql, stmt);
+                    return Err(problem);
+                }
+            }
+            None => nothing_to_bind(params)?,
+        }
+        let number = self.next_number;
+        self.next_number += 1;
+        if let Some(stmt) = stmt {
+            self.active.push(ActiveStatement {
+                number,
+                sql: sql.to_owned(),
+                stmt,
+            });
+        }
+        Ok(number)
+    }
+
+    fn active(&self, number: u64) -> Option<*mut ffi::sqlite3_stmt> {
+        let mut active = self.active.iter();
+        active.find(|a| a.number == number).map(|a| a.stmt)
+    }
+
+    /// Give the statement of a cursor back to the cache, unless it has gone there
+    /// already or the connection has been closed.
+    fn finish(&mut self, number: u64) {
+        if let Some(index) = self.active.iter().position(|a| a.number == number) {
+            let active = self.active.swap_remove(index);
+            self.checkin(&active.sql, active.stmt);
+        }
+    }
+
     fn close(&mut self) -> Result<(), Failure> {
         if self.raw.is_null() {
             return Ok(());
@@ -532,8 +706,8 @@ impl State {
         for idle in self.idle.drain(..) {
             unsafe { ffi::sqlite3_finalize(idle.stmt) };
         }
-        for stmt in self.active.drain(..) {
-            unsafe { ffi::sqlite3_finalize(stmt) };
+        for active in self.active.drain(..) {
+            unsafe { ffi::sqlite3_finalize(active.stmt) };
         }
         let code = unsafe { ffi::sqlite3_close(self.raw) };
         let result = if code == ffi::SQLITE_OK {
@@ -556,7 +730,7 @@ impl Connection {
         path: &CStr,
         mode: Mode,
         busy_timeout: Duration,
-    ) -> Result<Rc<Self>, Failure> {
+    ) -> Result<Arc<Self>, Failure> {
         if crate::signals::is_pending() {
             return Err(Failure::new(ffi::SQLITE_INTERRUPT, "operation interrupted"));
         }
@@ -565,7 +739,7 @@ impl Connection {
             Mode::ReadWrite => ffi::SQLITE_OPEN_READWRITE,
             Mode::ReadOnly => ffi::SQLITE_OPEN_READONLY,
         };
-        // Roc runs on one thread, so the connection needs no mutex of its own.
+        // Only its owner uses it, and `state` is locked, so it needs no mutex of its own.
         let flags = access | ffi::SQLITE_OPEN_NOMUTEX | ffi::SQLITE_OPEN_EXRESCODE;
         let mut raw: *mut ffi::sqlite3 = core::ptr::null_mut();
         let code =
@@ -582,189 +756,131 @@ impl Connection {
             unsafe { sqlite3_close_v2(raw) };
             return Err(failure);
         }
-        let callbacks = Box::new(Callbacks {
+        let callbacks = Rc::new(Callbacks {
             timeout: LocalCell::new(busy_timeout),
             busy_started: LocalCell::new(None),
             cancelled: LocalCell::new(false),
             cleanup_depth: LocalCell::new(0),
             busy_setting: LocalCell::new(false),
         });
-        let context = (&*callbacks as *const Callbacks).cast_mut().cast();
+        let state = State {
+            raw,
+            idle: Vec::new(),
+            active: Vec::new(),
+            next_number: 0,
+            prepared: 0,
+            callbacks,
+            uncached: Vec::new(),
+        };
+        let context = state.callbacks_context();
         unsafe {
             ffi::sqlite3_extended_result_codes(raw, 1);
             ffi::sqlite3_progress_handler(raw, 1000, Some(progress), context);
             ffi::sqlite3_busy_handler(raw, Some(busy), context);
             ffi::sqlite3_set_authorizer(raw, Some(authorize), context);
         }
-        Ok(Rc::new(Self {
-            state: RefCell::new(State {
-                raw,
-                idle: Vec::new(),
-                active: Vec::new(),
-                prepared: 0,
-                callbacks: &*callbacks,
-                uncached: Vec::new(),
-            }),
-            callbacks,
+        Ok(Arc::new(Self {
+            owner: crate::task::current_number(),
+            state: Mutex::new(state),
+            released: Mutex::default(),
         }))
     }
 
+    fn is_owner(&self) -> bool {
+        self.owner == crate::task::current_number()
+    }
+
+    /// Begin an operation: check the caller, and take back what other tasks have
+    /// released meanwhile.
+    fn enter(&self) -> Result<MutexGuard<'_, State>, OtherTask> {
+        if !self.is_owner() {
+            return Err(OtherTask);
+        }
+        let mut state = lock(&self.state);
+        for number in std::mem::take(&mut *lock(&self.released)) {
+            state.finish(number);
+        }
+        Ok(state)
+    }
+
     /// Close the connection now. Closing a closed connection succeeds.
-    pub(crate) fn close(&self) -> Result<(), Failure> {
-        self.state.borrow_mut().close()
+    pub(crate) fn close(&self) -> Result<(), CloseError> {
+        self.enter()?.close().map_err(CloseError::Failed)
     }
 
     /// Run one statement that has no result columns.
     pub(crate) fn execute(&self, sql: &str, params: &[Param]) -> Result<(), Problem> {
-        self.callbacks.begin()?;
-        let mut state = self.state.borrow_mut();
-        let Some(stmt) = state.checkout(sql)? else {
-            return if params.is_empty() {
-                Ok(())
-            } else {
-                Err(Problem::WrongParamCount {
-                    expected: 0,
-                    given: params.len() as u64,
-                })
-            };
-        };
-        let result = if unsafe { ffi::sqlite3_column_count(stmt) } > 0 {
-            Err(Problem::ReturnsRows)
-        } else {
-            state.bind(stmt, params).and_then(|()| {
-                // A statement without result columns produces no row.
-                match unsafe { ffi::sqlite3_step(stmt) } {
-                    ffi::SQLITE_DONE | ffi::SQLITE_ROW => Ok(()),
-                    code => Err(state.problem(code)),
-                }
-            })
-        };
-        state.checkin(sql, stmt);
-        result
+        self.enter()?.execute(sql, params)
     }
 
     /// Run every statement in `sql`, discarding any rows.
     pub(crate) fn execute_script(&self, sql: &str) -> Result<(), Problem> {
-        self.callbacks.begin()?;
-        let state = self.state.borrow();
-        if state.raw.is_null() {
-            return Err(Problem::Closed);
-        }
-        check_sql_text(sql)?;
-        let mut rest = sql.as_bytes();
-        while !rest.is_empty() {
-            let (stmt, tail, _) = state.prepare(rest)?;
-            let consumed = (tail as usize).saturating_sub(rest.as_ptr() as usize);
-            if !stmt.is_null() {
-                let result = loop {
-                    if self.callbacks.pending() {
-                        break Err(Problem::Interrupted);
-                    }
-                    let code = unsafe { ffi::sqlite3_step(stmt) };
-                    match code {
-                        ffi::SQLITE_ROW => {}
-                        ffi::SQLITE_DONE => break Ok(()),
-                        code => break Err(state.problem(code)),
-                    }
-                };
-                unsafe { ffi::sqlite3_finalize(stmt) };
-                result?;
-            }
-            if consumed == 0 || consumed > rest.len() {
-                break;
-            }
-            rest = &rest[consumed..];
-        }
-        Ok(())
+        self.enter()?.execute_script(sql)
     }
 
     /// Fixed cleanup operation; never acknowledges the application's signal.
     pub(crate) fn rollback_cleanup(&self) -> Result<(), Problem> {
-        let _cleanup = Cleanup::new(&self.callbacks);
-        let active = {
-            let state = self.state.borrow();
-            if state.raw.is_null() {
-                return Err(Problem::Closed);
-            }
-            unsafe { ffi::sqlite3_get_autocommit(state.raw) == 0 }
-        };
-        if active {
-            self.execute("ROLLBACK", &[])
-        } else {
-            Ok(())
+        let mut state = self.enter()?;
+        if state.raw.is_null() {
+            return Err(Problem::Closed);
         }
+        if unsafe { ffi::sqlite3_get_autocommit(state.raw) } != 0 {
+            return Ok(());
+        }
+        let callbacks = Rc::clone(&state.callbacks);
+        let _cleanup = Cleanup::new(&callbacks);
+        state.execute("ROLLBACK", &[])
     }
 
     /// Prepare and bind a statement, ready to be stepped.
-    pub(crate) fn query(self: &Rc<Self>, sql: &str, params: &[Param]) -> Result<Cursor, Problem> {
-        self.callbacks.begin()?;
-        let mut state = self.state.borrow_mut();
-        let Some(stmt) = state.checkout(sql)? else {
-            if !params.is_empty() {
-                return Err(Problem::WrongParamCount {
-                    expected: 0,
-                    given: params.len() as u64,
-                });
-            }
-            return Ok(Cursor {
-                connection: Rc::clone(self),
-                stmt: core::ptr::null_mut(),
-                sql: String::new(),
-            });
-        };
-        if let Err(problem) = state.bind(stmt, params) {
-            state.checkin(sql, stmt);
-            return Err(problem);
-        }
-        state.active.push(stmt);
+    pub(crate) fn query(self: &Arc<Self>, sql: &str, params: &[Param]) -> Result<Cursor, Problem> {
+        let number = self.enter()?.start(sql, params)?;
         Ok(Cursor {
-            connection: Rc::clone(self),
-            stmt,
-            sql: sql.to_owned(),
+            connection: Arc::clone(self),
+            number,
         })
     }
 
     #[cfg(test)]
     fn cached(&self) -> Vec<String> {
-        let state = self.state.borrow();
+        let state = lock(&self.state);
         state.idle.iter().map(|idle| idle.sql.clone()).collect()
     }
 
     #[cfg(test)]
     fn prepared(&self) -> u64 {
-        self.state.borrow().prepared
+        lock(&self.state).prepared
     }
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        let _ = self.state.get_mut().close();
+        let state = self.state.get_mut();
+        let _ = state.unwrap_or_else(PoisonError::into_inner).close();
     }
 }
 
 /// A bound statement being stepped through its rows.
 pub(crate) struct Cursor {
-    connection: Rc<Connection>,
-    /// Null when the text held no statement, and once the cursor has finished.
-    /// Not to be used without checking that the connection is still open.
+    connection: Arc<Connection>,
+    /// Of the active statement. There is none by this number once the cursor has
+    /// finished, or if the text held no statement.
+    number: u64,
+}
+
+/// The current row of a cursor. Its connection stays locked until it is dropped.
+pub(crate) struct Row<'a> {
+    _state: MutexGuard<'a, State>,
     stmt: *mut ffi::sqlite3_stmt,
-    sql: String,
 }
 
 impl Cursor {
-    /// The statement, if the connection is open and the cursor has not
-    /// finished. Forgets the statement when the connection has finalized it.
-    fn live_stmt(&mut self) -> Result<Option<*mut ffi::sqlite3_stmt>, StepError> {
-        if self.connection.state.borrow().raw.is_null() {
-            self.stmt = core::ptr::null_mut();
-            return Err(StepError::Closed);
-        }
-        Ok((!self.stmt.is_null()).then_some(self.stmt))
-    }
-
     /// The names of the result columns; none when the text held no statement.
-    pub(crate) fn column_names(&mut self) -> Vec<String> {
-        let Ok(Some(stmt)) = self.live_stmt() else {
+    pub(crate) fn column_names(&self) -> Vec<String> {
+        let Ok(state) = self.connection.enter() else {
+            return Vec::new();
+        };
+        let Some(stmt) = state.active(self.number) else {
             return Vec::new();
         };
         let count = unsafe { ffi::sqlite3_column_count(stmt) }.max(0);
@@ -780,25 +896,32 @@ impl Cursor {
             .collect()
     }
 
-    /// Advance to the next row. `Ok(false)` is the end; the statement then
-    /// goes back to the cache, as it does after a failure.
-    pub(crate) fn step(&mut self) -> Result<bool, StepError> {
-        let Some(stmt) = self.live_stmt()? else {
-            return Ok(false);
+    /// Advance to the next row. `None` is the end; the statement then goes back
+    /// to the cache, as it does after a failure.
+    pub(crate) fn step(&self) -> Result<Option<Row<'_>>, StepError> {
+        let mut state = self.connection.enter()?;
+        if state.raw.is_null() {
+            return Err(StepError::Closed);
+        }
+        let Some(stmt) = state.active(self.number) else {
+            return Ok(None);
         };
-        if let Err(Problem::Interrupted) = self.connection.callbacks.begin() {
-            self.finish();
+        if let Err(Problem::Interrupted) = state.callbacks.begin() {
+            state.finish(self.number);
             return Err(StepError::Interrupted);
         }
         match unsafe { ffi::sqlite3_step(stmt) } {
-            ffi::SQLITE_ROW => Ok(true),
+            ffi::SQLITE_ROW => Ok(Some(Row {
+                _state: state,
+                stmt,
+            })),
             ffi::SQLITE_DONE => {
-                self.finish();
-                Ok(false)
+                state.finish(self.number);
+                Ok(None)
             }
             code => {
-                let problem = self.connection.state.borrow().problem(code);
-                self.finish();
+                let problem = state.problem(code);
+                state.finish(self.number);
                 match problem {
                     Problem::Interrupted => Err(StepError::Interrupted),
                     Problem::Failed(failure) => Err(StepError::Failed(failure)),
@@ -807,22 +930,16 @@ impl Cursor {
             }
         }
     }
+}
 
-    /// How many columns the current row has.
-    pub(crate) fn column_count(&mut self) -> usize {
-        match self.live_stmt() {
-            Ok(Some(stmt)) => unsafe { ffi::sqlite3_data_count(stmt) }.max(0) as usize,
-            _ => 0,
-        }
+impl Row<'_> {
+    pub(crate) fn column_count(&self) -> usize {
+        unsafe { ffi::sqlite3_data_count(self.stmt) }.max(0) as usize
     }
 
-    /// A column of the current row, valid until the cursor is stepped again.
-    /// Call it only after `step` returned `Ok(true)`, with `index` below
-    /// `column_count`.
-    pub(crate) fn cell(&mut self, index: usize) -> Cell<'_> {
-        let Ok(Some(stmt)) = self.live_stmt() else {
-            return Cell::Null;
-        };
+    /// The column at `index`, which must be below `column_count`.
+    pub(crate) fn cell(&self, index: usize) -> Cell<'_> {
+        let stmt = self.stmt;
         let index = index as c_int;
         unsafe {
             match ffi::sqlite3_column_type(stmt, index) {
@@ -851,26 +968,16 @@ impl Cursor {
             }
         }
     }
-
-    /// Give the statement back to the connection's cache, unless the
-    /// connection was closed and has finalized it already.
-    fn finish(&mut self) {
-        let stmt = std::mem::replace(&mut self.stmt, core::ptr::null_mut());
-        if stmt.is_null() {
-            return;
-        }
-        let mut state = self.connection.state.borrow_mut();
-        if state.raw.is_null() {
-            return;
-        }
-        state.active.retain(|active| *active != stmt);
-        state.checkin(&self.sql, stmt);
-    }
 }
 
 impl Drop for Cursor {
     fn drop(&mut self) {
-        self.finish();
+        // Closing the connection below finalizes what is still on the list.
+        if self.connection.is_owner() {
+            lock(&self.connection.state).finish(self.number);
+        } else {
+            lock(&self.connection.released).push(self.number);
+        }
     }
 }
 
@@ -1022,6 +1129,10 @@ fn roc_problem(problem: &Problem, roc_host: &RocHost) -> RocProblem {
             },
             tag: RocProblemTag::MultipleStatements,
         },
+        Problem::OtherTask => RocProblem {
+            payload: RocProblemPayload { other_task: [] },
+            tag: RocProblemTag::OtherTask,
+        },
     }
 }
 
@@ -1127,19 +1238,25 @@ pub extern "C" fn hosted_sqlite_open(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_sqlite_close(handle: *mut u64) -> HostSqliteCloseResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
+    let db: &SqliteDb = unsafe { crate::resources::resource_ref(handle) };
     let result = match db.0.close() {
         Ok(()) => HostSqliteCloseResult {
             payload: HostSqliteCloseResultPayload { ok: [] },
             tag: HostSqliteCloseResultTag::Ok,
         },
-        Err(failure) => HostSqliteCloseResult {
+        Err(error) => HostSqliteCloseResult {
             payload: HostSqliteCloseResultPayload {
-                err: ManuallyDrop::new(HostSqliteCloseErr {
-                    payload: HostSqliteCloseErrPayload {
-                        failed: ManuallyDrop::new(roc_failure(&failure, roc_host)),
+                err: ManuallyDrop::new(match error {
+                    CloseError::Failed(failure) => HostSqliteCloseErr {
+                        payload: HostSqliteCloseErrPayload {
+                            failed: ManuallyDrop::new(roc_failure(&failure, roc_host)),
+                        },
+                        tag: HostSqliteCloseErrTag::Failed,
                     },
-                    tag: HostSqliteCloseErrTag::Failed,
+                    CloseError::OtherTask => HostSqliteCloseErr {
+                        payload: HostSqliteCloseErrPayload { other_task: [] },
+                        tag: HostSqliteCloseErrTag::OtherTask,
+                    },
                 }),
             },
             tag: HostSqliteCloseResultTag::Err,
@@ -1159,7 +1276,7 @@ pub unsafe extern "C" fn hosted_sqlite_execute(
     params: RocList<RocValue>,
 ) -> HostSqliteExecuteResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
+    let db: &SqliteDb = unsafe { crate::resources::resource_ref(handle) };
     let result =
         db.0.execute(sql.as_str(), &params_from_roc(params.as_slice()));
     unsafe {
@@ -1179,7 +1296,7 @@ pub unsafe extern "C" fn hosted_sqlite_execute_script(
     sql: RocStr,
 ) -> HostSqliteExecuteResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
+    let db: &SqliteDb = unsafe { crate::resources::resource_ref(handle) };
     let result = db.0.execute_script(sql.as_str());
     unsafe { sql.decref(roc_host) };
     crate::resources::release(handle, roc_host);
@@ -1193,7 +1310,7 @@ pub unsafe extern "C" fn hosted_sqlite_rollback_cleanup(
     handle: *mut u64,
 ) -> HostSqliteRollbackCleanupResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
+    let db: &SqliteDb = unsafe { crate::resources::resource_ref(handle) };
     let result = execute_result(db.0.rollback_cleanup(), roc_host);
     crate::resources::release(handle, roc_host);
     result
@@ -1209,7 +1326,7 @@ pub unsafe extern "C" fn hosted_sqlite_query(
     params: RocList<RocValue>,
 ) -> HostSqliteQueryResult {
     let roc_host = roc_host();
-    let db: &mut SqliteDb = unsafe { crate::resources::resource_mut(handle) };
+    let db: &SqliteDb = unsafe { crate::resources::resource_ref(handle) };
     let cursor =
         db.0.query(sql.as_str(), &params_from_roc(params.as_slice()));
     unsafe {
@@ -1239,7 +1356,7 @@ pub unsafe extern "C" fn hosted_sqlite_query(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_sqlite_columns(handle: *mut u64) -> RocList<RocStr> {
     let roc_host = roc_host();
-    let rows: &mut SqliteRows = unsafe { crate::resources::resource_mut(handle) };
+    let rows: &SqliteRows = unsafe { crate::resources::resource_ref(handle) };
     let names = rows.0.column_names();
     let list = unsafe { RocList::<RocStr>::allocate(names.len(), roc_host) };
     for (index, name) in names.iter().enumerate() {
@@ -1259,13 +1376,13 @@ pub unsafe extern "C" fn hosted_sqlite_columns(handle: *mut u64) -> RocList<RocS
 #[no_mangle]
 pub unsafe extern "C" fn hosted_sqlite_next(handle: *mut u64) -> HostSqliteNextResult {
     let roc_host = roc_host();
-    let rows: &mut SqliteRows = unsafe { crate::resources::resource_mut(handle) };
+    let rows: &SqliteRows = unsafe { crate::resources::resource_ref(handle) };
     let result = match rows.0.step() {
-        Ok(true) => {
-            let count = rows.0.column_count();
+        Ok(Some(row)) => {
+            let count = row.column_count();
             let cells = unsafe { RocList::<RocCell>::allocate(count, roc_host) };
             for index in 0..count {
-                let cell = roc_cell(rows.0.cell(index), roc_host);
+                let cell = roc_cell(row.cell(index), roc_host);
                 unsafe { cells.elements.add(index).write(cell) };
             }
             HostSqliteNextResult {
@@ -1275,7 +1392,7 @@ pub unsafe extern "C" fn hosted_sqlite_next(handle: *mut u64) -> HostSqliteNextR
                 tag: HostSqliteNextResultTag::Ok,
             }
         }
-        Ok(false) => next_err(
+        Ok(None) => next_err(
             ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Done,
             ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload { done: [] },
         ),
@@ -1286,6 +1403,10 @@ pub unsafe extern "C" fn hosted_sqlite_next(handle: *mut u64) -> HostSqliteNextR
         Err(StepError::Closed) => next_err(
             ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Closed,
             ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload { closed: [] },
+        ),
+        Err(StepError::OtherTask) => next_err(
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::OtherTask,
+            ClosedOrDoneOrFailedOrInterruptedOrOtherTaskPayload { other_task: [] },
         ),
         Err(StepError::Failed(failure)) => next_err(
             ClosedOrDoneOrFailedOrInterruptedOrOtherTaskTag::Failed,
@@ -1331,20 +1452,12 @@ mod tests {
     fn progress_callback_interrupts_running_bytecode_and_cache_can_be_reused() {
         let connection = memory();
         let sql = "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000000) SELECT sum(x) FROM n";
-        let stmt = connection
-            .state
-            .borrow_mut()
-            .checkout(sql)
-            .unwrap()
-            .unwrap();
+        let stmt = lock(&connection.state).checkout(sql).unwrap().unwrap();
         crate::signals::set_test_pending(true);
         let code = unsafe { ffi::sqlite3_step(stmt) };
         assert_eq!(code, ffi::SQLITE_INTERRUPT);
-        assert_eq!(
-            connection.state.borrow().problem(code),
-            Problem::Interrupted
-        );
-        connection.state.borrow_mut().checkin(sql, stmt);
+        assert_eq!(lock(&connection.state).problem(code), Problem::Interrupted);
+        lock(&connection.state).checkin(sql, stmt);
         crate::signals::set_test_pending(false);
         assert_eq!(
             all_rows(&connection, "SELECT 7", &[]),
@@ -1355,10 +1468,8 @@ mod tests {
     #[test]
     fn progress_callback_also_interrupts_preparation() {
         let connection = memory();
-        let state = connection.state.borrow();
-        let context = (&*connection.callbacks as *const Callbacks)
-            .cast_mut()
-            .cast();
+        let state = lock(&connection.state);
+        let context = state.callbacks_context();
         unsafe { ffi::sqlite3_progress_handler(state.raw, 1, Some(progress), context) };
         let sql = std::iter::repeat_n("SELECT 1", 300)
             .collect::<Vec<_>>()
@@ -1379,7 +1490,7 @@ mod tests {
         }
         crate::signals::set_test_pending(false);
         assert_eq!(code, ffi::SQLITE_INTERRUPT);
-        assert!(connection.callbacks.cancelled.get());
+        assert!(state.callbacks.cancelled.get());
     }
 
     #[test]
@@ -1389,7 +1500,7 @@ mod tests {
             .execute_script("PRAGMA busy_timeout=37; CREATE TABLE changes(value);")
             .unwrap();
         assert_eq!(
-            connection.callbacks.timeout.get(),
+            lock(&connection.state).callbacks.timeout.get(),
             Duration::from_millis(37)
         );
         assert_eq!(
@@ -1400,15 +1511,13 @@ mod tests {
         all_rows(&connection, "PRAGMA busy_timeout=43", &[]);
         all_rows(&connection, "PRAGMA busy_timeout=41", &[]);
         assert_eq!(
-            connection.callbacks.timeout.get(),
+            lock(&connection.state).callbacks.timeout.get(),
             Duration::from_millis(41)
         );
         crate::signals::set_test_pending(true);
-        let context = (&*connection.callbacks as *const Callbacks)
-            .cast_mut()
-            .cast();
-        assert_eq!(unsafe { busy(context, 0) }, 0);
-        assert!(connection.callbacks.cancelled.get());
+        let state = lock(&connection.state);
+        assert_eq!(unsafe { busy(state.callbacks_context(), 0) }, 0);
+        assert!(state.callbacks.cancelled.get());
         crate::signals::set_test_pending(false);
     }
 
@@ -1450,11 +1559,11 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(5);
 
-    fn open(path: &CStr, mode: Mode) -> Rc<Connection> {
+    fn open(path: &CStr, mode: Mode) -> Arc<Connection> {
         Connection::open(path, mode, WAIT).unwrap()
     }
 
-    fn memory() -> Rc<Connection> {
+    fn memory() -> Arc<Connection> {
         open(c":memory:", Mode::ReadWriteCreate)
     }
 
@@ -1467,13 +1576,13 @@ mod tests {
         Blob(Vec<u8>),
     }
 
-    fn next_row(cursor: &mut Cursor) -> Result<Option<Vec<Owned>>, StepError> {
-        if !cursor.step()? {
+    fn next_row(cursor: &Cursor) -> Result<Option<Vec<Owned>>, StepError> {
+        let Some(row) = cursor.step()? else {
             return Ok(None);
-        }
+        };
         Ok(Some(
-            (0..cursor.column_count())
-                .map(|index| match cursor.cell(index) {
+            (0..row.column_count())
+                .map(|index| match row.cell(index) {
                     Cell::Null => Owned::Null,
                     Cell::Integer(value) => Owned::Integer(value),
                     Cell::Real(value) => Owned::Real(value),
@@ -1484,16 +1593,16 @@ mod tests {
         ))
     }
 
-    fn all_rows(connection: &Rc<Connection>, sql: &str, params: &[Param]) -> Vec<Vec<Owned>> {
-        let mut cursor = connection.query(sql, params).unwrap();
+    fn all_rows(connection: &Arc<Connection>, sql: &str, params: &[Param]) -> Vec<Vec<Owned>> {
+        let cursor = connection.query(sql, params).unwrap();
         let mut rows = Vec::new();
-        while let Some(row) = next_row(&mut cursor).unwrap() {
+        while let Some(row) = next_row(&cursor).unwrap() {
             rows.push(row);
         }
         rows
     }
 
-    fn count(connection: &Rc<Connection>, table: &str) -> i64 {
+    fn count(connection: &Arc<Connection>, table: &str) -> i64 {
         match all_rows(connection, &format!("SELECT COUNT(*) FROM {table}"), &[])[0][0] {
             Owned::Integer(count) => count,
             ref other => panic!("COUNT(*) returned {other:?}"),
@@ -1565,7 +1674,7 @@ mod tests {
         let path = directory.file("database.sqlite");
         let first = open(&path, Mode::ReadWriteCreate);
         let second = open(&path, Mode::ReadWriteCreate);
-        assert_ne!(first.state.borrow().raw, second.state.borrow().raw);
+        assert_ne!(lock(&first.state).raw, lock(&second.state).raw);
 
         first
             .execute_script("CREATE TABLE t (x INTEGER); BEGIN; INSERT INTO t VALUES (1);")
@@ -1683,18 +1792,18 @@ mod tests {
             .execute_script("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1), (2);")
             .unwrap();
         let sql = "SELECT x FROM t ORDER BY x";
-        let mut outer = connection.query(sql, &[]).unwrap();
-        assert_eq!(next_row(&mut outer), Ok(Some(vec![Owned::Integer(1)])));
-        let mut inner = connection.query(sql, &[]).unwrap();
-        assert_eq!(next_row(&mut inner), Ok(Some(vec![Owned::Integer(1)])));
-        assert_eq!(next_row(&mut outer), Ok(Some(vec![Owned::Integer(2)])));
-        assert_eq!(next_row(&mut inner), Ok(Some(vec![Owned::Integer(2)])));
-        assert_eq!(next_row(&mut inner), Ok(None));
-        assert_eq!(next_row(&mut outer), Ok(None));
+        let outer = connection.query(sql, &[]).unwrap();
+        assert_eq!(next_row(&outer), Ok(Some(vec![Owned::Integer(1)])));
+        let inner = connection.query(sql, &[]).unwrap();
+        assert_eq!(next_row(&inner), Ok(Some(vec![Owned::Integer(1)])));
+        assert_eq!(next_row(&outer), Ok(Some(vec![Owned::Integer(2)])));
+        assert_eq!(next_row(&inner), Ok(Some(vec![Owned::Integer(2)])));
+        assert_eq!(next_row(&inner), Ok(None));
+        assert_eq!(next_row(&outer), Ok(None));
         // Stepping past the end stays at the end.
-        assert_eq!(next_row(&mut outer), Ok(None));
+        assert_eq!(next_row(&outer), Ok(None));
         assert_eq!(connection.cached(), [sql]);
-        assert!(connection.state.borrow().active.is_empty());
+        assert!(lock(&connection.state).active.is_empty());
     }
 
     #[test]
@@ -1769,11 +1878,11 @@ mod tests {
                 }),
                 "{sql:?}"
             );
-            let mut cursor = connection.query(sql, &[]).unwrap();
-            assert!(cursor.stmt.is_null());
+            let cursor = connection.query(sql, &[]).unwrap();
+            assert!(lock(&connection.state).active.is_empty());
             assert!(cursor.column_names().is_empty(), "{sql:?}");
-            assert_eq!(next_row(&mut cursor), Ok(None), "{sql:?}");
-            assert_eq!(next_row(&mut cursor), Ok(None), "{sql:?}");
+            assert_eq!(next_row(&cursor), Ok(None), "{sql:?}");
+            assert_eq!(next_row(&cursor), Ok(None), "{sql:?}");
         }
         assert!(connection.cached().is_empty());
         assert_eq!(connection.prepared(), 0);
@@ -1846,7 +1955,7 @@ mod tests {
         );
         assert_eq!(count(&connection, "t"), 0);
         // A refused statement goes back to the cache, not into the active set.
-        assert!(connection.state.borrow().active.is_empty());
+        assert!(lock(&connection.state).active.is_empty());
         assert!(connection.cached().iter().any(|cached| cached == insert));
 
         connection
@@ -1897,12 +2006,12 @@ mod tests {
                 ],
             )
             .unwrap();
-        let mut cursor = connection
+        let cursor = connection
             .query("SELECT i, r, s, b, n AS nil FROM t ORDER BY rowid", &[])
             .unwrap();
         assert_eq!(cursor.column_names(), ["i", "r", "s", "b", "nil"]);
         assert_eq!(
-            next_row(&mut cursor),
+            next_row(&cursor),
             Ok(Some(vec![
                 Owned::Integer(i64::MIN),
                 Owned::Real(1.5),
@@ -1913,7 +2022,7 @@ mod tests {
         );
         // An empty string and an empty blob are values, not NULL.
         assert_eq!(
-            next_row(&mut cursor),
+            next_row(&cursor),
             Ok(Some(vec![
                 Owned::Integer(0),
                 Owned::Real(0.0),
@@ -1922,7 +2031,7 @@ mod tests {
                 Owned::Null,
             ]))
         );
-        assert_eq!(next_row(&mut cursor), Ok(None));
+        assert_eq!(next_row(&cursor), Ok(None));
     }
 
     #[test]
@@ -1999,13 +2108,13 @@ mod tests {
                 failure_of(connection.execute_script(sql)).extended_code,
                 expected
             );
-            let mut cursor = connection.query(sql, &[]).unwrap();
-            match next_row(&mut cursor) {
+            let cursor = connection.query(sql, &[]).unwrap();
+            match next_row(&cursor) {
                 Err(StepError::Failed(failure)) => assert_eq!(failure.extended_code, expected),
                 other => panic!("{sql}: {other:?}"),
             }
             // The failed statement went back to the cache and ends there.
-            assert_eq!(next_row(&mut cursor), Ok(None));
+            assert_eq!(next_row(&cursor), Ok(None));
         }
         assert_eq!(count(&connection, "child"), 1);
     }
@@ -2034,12 +2143,12 @@ mod tests {
         // An open transaction is rolled back by closing.
         connection.execute("BEGIN", &[]).unwrap();
         connection.execute("INSERT INTO t VALUES (3)", &[]).unwrap();
-        let mut cursor = connection.query("SELECT x FROM t ORDER BY x", &[]).unwrap();
-        assert_eq!(next_row(&mut cursor), Ok(Some(vec![Owned::Integer(1)])));
+        let cursor = connection.query("SELECT x FROM t ORDER BY x", &[]).unwrap();
+        assert_eq!(next_row(&cursor), Ok(Some(vec![Owned::Integer(1)])));
 
         assert_eq!(connection.close(), Ok(()));
         assert_eq!(connection.close(), Ok(()));
-        assert!(connection.state.borrow().active.is_empty());
+        assert!(lock(&connection.state).active.is_empty());
 
         assert_eq!(connection.execute("SELECT 1", &[]), Err(Problem::Closed));
         assert_eq!(connection.execute("", &[]), Err(Problem::Closed));
@@ -2050,8 +2159,8 @@ mod tests {
             Some(Problem::Closed)
         );
         // The running cursor reports it too, every time, and has no columns.
-        assert_eq!(next_row(&mut cursor), Err(StepError::Closed));
-        assert_eq!(next_row(&mut cursor), Err(StepError::Closed));
+        assert_eq!(next_row(&cursor), Err(StepError::Closed));
+        assert_eq!(next_row(&cursor), Err(StepError::Closed));
         assert!(cursor.column_names().is_empty());
         drop(cursor);
 
@@ -2070,38 +2179,38 @@ mod tests {
 
         // The database handle first: the cursor keeps the connection open.
         let db = SqliteDb(open(&path, Mode::ReadWrite));
-        let mut rows = SqliteRows(db.0.query(sql, &[]).unwrap());
-        assert_eq!(next_row(&mut rows.0), Ok(Some(vec![Owned::Integer(1)])));
-        let connection = Rc::downgrade(&db.0);
+        let rows = SqliteRows(db.0.query(sql, &[]).unwrap());
+        assert_eq!(next_row(&rows.0), Ok(Some(vec![Owned::Integer(1)])));
+        let connection = Arc::downgrade(&db.0);
         drop(db);
         assert_eq!(connection.strong_count(), 1);
-        assert_eq!(next_row(&mut rows.0), Ok(Some(vec![Owned::Integer(2)])));
+        assert_eq!(next_row(&rows.0), Ok(Some(vec![Owned::Integer(2)])));
         drop(rows);
         assert_eq!(connection.strong_count(), 0);
 
         // The cursor first, unfinished: its statement goes back to the cache
         // and no longer holds a read transaction, so the table can be dropped.
         let db = SqliteDb(open(&path, Mode::ReadWrite));
-        let mut rows = SqliteRows(db.0.query(sql, &[]).unwrap());
-        assert_eq!(next_row(&mut rows.0), Ok(Some(vec![Owned::Integer(1)])));
+        let rows = SqliteRows(db.0.query(sql, &[]).unwrap());
+        assert_eq!(next_row(&rows.0), Ok(Some(vec![Owned::Integer(1)])));
         let failure = failure_of(db.0.execute("DROP TABLE t", &[]));
         assert_eq!(failure.extended_code & 0xff, ffi::SQLITE_LOCKED);
         drop(rows);
-        assert!(db.0.state.borrow().active.is_empty());
+        assert!(lock(&db.0.state).active.is_empty());
         assert!(db.0.cached().iter().any(|cached| cached == sql));
         db.0.execute("DROP TABLE t", &[]).unwrap();
-        let connection = Rc::downgrade(&db.0);
+        let connection = Arc::downgrade(&db.0);
         drop(db);
         assert_eq!(connection.strong_count(), 0);
 
         // Closed while a cursor is alive, then released in both orders.
         for cursor_first in [true, false] {
             let db = SqliteDb(open(&path, Mode::ReadWrite));
-            let mut rows = SqliteRows(db.0.query("SELECT 1 UNION SELECT 2", &[]).unwrap());
-            assert_eq!(next_row(&mut rows.0), Ok(Some(vec![Owned::Integer(1)])));
+            let rows = SqliteRows(db.0.query("SELECT 1 UNION SELECT 2", &[]).unwrap());
+            assert_eq!(next_row(&rows.0), Ok(Some(vec![Owned::Integer(1)])));
             db.0.close().unwrap();
-            assert_eq!(next_row(&mut rows.0), Err(StepError::Closed));
-            let connection = Rc::downgrade(&db.0);
+            assert_eq!(next_row(&rows.0), Err(StepError::Closed));
+            let connection = Arc::downgrade(&db.0);
             if cursor_first {
                 drop(rows);
                 drop(db);
@@ -2111,6 +2220,153 @@ mod tests {
             }
             assert_eq!(connection.strong_count(), 0);
         }
+    }
+
+    #[test]
+    fn sqlite_is_built_for_several_threads() {
+        assert_eq!(unsafe { ffi::sqlite3_threadsafe() }, 1);
+    }
+
+    /// Run `f` as another task would.
+    fn elsewhere<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|scope| scope.spawn(f).join().unwrap())
+    }
+
+    /// A query that does not end within the time of a test.
+    const ENDLESS: &str =
+        "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n) SELECT count(x) FROM n";
+
+    #[test]
+    fn another_task_is_refused_before_anything_else() {
+        let connection = memory();
+        connection
+            .execute_script("CREATE TABLE t (x); INSERT INTO t VALUES (1), (2); BEGIN;")
+            .unwrap();
+        let cursor = connection.query("SELECT x FROM t", &[]).unwrap();
+        assert_eq!(next_row(&cursor), Ok(Some(vec![Owned::Integer(1)])));
+        let (prepared, cached) = (connection.prepared(), connection.cached());
+        let refused = || {
+            // Also when the caller has to stop, and for text that is wrong.
+            for stopped in [false, true] {
+                crate::signals::set_test_pending(stopped);
+                let other = Err(Problem::OtherTask);
+                assert_eq!(connection.execute("DELETE FROM t", &[]), other);
+                assert_eq!(connection.execute("wrong", &[Param::Null]), other);
+                assert_eq!(connection.execute_script("ROLLBACK"), other);
+                assert_eq!(connection.rollback_cleanup(), other);
+                assert_eq!(connection.query("SELECT 1", &[]).map(drop), other);
+                assert_eq!(connection.close(), Err(CloseError::OtherTask));
+                assert_eq!(next_row(&cursor), Err(StepError::OtherTask));
+                assert!(cursor.column_names().is_empty());
+            }
+        };
+        elsewhere(refused);
+        // It does not wait for the owner either, which here has the connection.
+        let held = lock(&connection.state);
+        elsewhere(refused);
+        drop(held);
+
+        assert_eq!(connection.prepared(), prepared);
+        assert_eq!(connection.cached(), cached);
+        assert_eq!(next_row(&cursor), Ok(Some(vec![Owned::Integer(2)])));
+        connection.execute("COMMIT", &[]).unwrap();
+        assert_eq!(count(&connection, "t"), 2);
+        connection.close().unwrap();
+        elsewhere(refused);
+    }
+
+    #[test]
+    fn a_cursor_released_in_another_task_is_cleared_by_the_owner() {
+        let connection = memory();
+        connection
+            .execute_script("CREATE TABLE t (x); INSERT INTO t VALUES (1), (2);")
+            .unwrap();
+        let sql = "SELECT x FROM t";
+        let started = || {
+            let cursor = connection.query(sql, &[]).unwrap();
+            assert_eq!(next_row(&cursor), Ok(Some(vec![Owned::Integer(1)])));
+            cursor
+        };
+        // Released while the owner is in the middle of something.
+        let cursor = started();
+        let held = lock(&connection.state);
+        elsewhere(move || drop(cursor));
+        assert_eq!(held.active.len(), 1);
+        drop(held);
+        connection.execute("DROP TABLE t", &[]).unwrap();
+        assert!(lock(&connection.state).active.is_empty());
+        assert!(connection.cached().iter().any(|cached| cached == sql));
+
+        // Closed before the owner has cleared the list, and after.
+        connection
+            .execute_script("CREATE TABLE t (x); INSERT INTO t VALUES (1), (2);")
+            .unwrap();
+        let (before, after) = (started(), started());
+        elsewhere(move || drop(before));
+        connection.close().unwrap();
+        elsewhere(move || drop(after));
+        assert_eq!(connection.execute("", &[]), Err(Problem::Closed));
+    }
+
+    #[test]
+    fn the_last_reference_closes_the_connection_in_any_task() {
+        let directory = TempDir::new("last-elsewhere");
+        let path = directory.file("database.sqlite");
+        let other = open(&path, Mode::ReadWriteCreate);
+        other.execute("CREATE TABLE t (x)", &[]).unwrap();
+        for cursor_last in [true, false] {
+            let db = open(&path, Mode::ReadWrite);
+            db.execute_script("BEGIN IMMEDIATE; INSERT INTO t VALUES (1);")
+                .unwrap();
+            let cursor = db.query("SELECT x FROM t", &[]).unwrap();
+            assert_eq!(next_row(&cursor), Ok(Some(vec![Owned::Integer(1)])));
+            let connection = Arc::downgrade(&db);
+            elsewhere(move || {
+                if cursor_last {
+                    drop(db);
+                    drop(cursor);
+                } else {
+                    drop(cursor);
+                    drop(db);
+                }
+            });
+            assert_eq!(connection.strong_count(), 0);
+            // The lock of its transaction is gone, and so is the change.
+            assert_eq!(count(&other, "t"), 0);
+            other.execute("BEGIN IMMEDIATE", &[]).unwrap();
+            other.execute("ROLLBACK", &[]).unwrap();
+        }
+    }
+
+    #[test]
+    fn stopping_a_task_interrupts_its_query_and_no_other() {
+        let run = |token: Arc<crate::signals::Token>, sql: &str| {
+            crate::signals::with_token(token, || {
+                let connection = memory();
+                let cursor = connection.query(sql, &[]).unwrap();
+                let result = next_row(&cursor);
+                // The connection is in order again.
+                assert!(lock(&connection.state).active.is_empty() || result.is_ok());
+                result
+            })
+        };
+        std::thread::scope(|scope| {
+            let (stopped, going) = (crate::signals::Token::new(), crate::signals::Token::new());
+            let endless = scope.spawn({
+                let stopped = stopped.clone();
+                move || run(stopped, ENDLESS)
+            });
+            let long = "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n \
+                        WHERE x<1000000) SELECT count(x) FROM n";
+            let other = scope.spawn(move || run(going, long));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!endless.is_finished());
+            stopped.mark();
+            stopped.wake();
+            assert_eq!(endless.join().unwrap(), Err(StepError::Interrupted));
+            let counted = Ok(Some(vec![Owned::Integer(1_000_000)]));
+            assert_eq!(other.join().unwrap(), counted);
+        });
     }
 
     #[test]

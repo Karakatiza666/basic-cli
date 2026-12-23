@@ -27,6 +27,7 @@ use core::mem::ManuallyDrop;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -154,6 +155,15 @@ thread_local! { static CURRENT: RefCell<Option<Arc<Task>>> = const { RefCell::ne
 
 fn current() -> Option<Arc<Task>> {
     CURRENT.with_borrow(Clone::clone)
+}
+
+/// The number of the task that runs on this thread, or of `main!`. Each task has
+/// a thread of its own, so this counts threads. Unlike the numbers of the system,
+/// none is given out twice.
+pub(crate) fn current_number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    thread_local! { static NUMBER: u64 = NEXT.fetch_add(1, Ordering::Relaxed); }
+    NUMBER.with(|number| *number)
 }
 
 impl Scope {
