@@ -13,11 +13,45 @@
 //!   true, so readiness is a reason to try, never a result.
 //!
 //! A registration must be dropped before the socket is closed.
+//!
+//! Several threads may wait for one socket, but tokio wakes only the last one
+//! that polled. So it gets a waker of ours, which wakes them all.
+use crate::park::Wakers;
 use std::io;
-use std::task::{Context, Poll};
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
 use tokio::io::Interest;
 
-pub(crate) enum Registration {
+pub(crate) struct Registration {
+    socket: Registered,
+    readers: Arc<Waiting>,
+    writers: Arc<Waiting>,
+}
+
+/// The tasks that wait for one direction.
+#[derive(Default)]
+struct Waiting(Wakers);
+
+impl Wake for Waiting {
+    fn wake(self: Arc<Self>) {
+        self.0.wake();
+    }
+}
+
+impl Waiting {
+    /// Poll for `cx` and everyone who polled before.
+    fn poll(
+        self: &Arc<Self>,
+        cx: &mut Context<'_>,
+        poll: impl FnOnce(&mut Context<'_>) -> Poll<io::Result<()>>,
+    ) -> Poll<io::Result<()>> {
+        // First, so that an event right after the poll finds it.
+        self.0.register(cx.waker());
+        poll(&mut Context::from_waker(&Waker::from(self.clone())))
+    }
+}
+
+enum Registered {
     /// By descriptor, without owning it: a duplicate would double the number
     /// of open files, and macOS allows 256 by default.
     #[cfg(unix)]
@@ -70,6 +104,36 @@ impl Registration {
     /// reported too, a moment later.
     pub(crate) fn new(socket: &socket2::Socket) -> io::Result<Self> {
         let _runtime = crate::runtime::handle().enter();
+        Ok(Self {
+            socket: Registered::new(socket)?,
+            readers: Arc::default(),
+            writers: Arc::default(),
+        })
+    }
+
+    pub(crate) fn poll_read_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.readers.poll(cx, |cx| self.socket.poll_read_ready(cx))
+    }
+
+    pub(crate) fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.writers.poll(cx, |cx| self.socket.poll_write_ready(cx))
+    }
+
+    /// Run `read`, and forget the read readiness if it fails with
+    /// `WouldBlock`.
+    pub(crate) fn try_read<T>(&self, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        self.socket.try_io(Interest::READABLE, read)
+    }
+
+    /// Run `write`, and forget the write readiness if it fails with
+    /// `WouldBlock`.
+    pub(crate) fn try_write<T>(&self, write: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        self.socket.try_io(Interest::WRITABLE, write)
+    }
+}
+
+impl Registered {
+    fn new(socket: &socket2::Socket) -> io::Result<Self> {
         #[cfg(all(unix, test))]
         if DUPLICATE.get() {
             return Self::duplicate(socket);
@@ -90,7 +154,7 @@ impl Registration {
         tokio::net::TcpStream::from_std(socket.try_clone()?.into()).map(Self::Duplicate)
     }
 
-    pub(crate) fn poll_read_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_read_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match self {
             #[cfg(unix)]
             Self::Descriptor(fd) => fd.poll_read_ready(cx).map_ok(|_| ()),
@@ -99,25 +163,13 @@ impl Registration {
         }
     }
 
-    pub(crate) fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         match self {
             #[cfg(unix)]
             Self::Descriptor(fd) => fd.poll_write_ready(cx).map_ok(|_| ()),
             #[cfg(any(windows, test))]
             Self::Duplicate(stream) => stream.poll_write_ready(cx),
         }
-    }
-
-    /// Run `read`, and forget the read readiness if it fails with
-    /// `WouldBlock`.
-    pub(crate) fn try_read<T>(&self, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        self.try_io(Interest::READABLE, read)
-    }
-
-    /// Run `write`, and forget the write readiness if it fails with
-    /// `WouldBlock`.
-    pub(crate) fn try_write<T>(&self, write: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        self.try_io(Interest::WRITABLE, write)
     }
 
     fn try_io<T>(

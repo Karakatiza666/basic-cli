@@ -26,6 +26,8 @@ File :: [].{
 	## `Err(UnexpectedEndOfInput)`. An empty `Ok` is real data, such as an empty
 	## line. A read may be repeated after `EndOfInput`; if the file has grown, it
 	## returns the new data.
+	##
+	## Several tasks can use one reader. Their calls take turns.
 	Reader :: { host : Resource.FileReader }.{
 
 		# A tag union that crosses the host boundary is closed by design, so
@@ -228,6 +230,9 @@ File :: [].{
 	## system when the buffer fills and on [`flush!`](#File.Writer.flush!). A
 	## write accepts all of its bytes or fails. Copies of a writer share one
 	## file and one buffer.
+	##
+	## Several tasks can use one writer. Their calls take turns, so the bytes of
+	## one write stay together.
 	##
 	## There is no `close!`: the file is closed when the last reference to the
 	## writer is released. Buffered bytes are flushed then, but a flush failure

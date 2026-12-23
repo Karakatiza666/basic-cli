@@ -78,7 +78,10 @@ mod sys {
 
     const NO_TERMINAL: i32 = -1;
 
-    /// Signals that terminate the process by default and can be caught.
+    /// Signals that terminate the process by default and can be caught. An app
+    /// can catch all but `SIGQUIT` itself (`crate::signals`), before or after it
+    /// enables raw mode. Then its handler stays, and the terminal is restored
+    /// when the app ends.
     const TERMINATION_SIGNALS: [libc::c_int; 4] =
         [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
 
@@ -198,6 +201,7 @@ mod sys {
     /// Leaves alone any signal that is ignored or already handled: an ignored
     /// signal (as under `nohup`) must not start terminating the process.
     fn install_signal_handlers() {
+        let _handlers = crate::signals::lock_handlers();
         for signal in TERMINATION_SIGNALS {
             if current_handler(signal) == Some(libc::SIG_DFL) {
                 unsafe {
@@ -211,6 +215,7 @@ mod sys {
     }
 
     fn remove_signal_handlers() {
+        let _handlers = crate::signals::lock_handlers();
         for signal in TERMINATION_SIGNALS {
             if current_handler(signal) == Some(handler_address()) {
                 unsafe { libc::signal(signal, libc::SIG_DFL) };

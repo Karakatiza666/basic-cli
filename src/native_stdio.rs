@@ -15,6 +15,8 @@ mod sys;
 
 const TICK: Duration = Duration::from_millis(10);
 const CHUNK: usize = 16_384;
+/// How long a canceled write may take to finish what it has begun.
+const FINISH: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug)]
 pub enum Stream {
@@ -277,6 +279,11 @@ fn write_request(
     let mut offset = 0;
     while offset < bytes.len() {
         if cancelled.load(Ordering::Acquire) {
+            // Other threads go on writing here, and half a line would become
+            // part of theirs. So cut it only if nobody takes the rest.
+            if offset > 0 {
+                output.finish(stream, &bytes[offset..], FINISH);
+            }
             output.cancel();
             return Err(interrupted());
         }
@@ -513,6 +520,19 @@ mod tests {
         // functional and must not turn private worker wakes into application events.
         #[cfg(unix)]
         crate::signals::catch(crate::signals::USER2).unwrap();
+        if mode == "whole-line" {
+            let mut line = vec![0xa5; 256 * 1024];
+            line.push(b'\n');
+            let request = Request::new(Operation::Write(line));
+            backend().unwrap().stdout.send(request.clone()).unwrap();
+            // The parent has seen the start of the line, and the pipe is full.
+            std::io::stdin().read_exact(&mut [0]).unwrap();
+            request.cancel();
+            let result = request.wait(Duration::ZERO);
+            assert_eq!(result.err().unwrap().kind(), io::ErrorKind::Interrupted);
+            write(Stream::Stdout, b"recovered\n").unwrap();
+            return;
+        }
         if mode == "input" {
             let request = Request::new(Operation::Read(super::Read::Line));
             backend().unwrap().input.send(request.clone()).unwrap();
@@ -626,6 +646,28 @@ mod tests {
                 "canceled output continued after return"
             );
         }
+    }
+
+    // Windows cannot ask whether a pipe has room, so there the line is cut.
+    #[cfg(unix)]
+    #[test]
+    fn a_canceled_line_is_finished_while_someone_reads_it() {
+        let mut child = child("whole-line");
+        let mut target = child.stdout.take().unwrap();
+        // The test harness prints first.
+        let mut bytes = vec![0];
+        while bytes.last() != Some(&0xa5) {
+            let mut byte = [0];
+            target.read_exact(&mut byte).unwrap();
+            bytes.push(byte[0]);
+        }
+        child.stdin.take().unwrap().write_all(b"x").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        target.read_to_end(&mut bytes).unwrap();
+        assert!(child.wait().unwrap().success());
+        let line = bytes.iter().filter(|&&byte| byte == 0xa5).count();
+        assert_eq!(line, 256 * 1024);
+        assert!(bytes.windows(12).any(|bytes| bytes == b"\xa5\nrecovered\n"));
     }
 
     #[test]

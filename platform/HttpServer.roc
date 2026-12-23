@@ -40,21 +40,27 @@ import http.Response
 ##
 ## The host accepts connections, reads requests, and sends responses and files
 ## in the background, so idle connections, slow clients, and large downloads do
-## not hold each other up. The handler itself runs on the program's single
-## thread, one request at a time, and only once a request has arrived in full:
-## while a handler works, later requests wait for it.
+## not hold each other up. The handler runs once a request has arrived in full.
+##
+## [`serve!`](#HttpServer.serve!) runs the handler where it is called, one
+## request at a time: later requests wait for it. That is enough for quick
+## answers. [`start!`](#HttpServer.start!) runs a handler for each request at
+## the same time, so that one can wait, compute or stream for long.
 ##
 ## ## Limits
 ##
 ## Request headers are limited to about 64 KiB and 100 fields (`431`), the
 ## request target to about 64 KB (`414`, or `431` when the headers do not fit
 ## beside it), bodies to `max_body_bytes` (`413`), and each wait on a client to
-## `client_timeout`.
+## `client_timeout`. A new connection has to send the headers of its first
+## request within 5 seconds.
 ##
 ## At most 512 connections are open at once, or fewer where the process may not
 ## open many files: a quarter of what `ulimit -n` allows beyond 64, so 240 for a
 ## limit of 1024 and 48 for the 256 that is usual on macOS. The limit is read by
-## [`listen!`](#HttpServer.listen!). Further clients wait to be accepted.
+## [`listen!`](#HttpServer.listen!). For a further client the server closes the
+## connection that has waited longest for its next request. If none does, the
+## client waits to be accepted.
 ##
 ## Requests that a proxy could read differently never reach the handler (`400`):
 ## those with a malformed escape in the path, without exactly one `Host`, or
@@ -88,11 +94,11 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	## How to answer a request.
 	##
 	## - `Respond(response)` sends a response made in Roc.
+	## - `ServeDir(directory)` sends the file that the request path names inside
+	##   `directory`, without loading it into memory.
 	## - `ServeDirWith(directory, headers)` does the same with extra headers.
 	## - `Stream(response, write_body!)` sends a body while it is being made.
 	## - `Upgrade(response, use!)` hands the connection over, as for WebSocket.
-	## - `ServeDir(directory)` sends the file that the request path names inside
-	##   `directory`, without loading it into memory.
 	##
 	## ## `Respond`
 	##
@@ -136,7 +142,8 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	##
 	## `ServeDirWith(directory, headers)` does the same and adds `headers` to
 	## every response, such as `Content-Security-Policy`. One of the same name
-	## replaces the server's own, except those that frame the body.
+	## replaces the server's own, except those that frame the body or name its
+	## range, which are ignored.
 	##
 	## ## `Stream`
 	##
@@ -146,12 +153,35 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	## An `Err` cuts the connection, so the client sees that the
 	## response is incomplete.
 	##
+	## ```roc
+	## countdown! : HttpServer.BodyWriter => Try({}, [Canceled, Interrupted])
+	## countdown! = |body| {
+	##     for n in [3, 2, 1] {
+	##         body.write_utf8!("${n.to_str()}\n")?
+	##         Duration.seconds(1).sleep!()?
+	##     }
+	##     Ok({})
+	## }
+	##
+	## Ok(Stream(Response.from_status(200), countdown!))
+	## ```
+	##
+	## The answer to `HEAD` is the head only, and `write_body!` does not run. A
+	## status that has no body, or a `Content-Length` or `Transfer-Encoding`
+	## header, is reported like a handler error. Under
+	## [`serve!`](#HttpServer.serve!) other requests wait until the body ends.
+	##
 	## ## `Upgrade`
 	##
 	## `Upgrade(response, use!)` sends `response`, which must have status 101,
 	## and gives `use!` the connection, for a protocol such as WebSocket. Bytes
 	## that the client sent after its request are the first that a read returns.
 	## The connection closes when the last reference to it is released.
+	##
+	## From then on only its reads and writes tell that the client has gone; the
+	## task is not canceled for it. What `use!` returns is ignored. Another
+	## status, or a client that did not send an `Upgrade` header, is reported like
+	## a handler error.
 	Reply : [Respond(Response), ServeDir(Path), ServeDirWith(Path, List(Header)), Stream(Response, (BodyWriter => Try({}, [Canceled, Interrupted]))), Upgrade(Response, (Tcp.Connection => Try({}, [Canceled, Interrupted])))]
 
 	## Writes the body of a [`Stream`](#HttpServer.Reply) reply.
@@ -219,12 +249,16 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	## time: other requests do not wait for it. It shares state with the rest of
 	## the program through [Shared]. When its client disconnects, its task is
 	## canceled. Work that must go on is started in a scope from further out.
+	## If the system has no thread left for a request, that is written to stderr
+	## and the client gets a `503`.
 	##
 	## The result is a task in `scope`. Await it to serve until a caught signal
 	## arrives: `Err(Interrupted)`, as from `serve!`. Cancel it to stop answering:
 	## `await!` then gives `Err(Canceled)`. Do not mix it with `serve!`.
 	##
-	## When a handler is canceled, its error is not written to stderr.
+	## When a handler is canceled, its error is not written to stderr. If its
+	## client is still there, because the server stops, it gets a `503`, and a
+	## `Stream` is cut.
 	##
 	## ```roc
 	## Task.scope!(|scope| {

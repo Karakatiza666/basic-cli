@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Release version, for example 0.21.0 or 0.21.0-rc1"
+        description: "threaded-cli version, for example 0.1.0 or 0.1.0-rc1 (the tag becomes threaded-cli-0.1.0)"
         required: true
         type: string
   # Disabled in this fork: ci.yml covers pull requests. Uncomment to dry-run releases on them.
@@ -48,19 +48,23 @@ jobs:
         with:
           release_version: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || '' }}
           dry_run: ${{ github.event_name != 'workflow_dispatch' }}
+          # It looks for a tag without our prefix, which may be one of upstream.
+          check_availability: 'false'
           github_token: ${{ github.token }}
 
       - name: Validate release branch
         if: github.event_name == 'workflow_dispatch'
         env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RELEASE_VERSION: ${{ steps.validate.outputs.release_version }}
         run: |
           python3 scripts/check_release_branch.py \
             --version "$RELEASE_VERSION" \
             --ref-type "$GITHUB_REF_TYPE" \
-            --ref-name "$GITHUB_REF_NAME" \
-            --default-branch "$DEFAULT_BRANCH"
+            --ref-name "$GITHUB_REF_NAME"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/threaded-cli-$RELEASE_VERSION")" ]; then
+            echo "threaded-cli-$RELEASE_VERSION is published already" >&2
+            exit 1
+          fi
 
   build-windows-host:
     name: Build Windows x64 host
@@ -217,12 +221,18 @@ jobs:
       #     NO_BUILD: "1"
       #   run: ./scripts/test.py
 
+      # The releases of this repository without the prefix are not of this platform.
       - name: Resolve previous release
         if: github.event_name == 'workflow_dispatch'
         id: previous
-        uses: roc-lang/release-package/actions/resolve-previous-release@af2f0cd8662874b825ff3917f4286e793ba18c55
-        with:
-          github_token: ${{ github.token }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .release
+          url=$(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[].tagName | select(startswith("threaded-cli-"))][0] // empty' |
+            xargs -r -I{} gh release view {} -R "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].url | select(endswith(".tar.zst"))][0] // empty')
+          echo "$url" | tee .release/previous-url.txt
+          echo "previous_url=$url" >> "$GITHUB_OUTPUT"
 
       # roc bump cannot extract a public API that mentions an unexposed type, and
       # 0.25.0's Sqlite row decoders take Host.SqliteStmt. Keep warning until the
@@ -461,6 +471,7 @@ jobs:
           fi
 
       - name: Use repository release notes
+        id: custom-notes
         if: steps.release-notes.outputs.custom == 'true'
         uses: roc-lang/release-package/actions/make-release-notes@af2f0cd8662874b825ff3917f4286e793ba18c55
         with:
@@ -473,6 +484,7 @@ jobs:
             --bundles "$RELEASE_BUNDLES_PATH"
 
       - name: Generate release notes
+        id: generated-notes
         if: steps.release-notes.outputs.custom != 'true'
         uses: roc-lang/release-package/actions/make-release-notes@af2f0cd8662874b825ff3917f4286e793ba18c55
         with:
@@ -481,13 +493,19 @@ jobs:
           docs_url: ${{ github.ref_name == github.event.repository.default_branch && format('https://{0}.github.io/{1}/{2}/', github.repository_owner, github.event.repository.name, needs.build.outputs.docs_version) || '' }}
           github_token: ${{ github.token }}
 
+      # Not the publish-release action: it uses the version as the tag, and upstream's
+      # basic-cli has tags with the same versions.
       - name: Publish release
-        uses: roc-lang/release-package/actions/publish-release@af2f0cd8662874b825ff3917f4286e793ba18c55
-        with:
-          release_version: ${{ needs.build.outputs.release_version }}
-          target: ${{ steps.release-source.outputs.commit_sha || github.sha }}
-          additional_assets: docs.tar.gz
-          github_token: ${{ github.token }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.build.outputs.release_version }}
+          NOTES: ${{ steps.custom-notes.outputs.release_notes_file || steps.generated-notes.outputs.release_notes_file }}
+        run: |
+          options=(--latest)
+          case "$RELEASE_VERSION" in *-*) options=(--prerelease) ;; esac
+          gh release create "threaded-cli-$RELEASE_VERSION" .release/bundles/*.tar.zst docs.tar.gz \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "threaded-cli $RELEASE_VERSION" --notes-file "$NOTES" "${options[@]}"
 
   publish-docs:
     name: Publish versioned docs and update examples

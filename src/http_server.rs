@@ -1,19 +1,32 @@
 //! The HTTP server behind `HttpServer`.
 //!
 //! One background thread runs every connection as a task: it accepts, reads
-//! whole requests, and sends responses and files. Roc runs on its own thread
-//! and meets the connections at a queue. `next` takes one complete request,
-//! `reply` hands the answer back to the connection waiting for it. A client
-//! can therefore only ever hold up its own task.
+//! whole requests, and sends responses and files. Threads that run Roc meet the
+//! connections at a queue. `Server::next` takes one complete request and the
+//! `Exchange` that its answer goes to, so many can be answered at the same time.
+//! A client can only ever hold up its own connection and its own handler.
+//!
+//! # When the client goes
+//!
+//! The connection side holds a `Waiting` for as long as a handler works for its
+//! client. Dropped before the answer is complete, it cancels the task of the
+//! handler. That happens when the connection ends for whatever reason, so all
+//! that is needed is to notice the end while there is nothing to read or write:
+//! hyper and `Client::poll_gone` do.
+//!
+//! No Roc value ever reaches the background thread.
+use crate::park::{block_on, Turn, Wakers};
+use crate::resources::{self, resource_ref};
 use crate::roc_platform_abi::*;
 use crate::static_files::{self, Lookup};
-use crate::{resources, roc_host, roc_u8_list_from_slice};
+use crate::task::{Closure, ScopeHandle, Task};
+use crate::{roc_host, roc_u8_list_from_slice, signals};
 use bytes::{Bytes, BytesMut};
 use core::mem::ManuallyDrop;
 use http_body_util::BodyExt;
 use hyper::header::{self, HeaderName, HeaderValue};
-use hyper::{Method, StatusCode};
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper::{HeaderMap, Method, StatusCode, Version};
+use hyper_util::rt::TokioTimer;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::fs::File;
@@ -24,15 +37,15 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::task::{ready, Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::{JoinHandle, JoinSet};
 
 type ListenOk = HostHttpServerListenOk;
-type RocRequest = HostHttpServerNextOk;
+type RocRequest = HostHttpServerNextOkRequest;
 type RocResponse = AnonStructBe6bcbc15f8a1360;
-type RocHeader = HostHttpStartArg0Headers;
+type RocHeader = HostHttpServerNextOkRequestHeaders;
 
 /// The most connections open at once, where descriptors allow.
 const MAX_CONNECTIONS: u64 = 512;
@@ -42,10 +55,17 @@ const MAX_CONNECTIONS: u64 = 512;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 /// How long a caught signal lets an error message wait for a blocked stderr.
 const LOG_GRACE: Duration = Duration::from_secs(1);
+/// How long a new connection may take to send the head of its first request.
+/// One that says nothing costs a connection that others may need.
+const FIRST_HEAD: Duration = Duration::from_secs(5);
 /// How long resolving and binding the address may take.
 const BIND_TIMEOUT_NANOS: u64 = 10_000_000_000;
-/// How long responses being sent may take to finish once the server stops.
-const STOP_GRACE: Duration = Duration::from_secs(1);
+/// How long responses being sent may take to finish once the server stops. The
+/// last reference often goes with the task of `start!`, and a scope that waits a
+/// second for its tasks reports them as slow, so this is a little less.
+const STOP_GRACE: Duration = Duration::from_millis(900);
+/// How much of that a handler may take to answer. Then the client gets a `503`.
+const ANSWER_GRACE: Duration = Duration::from_millis(500);
 /// How long to wait for the client to close after a response that ended the
 /// connection.
 const LINGER: Duration = Duration::from_secs(1);
@@ -55,6 +75,11 @@ const LINGER: Duration = Duration::from_secs(1);
 const SEND_BUFFER: usize = 128 * 1024;
 /// How much of a file is read, and held for a slow client, at a time.
 const FILE_CHUNK: u64 = 128 * 1024;
+/// How much of a streamed body may wait for a slow client. A single piece may
+/// be larger, if nothing else waits.
+const STREAM_QUEUE: usize = 256 * 1024;
+/// How much input is held that a client sends while its request is answered.
+const MAX_AHEAD: usize = 64 * 1024;
 
 type Response = hyper::Response<Body>;
 
@@ -81,6 +106,7 @@ fn runtime() -> io::Result<&'static tokio::runtime::Handle> {
 
 #[derive(Clone, Copy)]
 struct Limits {
+    first_head: Duration,
     client_timeout: Duration,
     max_body_bytes: u64,
     connections: usize,
@@ -123,27 +149,358 @@ struct Request {
 
 enum Reply {
     Respond(Response),
-    ServeDir(PathBuf),
+    /// The headers are added to every response.
+    ServeDir(PathBuf, HeaderMap),
+    /// The head, and the body that a `BodyWriter` is about to write.
+    Stream(Response, Outlet),
+    /// The head, and who takes the connection over once it has been sent.
+    Upgrade(Response, oneshot::Sender<Upgraded>),
 }
 
-/// A request and where its answer goes. Dropping it unanswered is a `503`.
+/// A connection that no longer speaks HTTP.
+struct Upgraded {
+    stream: std::net::TcpStream,
+    /// What the client sent after its request.
+    early: Vec<u8>,
+}
+
+/// The task that works on a request, and whether anybody waits for it.
+#[derive(Default)]
+struct Handler(Mutex<HandlerState>);
+
+#[derive(Default)]
+struct HandlerState {
+    /// `None` before `start!` has made it, and always under `serve!`.
+    task: Option<Arc<Task>>,
+    /// There is a complete answer: the end of the connection is no news.
+    answered: bool,
+    /// Nobody waits for the answer any more.
+    canceled: bool,
+}
+
+impl Handler {
+    fn state(&self) -> MutexGuard<'_, HandlerState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn bind(&self, task: &Arc<Task>) {
+        let mut state = self.state();
+        state.task = Some(task.clone());
+        if state.canceled {
+            drop(state);
+            task.cancel();
+        }
+    }
+
+    fn answered(&self) {
+        self.state().answered = true;
+    }
+
+    fn task(&self) -> Option<Arc<Task>> {
+        self.state().task.clone()
+    }
+
+    /// Stop the task, now or as soon as there is one.
+    fn cancel(&self) {
+        let task = {
+            let mut state = self.state();
+            if state.answered {
+                return;
+            }
+            state.canceled = true;
+            state.task.clone()
+        };
+        if let Some(task) = task {
+            task.cancel();
+        }
+    }
+
+    fn is_canceled(&self) -> bool {
+        let state = self.state();
+        state.canceled || state.task.as_ref().is_some_and(|task| task.is_canceled())
+    }
+}
+
+/// A connection waits for the answer of a handler. Dropping this says that it
+/// no longer does.
+struct Waiting(Arc<Handler>);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+/// What a client asked for, as far as it limits the answer.
+struct Asked {
+    /// The method and path, for error messages.
+    name: String,
+    head_only: bool,
+    version: Version,
+    upgrade: bool,
+}
+
+/// The resource behind a `Resource.HttpExchange` handle: where the answer to one
+/// request goes. Dropped without an answer, it gives a bare error.
 pub(crate) struct Exchange {
-    request: Request,
-    reply: oneshot::Sender<Reply>,
+    asked: Asked,
+    /// `None` once there is an answer.
+    reply: Mutex<Option<oneshot::Sender<Reply>>>,
+    handler: Arc<Handler>,
+    stopping: Arc<AtomicBool>,
 }
 
-/// Complete requests waiting for Roc. A connection has at most one, and its
+impl Exchange {
+    /// Only the first answer counts. False if nobody waits for it.
+    fn answer(&self, reply: Reply) -> bool {
+        let mut sender = self.reply.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(sender) = sender.take() else {
+            return false;
+        };
+        // The connection still waits for the rest of a stream.
+        if !matches!(reply, Reply::Stream(..)) {
+            self.handler.answered();
+        }
+        sender.send(reply).is_ok()
+    }
+
+    fn refuse(&self, status: StatusCode) {
+        self.answer(Reply::Respond(plain(status)));
+    }
+
+    /// Answer with a bare `500`, and describe the problem on stderr. A handler
+    /// that was told to stop has only done so, which is no problem.
+    fn fail(&self, problem: &str) {
+        if signals::in_task() && signals::is_pending() {
+            return self.refuse(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        self.refuse(StatusCode::INTERNAL_SERVER_ERROR);
+        self.log(problem);
+    }
+
+    fn log(&self, problem: &str) {
+        // Nowhere is left to report that stderr does not work.
+        let _ = crate::native_stdio::line_despite_signal(
+            crate::native_stdio::Stream::Stderr,
+            printable(&format!("{} failed: {problem}", self.asked.name)).as_bytes(),
+            LOG_GRACE,
+        );
+    }
+
+    /// Send the head, and give what writes the body. `None` if there is nobody
+    /// to write to.
+    fn stream(&self, response: Result<Response, String>, first: Bytes) -> Option<BodyWriter> {
+        let mut response = match response {
+            Ok(response) => response,
+            Err(problem) => {
+                self.fail(&problem);
+                return None;
+            }
+        };
+        if signals::is_pending() {
+            // An honest refusal is better than a body that is cut at once.
+            self.refuse(StatusCode::SERVICE_UNAVAILABLE);
+            return None;
+        }
+        if self.asked.head_only {
+            *response.body_mut() = Body::Unsized;
+            self.answer(Reply::Respond(response));
+            return None;
+        }
+        let pipe = Arc::new(Pipe::new(first));
+        self.answer(Reply::Stream(response, Outlet(pipe.clone())))
+            .then(|| BodyWriter {
+                pipe,
+                handler: self.handler.clone(),
+            })
+    }
+
+    /// Send the head, and wait for the connection. `None` if there is none.
+    fn upgrade(&self, response: Result<Response, String>) -> Option<Upgraded> {
+        let response = response.and_then(|response| {
+            if self.asked.upgrade {
+                Ok(response)
+            } else {
+                Err("the client did not ask for an upgrade".to_owned())
+            }
+        });
+        let response = match response {
+            Ok(response) => response,
+            Err(problem) => {
+                self.fail(&problem);
+                return None;
+            }
+        };
+        if signals::is_pending() {
+            self.refuse(StatusCode::SERVICE_UNAVAILABLE);
+            return None;
+        }
+        let (sender, upgraded) = oneshot::channel();
+        self.answer(Reply::Upgrade(response, sender));
+        block_on(None, async {
+            tokio::select! {
+                biased;
+                _ = signals::cancelled() => None,
+                upgraded = upgraded => upgraded.ok(),
+            }
+        })
+        .flatten()
+    }
+}
+
+impl Drop for Exchange {
+    fn drop(&mut self) {
+        let stopped = self.stopping.load(Ordering::Acquire) || self.handler.is_canceled();
+        self.refuse(match stopped {
+            true => StatusCode::SERVICE_UNAVAILABLE,
+            false => StatusCode::INTERNAL_SERVER_ERROR,
+        });
+    }
+}
+
+/// The body of a stream between the handler that writes it and the connection
+/// that sends it.
+struct Pipe {
+    state: Mutex<PipeState>,
+    /// There is a piece to send, or the body has ended.
+    filled: Wakers,
+    /// There is room, or nobody sends any more.
+    drained: Wakers,
+    /// Writes of several tasks go in the order they came.
+    writing: Turn<()>,
+}
+
+#[derive(Default)]
+struct PipeState {
+    pieces: VecDeque<Bytes>,
+    /// The length of all `pieces`.
+    bytes: usize,
+    end: Option<CompleteOrCut>,
+    /// The connection has let go of the body.
+    gone: bool,
+}
+
+impl Pipe {
+    fn new(first: Bytes) -> Self {
+        let mut state = PipeState::default();
+        state.push(first);
+        Self {
+            state: Mutex::new(state),
+            filled: Wakers::new(),
+            drained: Wakers::new(),
+            writing: Turn::new(()),
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, PipeState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Queue a piece once there is room. `Err` if it will not be sent: the
+    /// body has ended, the client has gone or the caller has to stop.
+    fn write(&self, piece: &[u8]) -> Result<(), ()> {
+        let _turn = self.writing.take(None).map_err(|_| ())?;
+        let queued = self.drained.wait(|| {
+            let mut state = self.state();
+            if state.gone || state.end.is_some() {
+                return Poll::Ready(Err(()));
+            }
+            if state.bytes > 0 && state.bytes + piece.len() > STREAM_QUEUE {
+                return Poll::Pending;
+            }
+            state.push(Bytes::copy_from_slice(piece));
+            Poll::Ready(Ok(()))
+        });
+        block_on(None, async {
+            tokio::select! {
+                biased;
+                _ = signals::cancelled() => Err(()),
+                queued = queued => queued,
+            }
+        })
+        .expect("no deadline")?;
+        self.filled.wake();
+        Ok(())
+    }
+
+    /// Only the first end counts.
+    fn end(&self, end: CompleteOrCut) {
+        self.state().end.get_or_insert(end);
+        self.filled.wake();
+        self.drained.wake();
+    }
+
+    /// The next piece, or how the body ended.
+    fn poll_next(&self, cx: &mut Context<'_>) -> Poll<Result<Bytes, CompleteOrCut>> {
+        let next = ready!(self.filled.poll(cx, || {
+            let mut state = self.state();
+            match (state.pieces.pop_front(), state.end) {
+                (Some(piece), _) => {
+                    state.bytes -= piece.len();
+                    Poll::Ready(Ok(piece))
+                }
+                (None, Some(end)) => Poll::Ready(Err(end)),
+                (None, None) => Poll::Pending,
+            }
+        }));
+        self.drained.wake();
+        Poll::Ready(next)
+    }
+}
+
+/// The end that sends. Dropping it ends the writing.
+struct Outlet(Arc<Pipe>);
+
+impl Drop for Outlet {
+    fn drop(&mut self) {
+        self.0.state().gone = true;
+        self.0.drained.wake();
+    }
+}
+
+impl PipeState {
+    fn push(&mut self, piece: Bytes) {
+        if !piece.is_empty() {
+            self.bytes += piece.len();
+            self.pieces.push_back(piece);
+        }
+    }
+}
+
+/// The resource behind a `Resource.HttpBodyWriter` handle. A body whose writer
+/// goes without a word is incomplete.
+pub(crate) struct BodyWriter {
+    pipe: Arc<Pipe>,
+    handler: Arc<Handler>,
+}
+
+impl BodyWriter {
+    fn end(&self, end: CompleteOrCut) {
+        self.handler.answered();
+        self.pipe.end(end);
+    }
+}
+
+impl Drop for BodyWriter {
+    fn drop(&mut self) {
+        self.end(CompleteOrCut::Cut);
+    }
+}
+
+/// Complete requests waiting for a handler. A connection has at most one, and its
 /// `Place` takes it out again if the connection ends first, so the queue and
 /// the bodies in it are bounded by the connections that are open.
 #[derive(Default)]
 struct Queue {
-    waiting: Mutex<Waiting>,
-    arrived: Notify,
+    waiting: Mutex<Requests>,
+    arrived: Wakers,
+    /// Read by exchanges that are dropped, also while `waiting` is locked.
+    stopping: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
-struct Waiting {
-    exchanges: VecDeque<(u64, Exchange)>,
+struct Requests {
+    exchanges: VecDeque<(u64, Request, Exchange)>,
     next_id: u64,
     closed: bool,
 }
@@ -155,35 +512,35 @@ struct Place<'a> {
 }
 
 impl Queue {
-    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+    fn waiting(&self) -> MutexGuard<'_, Requests> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn push(&self, exchange: Exchange) -> Place<'_> {
+    fn push(&self, request: Request, exchange: Exchange) -> Place<'_> {
         let mut waiting = self.waiting();
         let id = waiting.next_id;
         waiting.next_id += 1;
         if !waiting.closed {
-            waiting.exchanges.push_back((id, exchange));
+            waiting.exchanges.push_back((id, request, exchange));
         }
         drop(waiting);
-        self.arrived.notify_one();
+        self.arrived.wake();
         Place { queue: self, id }
     }
 
-    /// Only one task may wait at a time.
-    async fn pop(&self) -> Exchange {
-        loop {
-            let first = self.waiting().exchanges.pop_front();
-            if let Some((_, exchange)) = first {
-                return exchange;
-            }
-            self.arrived.notified().await;
-        }
+    /// Several tasks may wait. Each request goes to one of them.
+    async fn pop(&self) -> (Request, Exchange) {
+        self.arrived
+            .wait(|| match self.waiting().exchanges.pop_front() {
+                Some((_, request, exchange)) => Poll::Ready((request, exchange)),
+                None => Poll::Pending,
+            })
+            .await
     }
 
-    /// Leave every waiting and later request unanswered.
+    /// Refuse every waiting and later request.
     fn close(&self) {
+        self.stopping.store(true, Ordering::Release);
         let mut waiting = self.waiting();
         waiting.closed = true;
         waiting.exchanges.clear();
@@ -193,7 +550,7 @@ impl Queue {
 impl Drop for Place<'_> {
     fn drop(&mut self) {
         let mut waiting = self.queue.waiting();
-        waiting.exchanges.retain(|(id, _)| *id != self.id);
+        waiting.exchanges.retain(|(id, ..)| *id != self.id);
     }
 }
 
@@ -201,9 +558,6 @@ impl Drop for Place<'_> {
 pub(crate) struct Server {
     port: u16,
     queue: Arc<Queue>,
-    /// The request that `next` returned last: where its answer goes, and its
-    /// method and path for an error message.
-    current: Option<(oneshot::Sender<Reply>, String)>,
     /// Dropping it tells every task to stop.
     stop: Option<watch::Sender<()>>,
     /// Ends once every task of this server has.
@@ -224,48 +578,21 @@ impl Server {
         Ok(Self {
             port,
             queue: queue.clone(),
-            current: None,
             stop: Some(stop),
             acceptor: Some(runtime.spawn(accept(listener, queue, limits, stopped))),
         })
     }
 
-    /// Wait for a request, or `None` once a caught signal is pending.
-    fn next(&mut self) -> Option<Request> {
-        self.current = None;
-        let runtime = runtime().expect("the runtime started with the server");
-        let Exchange { request, reply } = runtime.block_on(async {
+    /// Wait for a request, or `None` once the caller has to stop.
+    fn next(&self) -> Option<(Request, Exchange)> {
+        block_on(None, async {
             tokio::select! {
                 biased;
-                _ = crate::signals::cancelled() => None,
-                exchange = self.queue.pop() => Some(exchange),
+                _ = signals::cancelled() => None,
+                next = self.queue.pop() => Some(next),
             }
-        })?;
-        let path = request.target.split('?').next().unwrap_or_default();
-        self.current = Some((reply, format!("{} {path}", request.method)));
-        Some(request)
-    }
-
-    /// Answer the request that `next` returned last.
-    fn reply(&mut self, reply: Reply) {
-        if let Some((sender, _)) = self.current.take() {
-            // An error means the client has gone.
-            let _ = sender.send(reply);
-        }
-    }
-
-    /// Answer it with a bare `500`, and describe the problem on stderr.
-    fn fail(&mut self, problem: &str) {
-        let Some((sender, request)) = self.current.take() else {
-            return;
-        };
-        let _ = sender.send(Reply::Respond(plain(StatusCode::INTERNAL_SERVER_ERROR)));
-        // Nowhere is left to report that stderr does not work.
-        let _ = crate::native_stdio::line_despite_signal(
-            crate::native_stdio::Stream::Stderr,
-            printable(&format!("{request} failed: {problem}")).as_bytes(),
-            LOG_GRACE,
-        );
+        })
+        .expect("no deadline")
     }
 }
 
@@ -286,13 +613,31 @@ fn printable(text: &str) -> String {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop = None;
-        self.current = None;
         self.queue.close();
         // Afterwards the port is free and nothing is written any more. The
         // acceptor bounds this wait by `STOP_GRACE`.
         if let (Some(acceptor), Ok(runtime)) = (self.acceptor.take(), runtime()) {
             let _ = runtime.block_on(acceptor);
         }
+    }
+}
+
+/// What the acceptor knows of a connection.
+#[derive(Default)]
+struct Activity {
+    used: AtomicBool,
+    /// Since when a kept-alive connection has had nothing to do. `None` for one
+    /// that has never sent a request, which `FIRST_HEAD` ends soon.
+    idle_since: Mutex<Option<Instant>>,
+    /// Another client needs the place.
+    evicted: Notify,
+}
+
+impl Activity {
+    fn idle_since(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.idle_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -303,14 +648,41 @@ async fn accept(
     mut stopped: watch::Receiver<()>,
 ) {
     let mut connections = JoinSet::new();
+    let mut open: Vec<Arc<Activity>> = Vec::new();
+    // Tells that a connection has become idle.
+    let idle = Arc::new(Notify::new());
     loop {
+        let full = connections.len() >= limits.connections;
+        if full {
+            // The others belong to connections that have ended.
+            open.retain(|activity| Arc::strong_count(activity) > 1);
+        }
+        let oldest = open
+            .iter()
+            .enumerate()
+            .filter_map(|(index, activity)| Some(((*activity.idle_since())?, index)))
+            .min()
+            .filter(|_| full);
         tokio::select! {
             biased;
             _ = stopped.changed() => break,
             Some(_) = connections.join_next() => {}
-            accepted = listener.accept(), if connections.len() < limits.connections => match accepted {
+            _ = idle.notified(), if full && oldest.is_none() => {}
+            accepted = listener.accept(), if !full || oldest.is_some() => match accepted {
                 Ok((stream, _)) => {
-                    connections.spawn(serve(stream, queue.clone(), limits, stopped.clone()));
+                    if let Some((_, index)) = oldest {
+                        open.swap_remove(index).evicted.notify_one();
+                    }
+                    let activity = Arc::new(Activity::default());
+                    open.push(activity.clone());
+                    connections.spawn(serve(
+                        stream,
+                        queue.clone(),
+                        limits,
+                        stopped.clone(),
+                        activity,
+                        idle.clone(),
+                    ));
                 }
                 // Either one client gave up early or the process is out of
                 // descriptors, which a retry at once would only spin on.
@@ -326,23 +698,41 @@ async fn accept(
     connections.shutdown().await;
 }
 
+/// A connection that is about to change its protocol: who gets it, and the
+/// handler that will use it.
+type Handover = Arc<Mutex<Option<(oneshot::Sender<Upgraded>, Arc<Handler>)>>>;
+
 /// Run one connection until either side closes it or the server stops.
 async fn serve(
     stream: TcpStream,
     queue: Arc<Queue>,
     limits: Limits,
     mut stopped: watch::Receiver<()>,
+    activity: Arc<Activity>,
+    idle: Arc<Notify>,
 ) {
     let _ = stream.set_nodelay(true);
     let _ = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER);
-    let used = Arc::new(AtomicBool::new(false));
-    let service = hyper::service::service_fn({
-        let used = used.clone();
-        move |request| {
-            used.store(true, Ordering::Relaxed);
-            let queue = queue.clone();
-            Box::pin(async move { Ok::<_, Infallible>(answer(request, &queue, limits).await) })
-        }
+    let client = Arc::new(Client {
+        stream,
+        state: Mutex::default(),
+    });
+    let handover = Handover::default();
+    let stopping = stopped.clone();
+    let service = hyper::service::service_fn(|request| {
+        activity.used.store(true, Ordering::Relaxed);
+        *activity.idle_since() = None;
+        let answering = Answering {
+            client: client.clone(),
+            activity: activity.clone(),
+            idle: idle.clone(),
+        };
+        let (client, queue, handover) = (client.clone(), queue.clone(), handover.clone());
+        let stopped = stopping.clone();
+        Box::pin(async move {
+            let response = answer(request, &client, &queue, limits, stopped, &handover).await;
+            Ok::<_, Infallible>(response.map(|body| Sent { body, answering }))
+        })
     });
     let mut connection = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
@@ -350,35 +740,85 @@ async fn serve(
         .max_buf_size(MAX_HEADER_BYTES)
         .serve_connection(
             ClientIo {
-                io: TokioIo::new(stream),
+                client: client.clone(),
                 timeout: limits.client_timeout,
                 blocked: None,
             },
             service,
         );
 
+    let first_head = tokio::time::sleep(limits.first_head.min(limits.client_timeout));
+    let mut first_head = std::pin::pin!(first_head);
+    let mut run = async |stopping: bool| {
+        if stopping {
+            Pin::new(&mut connection).graceful_shutdown();
+        }
+        std::future::poll_fn(|cx| {
+            if let Poll::Ready(result) = connection.poll_without_shutdown(cx) {
+                return Poll::Ready(Some(result));
+            }
+            let silent = !activity.used.load(Ordering::Relaxed);
+            if silent && first_head.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            client.poll_gone(cx).map(|()| None)
+        })
+        .await
+    };
+    let mut evicted = false;
     let finished = tokio::select! {
-        result = std::future::poll_fn(|cx| connection.poll_without_shutdown(cx)) => Some(result),
+        result = run(false) => Some(result),
         _ = stopped.changed() => None,
+        _ = activity.evicted.notified() => {
+            evicted = true;
+            None
+        }
     };
     let result = match finished {
         Some(result) => result,
         // Browsers open connections ahead of need. One that never sent a
         // request has nothing to finish.
-        None if !used.load(Ordering::Relaxed) => return,
-        None => {
-            Pin::new(&mut connection).graceful_shutdown();
-            std::future::poll_fn(|cx| connection.poll_without_shutdown(cx)).await
-        }
+        None if !activity.used.load(Ordering::Relaxed) => return,
+        None => run(true).await,
     };
-    if result.is_err_and(|error| !error.is_parse() && !error.is_timeout()) {
+    let Some(result) = result else {
+        return;
+    };
+    let broken = result.is_err_and(|error| !error.is_parse() && !error.is_timeout());
+    if broken || evicted {
+        return;
+    }
+
+    let received = connection.into_parts().read_buf;
+    let Some(client) = Arc::into_inner(client) else {
+        // Only a request that is being answered holds it too.
+        return;
+    };
+    let handover = handover
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some((taker, handler)) = handover {
+        let mut early = received.to_vec();
+        early.extend_from_slice(&client.state().ahead);
+        // An error means that the handler was canceled.
+        if let Ok(stream) = client.stream.into_std() {
+            let _ = taker.send(Upgraded { stream, early });
+        }
+        // The place stays taken for as long as the handler can use it.
+        if let Some(task) = handler.task() {
+            tokio::select! {
+                _ = std::future::poll_fn(|cx| task.poll_ended(cx)) => {}
+                _ = stopped.changed() => task.cancel(),
+            }
+        }
         return;
     }
 
     // Closing a socket that has unread input, such as the body of a rejected
     // upload, resets it, and the client can lose the response. So announce the
     // end and discard input until the client closes.
-    let mut stream = connection.into_parts().io.io.into_inner();
+    let mut stream = client.stream;
     if tokio::io::AsyncWriteExt::shutdown(&mut stream)
         .await
         .is_ok()
@@ -394,10 +834,104 @@ async fn serve(
     }
 }
 
-/// A socket on which writing fails once the client has accepted nothing for
-/// `timeout`. Hyper bounds reading the headers and `read_body` the body.
+/// The socket of a connection, and the input that hyper has not asked for.
+///
+/// While a request is answered, hyper notices that the client closes only if the
+/// client has sent nothing after the request. So then this reads ahead.
+struct Client {
+    stream: TcpStream,
+    state: Mutex<ClientState>,
+}
+
+#[derive(Default)]
+struct ClientState {
+    /// Input for hyper's next read.
+    ahead: BytesMut,
+    /// The request has been read in full and is being answered.
+    watched: bool,
+    /// Hyper may believe that only the socket can bring more input. Wake it
+    /// once it has sent the response.
+    unannounced: bool,
+    flush: Flush,
+}
+
+/// Whether everything given to hyper has reached the socket.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Flush {
+    #[default]
+    Unasked,
+    Asked,
+    Done,
+}
+
+impl Client {
+    fn state(&self) -> MutexGuard<'_, ClientState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn poll_read(&self, cx: &mut Context<'_>, buffer: &mut [u8]) -> Poll<io::Result<usize>> {
+        loop {
+            ready!(self.stream.poll_read_ready(cx))?;
+            match self.stream.try_read(buffer) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                result => return Poll::Ready(result),
+            }
+        }
+    }
+
+    fn poll_write(
+        &self,
+        cx: &mut Context<'_>,
+        write: impl Fn(&TcpStream) -> io::Result<usize>,
+    ) -> Poll<io::Result<usize>> {
+        loop {
+            ready!(self.stream.poll_write_ready(cx))?;
+            match write(&self.stream) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                result => return Poll::Ready(result),
+            }
+        }
+    }
+
+    /// Ready once the client has closed the connection while it is being
+    /// answered. A client that sends more than `MAX_AHEAD` meanwhile is only
+    /// noticed when something is written to it.
+    fn poll_gone(&self, cx: &mut Context<'_>) -> Poll<()> {
+        let mut state = self.state();
+        let mut buffer = [0; 4096];
+        while state.watched && state.ahead.len() < MAX_AHEAD {
+            match ready!(self.poll_read(cx, &mut buffer)) {
+                Ok(count @ 1..) => {
+                    state.ahead.extend_from_slice(&buffer[..count]);
+                    state.unannounced = true;
+                }
+                Ok(0) | Err(_) => return Poll::Ready(()),
+            }
+        }
+        Poll::Pending
+    }
+
+    /// Ready once the client's system has everything that was written so far.
+    /// Called by a body, which hyper polls before it flushes.
+    fn poll_flushed(&self, cx: &mut Context<'_>) -> Poll<()> {
+        let mut state = self.state();
+        match state.flush {
+            Flush::Done => return Poll::Ready(()),
+            Flush::Asked => {}
+            Flush::Unasked => {
+                state.flush = Flush::Asked;
+                cx.waker().wake_by_ref();
+            }
+        }
+        Poll::Pending
+    }
+}
+
+/// How hyper uses a `Client`. Writing fails once the client has accepted
+/// nothing for `timeout`. Hyper bounds reading the headers and `read_body` the
+/// body.
 struct ClientIo {
-    io: TokioIo<TcpStream>,
+    client: Arc<Client>,
     timeout: Duration,
     blocked: Option<Pin<Box<tokio::time::Sleep>>>,
 }
@@ -423,11 +957,21 @@ impl ClientIo {
 
 impl hyper::rt::Read for ClientIo {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        buffer: hyper::rt::ReadBufCursor<'_>,
+        mut buffer: hyper::rt::ReadBufCursor<'_>,
     ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_read(cx, buffer)
+        let mut state = self.client.state();
+        if !state.ahead.is_empty() {
+            let count = state.ahead.len().min(buffer.remaining());
+            buffer.put_slice(&state.ahead.split_to(count));
+            return Poll::Ready(Ok(()));
+        }
+        let mut chunk = [0; 16 * 1024];
+        let limit = chunk.len().min(buffer.remaining());
+        let count = ready!(self.client.poll_read(cx, &mut chunk[..limit]))?;
+        buffer.put_slice(&chunk[..count]);
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -437,20 +981,38 @@ impl hyper::rt::Write for ClientIo {
         cx: &mut Context<'_>,
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let progress = Pin::new(&mut self.io).poll_write(cx, buffer);
+        let progress = self
+            .client
+            .poll_write(cx, |stream| stream.try_write(buffer));
         self.bounded(cx, progress)
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_flush(cx)
+    /// Hyper calls this when it has written everything. The socket itself holds
+    /// nothing back.
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut state = self.client.state();
+        let mut wake = false;
+        if state.flush == Flush::Asked {
+            state.flush = Flush::Done;
+            wake = true;
+        }
+        if !state.watched && state.unannounced {
+            state.unannounced = false;
+            wake = true;
+        }
+        if wake {
+            cx.waker().wake_by_ref();
+        }
+        Poll::Ready(Ok(()))
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_shutdown(cx)
+    /// `serve` closes the connection itself.
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
     }
 
     fn is_write_vectored(&self) -> bool {
-        self.io.is_write_vectored()
+        true
     }
 
     fn poll_write_vectored(
@@ -458,16 +1020,63 @@ impl hyper::rt::Write for ClientIo {
         cx: &mut Context<'_>,
         buffers: &[io::IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        let progress = Pin::new(&mut self.io).poll_write_vectored(cx, buffers);
+        let write = |stream: &TcpStream| stream.try_write_vectored(buffers);
+        let progress = self.client.poll_write(cx, write);
         self.bounded(cx, progress)
+    }
+}
+
+/// A request is being answered. Dropped with its future or with the body of the
+/// response, which hyper lets go of after it has taken the last of it.
+struct Answering {
+    client: Arc<Client>,
+    activity: Arc<Activity>,
+    idle: Arc<Notify>,
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.client.state().watched = false;
+        *self.activity.idle_since() = Some(Instant::now());
+        self.idle.notify_one();
+    }
+}
+
+/// A body on its way to the client.
+struct Sent {
+    body: Body,
+    #[expect(dead_code, reason = "tells by its end")]
+    answering: Answering,
+}
+
+impl hyper::body::Body for Sent {
+    type Data = Bytes;
+    type Error = io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<io::Result<hyper::body::Frame<Bytes>>>> {
+        Pin::new(&mut self.get_mut().body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
     }
 }
 
 /// Answer one request: read it, pass it to Roc, and carry out the reply.
 async fn answer(
     request: hyper::Request<hyper::body::Incoming>,
+    client: &Arc<Client>,
     queue: &Queue,
     limits: Limits,
+    stopped: watch::Receiver<()>,
+    handover: &Handover,
 ) -> Response {
     let (parts, body) = request.into_parts();
     let Some(framing) = framing(&parts) else {
@@ -475,8 +1084,8 @@ async fn answer(
         close_after(&mut response);
         return response;
     };
-    let mut response = answer_framed(parts, body, queue, limits).await;
-    if framing == Framing::Chunked {
+    let mut response = answer_framed(parts, body, client, queue, limits, stopped, handover).await;
+    if framing == Framing::Chunked && response.status() != StatusCode::SWITCHING_PROTOCOLS {
         close_after(&mut response);
     }
     response
@@ -513,8 +1122,11 @@ fn close_after(response: &mut Response) {
 async fn answer_framed(
     parts: hyper::http::request::Parts,
     body: hyper::body::Incoming,
+    client: &Arc<Client>,
     queue: &Queue,
     limits: Limits,
+    mut stopped: watch::Receiver<()>,
+    handover: &Handover,
 ) -> Response {
     let target = parts
         .uri
@@ -542,20 +1154,72 @@ async fn answer_framed(
         body,
     };
 
-    let (sender, reply) = oneshot::channel();
-    let place = queue.push(Exchange {
+    let path = target.split('?').next().unwrap_or_default();
+    let asked = Asked {
+        name: format!("{} {path}", parts.method),
+        head_only: parts.method == Method::HEAD,
+        version: parts.version,
+        upgrade: parts.version == Version::HTTP_11 && parts.headers.contains_key(header::UPGRADE),
+    };
+    let version = asked.version;
+
+    let (sender, mut reply) = oneshot::channel();
+    let handler = Arc::new(Handler::default());
+    let waiting = Waiting(handler.clone());
+    let place = queue.push(
         request,
-        reply: sender,
-    });
-    let reply = reply.await;
+        Exchange {
+            asked,
+            reply: Mutex::new(Some(sender)),
+            handler: handler.clone(),
+            stopping: queue.stopping.clone(),
+        },
+    );
+    client.state().watched = true;
+    let reply = tokio::select! {
+        biased;
+        reply = &mut reply => reply,
+        _ = stopped.changed() => {
+            handler.cancel();
+            match tokio::time::timeout(ANSWER_GRACE, reply).await {
+                Ok(reply) => reply,
+                Err(_) => return plain(StatusCode::SERVICE_UNAVAILABLE),
+            }
+        }
+    };
     drop(place);
     match reply {
         Ok(Reply::Respond(response)) => response,
-        Ok(Reply::ServeDir(directory)) => {
-            serve_dir(directory, &parts.method, target, &parts.headers).await
+        Ok(Reply::ServeDir(directory, extra)) => {
+            let mut response = serve_dir(directory, &parts.method, target, &parts.headers).await;
+            replace_headers(response.headers_mut(), extra);
+            response
         }
-        // The server is stopping.
+        Ok(Reply::Stream(mut response, outlet)) => {
+            *response.body_mut() = Body::Stream(StreamBody {
+                outlet,
+                client: client.clone(),
+                chunked: version == Version::HTTP_11,
+                waiting,
+            });
+            response
+        }
+        Ok(Reply::Upgrade(response, taker)) => {
+            *handover.lock().unwrap_or_else(PoisonError::into_inner) = Some((taker, handler));
+            response
+        }
+        // The queue was closed.
         Err(_) => plain(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+/// Add headers to a response of the server. They replace its own of that name.
+fn replace_headers(headers: &mut HeaderMap, extra: HeaderMap) {
+    for name in extra.keys() {
+        headers.remove(name);
+    }
+    for (name, value) in &extra {
+        headers.append(name, value.clone());
     }
 }
 
@@ -644,7 +1308,7 @@ async fn serve_dir(
     directory: PathBuf,
     method: &Method,
     target: String,
-    headers: &hyper::HeaderMap,
+    headers: &HeaderMap,
 ) -> Response {
     if method != Method::GET && method != Method::HEAD {
         let mut response = plain(StatusCode::METHOD_NOT_ALLOWED);
@@ -674,11 +1338,7 @@ async fn serve_dir(
     }
 }
 
-fn file_response(
-    mut found: static_files::Found,
-    method: &Method,
-    request: &hyper::HeaderMap,
-) -> Response {
+fn file_response(mut found: static_files::Found, method: &Method, request: &HeaderMap) -> Response {
     let builder = hyper::Response::builder()
         .header(header::CACHE_CONTROL, "no-cache")
         .header(header::ACCEPT_RANGES, "bytes")
@@ -789,53 +1449,150 @@ fn plain(status: StatusCode) -> Response {
         .expect("constant headers")
 }
 
-/// Check and convert a response made in Roc. `Err` says what is wrong with it.
-fn custom_response<'a>(
-    status: u16,
+/// What a response made in Roc is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Respond,
+    Stream,
+    Upgrade,
+}
+
+/// Whether hyper decides on a header, as it frames the body.
+fn is_framing(name: &HeaderName) -> bool {
+    [
+        header::CONTENT_LENGTH,
+        header::TRANSFER_ENCODING,
+        header::CONNECTION,
+    ]
+    .contains(name)
+}
+
+/// Check and convert headers made in Roc. `Err` says what is wrong with them.
+fn custom_headers<'a>(
     headers: impl Iterator<Item = (&'a str, &'a str)>,
-    body: &[u8],
-) -> Result<Response, String> {
-    let status = StatusCode::from_u16(status)
-        .ok()
-        .filter(|status| !status.is_informational())
-        .ok_or_else(|| format!("the response has the invalid status {status}"))?;
-    let bodiless = matches!(
-        status,
-        StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT | StatusCode::NOT_MODIFIED
-    );
-    let mut response = hyper::Response::new(if body.is_empty() || bodiless {
-        Body::Empty
-    } else {
-        Body::Bytes(Bytes::copy_from_slice(body))
-    });
-    *response.status_mut() = status;
+) -> Result<HeaderMap, String> {
+    let mut converted = HeaderMap::new();
     for (name, value) in headers {
         let invalid = || format!("the response has the invalid header {name:?}: {value:?}");
         let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| invalid())?;
         let value = HeaderValue::from_str(value).map_err(|_| invalid())?;
-        // How the body is framed is up to hyper.
-        let framing = [
-            header::CONTENT_LENGTH,
-            header::TRANSFER_ENCODING,
-            header::CONNECTION,
-        ];
-        if !framing.contains(&name) {
-            response.headers_mut().append(name, value);
+        converted.append(name, value);
+    }
+    Ok(converted)
+}
+
+/// Check and convert a response made in Roc. `Err` says what is wrong with it.
+/// The body of a stream comes later.
+fn custom_response<'a>(
+    purpose: Purpose,
+    status: u16,
+    headers: impl Iterator<Item = (&'a str, &'a str)>,
+    body: &[u8],
+) -> Result<Response, String> {
+    let upgrade = purpose == Purpose::Upgrade;
+    let status = StatusCode::from_u16(status)
+        .ok()
+        .filter(|status| match upgrade {
+            true => *status == StatusCode::SWITCHING_PROTOCOLS,
+            false => !status.is_informational(),
+        })
+        .ok_or_else(|| match upgrade {
+            true => format!("an upgrade needs the status 101, not {status}"),
+            false => format!("the response has the invalid status {status}"),
+        })?;
+    let bodiless = matches!(
+        status,
+        StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT | StatusCode::NOT_MODIFIED
+    );
+    if bodiless && purpose == Purpose::Stream {
+        return Err(format!(
+            "a response with the status {status} has no body to stream"
+        ));
+    }
+    if upgrade && !body.is_empty() {
+        return Err("a response with the status 101 has no body".to_owned());
+    }
+    let mut response = hyper::Response::new(match purpose {
+        Purpose::Respond if !body.is_empty() && !bodiless => {
+            Body::Bytes(Bytes::copy_from_slice(body))
+        }
+        _ => Body::Empty,
+    });
+    *response.status_mut() = status;
+    let mut headers = custom_headers(headers)?;
+    if purpose != Purpose::Respond {
+        // Whoever sets one of these expects a body that this one is not.
+        for name in [header::CONTENT_LENGTH, header::TRANSFER_ENCODING] {
+            if headers.contains_key(&name) {
+                return Err(format!("the server itself has to set the header {name:?}"));
+            }
         }
     }
-    if matches!(response.body(), Body::Bytes(_)) {
-        response
-            .headers_mut()
+    for name in headers
+        .keys()
+        .filter(|name| is_framing(name))
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        headers.remove(name);
+    }
+    if upgrade {
+        headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+    }
+    if purpose == Purpose::Stream || matches!(response.body(), Body::Bytes(_)) {
+        headers
             .entry(header::CONTENT_TYPE)
             .or_insert(HeaderValue::from_static("text/plain; charset=utf-8"));
     }
+    *response.headers_mut() = headers;
     Ok(response)
 }
 
 enum Body {
     Empty,
+    /// The answer to `HEAD` for a body whose length nobody knows.
+    Unsized,
     Bytes(Bytes),
     File(FileBody),
+    Stream(StreamBody),
+}
+
+/// A body that a handler writes meanwhile.
+struct StreamBody {
+    outlet: Outlet,
+    client: Arc<Client>,
+    /// Otherwise only the end of the connection ends the body.
+    chunked: bool,
+    waiting: Waiting,
+}
+
+impl StreamBody {
+    /// The next piece, empty at the end.
+    fn poll_chunk(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Bytes>> {
+        match ready!(self.outlet.0.poll_next(cx)) {
+            Ok(piece) => Poll::Ready(Ok(piece)),
+            Err(CompleteOrCut::Complete) => Poll::Ready(Ok(Bytes::new())),
+            Err(CompleteOrCut::Cut) => {
+                // The error makes hyper drop the connection, with what it has
+                // not sent yet. The end of the chunks is then missing.
+                ready!(self.client.poll_flushed(cx));
+                if !self.chunked {
+                    // Only a reset differs from the end of a whole body.
+                    let socket = socket2::SockRef::from(&self.client.stream);
+                    let _ = socket.set_linger(Some(Duration::ZERO));
+                }
+                Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()))
+            }
+        }
+    }
+}
+
+impl Drop for StreamBody {
+    fn drop(&mut self) {
+        // Before `outlet` goes, so that a handler whose write fails for that
+        // reason finds itself canceled.
+        self.waiting.0.cancel();
+    }
 }
 
 /// The file, handed back, and what was read from it.
@@ -860,17 +1617,19 @@ impl hyper::body::Body for Body {
     ) -> Poll<Option<io::Result<hyper::body::Frame<Bytes>>>> {
         let this = self.get_mut();
         let chunk = match this {
-            Body::Empty => return Poll::Ready(None),
-            Body::Bytes(bytes) => std::mem::take(bytes),
-            Body::File(file) => match ready!(file.poll_chunk(cx)) {
-                Ok(chunk) => chunk,
-                Err(error) => {
-                    // The promised length cannot be met, so the error makes
-                    // hyper drop the connection.
-                    *this = Body::Empty;
-                    return Poll::Ready(Some(Err(error)));
-                }
-            },
+            Body::Empty | Body::Unsized => return Poll::Ready(None),
+            Body::Bytes(bytes) => Ok(std::mem::take(bytes)),
+            Body::File(file) => ready!(file.poll_chunk(cx)),
+            Body::Stream(stream) => ready!(stream.poll_chunk(cx)),
+        };
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                // The body cannot be completed, so the error makes hyper drop
+                // the connection.
+                *this = Body::Empty;
+                return Poll::Ready(Some(Err(error)));
+            }
         };
         Poll::Ready((!chunk.is_empty()).then(|| Ok(hyper::body::Frame::data(chunk))))
     }
@@ -881,6 +1640,7 @@ impl hyper::body::Body for Body {
 
     fn size_hint(&self) -> hyper::body::SizeHint {
         hyper::body::SizeHint::with_exact(match self {
+            Body::Unsized | Body::Stream(_) => return hyper::body::SizeHint::default(),
             Body::Empty => 0,
             Body::Bytes(bytes) => bytes.len() as u64,
             Body::File(file) => file.left,
@@ -922,6 +1682,7 @@ pub extern "C" fn hosted_http_server_listen(
     let name = address.as_str().to_owned();
     unsafe { address.decref(roc_host) };
     let limits = Limits {
+        first_head: FIRST_HEAD,
         // Far enough away, and safe to add to any clock.
         client_timeout: Duration::from_nanos(client_timeout_nanos)
             .min(Duration::from_secs(365 * 24 * 60 * 60)),
@@ -948,63 +1709,12 @@ pub extern "C" fn hosted_http_server_listen(
     }
 }
 
-/// TODO(server): the body of a `Stream` reply.
-pub(crate) struct BodyWriter;
-
 #[no_mangle]
 pub extern "C" fn hosted_http_server_next(handle: *mut u64) -> HostHttpServerNextResult {
     let roc_host = roc_host();
-    let _ = (handle, roc_host);
-    todo!("exchanges")
-}
-
-#[no_mangle]
-pub extern "C" fn hosted_http_exchange_reply(_handle: *mut u64, _reply: FailOrRespondOrServeDir) {
-    todo!("exchanges")
-}
-
-#[no_mangle]
-pub extern "C" fn hosted_http_exchange_spawn(
-    _scope: *mut u64,
-    _handle: *mut u64,
-    _body: RocErasedCallable,
-) {
-    todo!("HttpServer.start!: use `crate::task::spawn`")
-}
-
-#[no_mangle]
-pub extern "C" fn hosted_http_exchange_stream(
-    _handle: *mut u64,
-    _response: RocResponse,
-) -> HostHttpExchangeStreamResult {
-    todo!("Stream")
-}
-
-#[no_mangle]
-pub extern "C" fn hosted_http_exchange_upgrade(
-    _handle: *mut u64,
-    _response: RocResponse,
-) -> HostHttpExchangeUpgradeResult {
-    todo!("Upgrade")
-}
-
-#[no_mangle]
-pub extern "C" fn hosted_http_body_write(
-    _handle: *mut u64,
-    _bytes: RocListWith<u8, false>,
-) -> HostHttpBodyWriteResult {
-    todo!("Stream")
-}
-
-#[no_mangle]
-pub extern "C" fn hosted_http_body_end(_handle: *mut u64, _end: CompleteOrCut) {
-    todo!("Stream")
-}
-
-/* TODO(server): the parts of the former hosted functions, to reuse.
-    let request = unsafe { resources::resource_mut::<Server>(handle) }.next();
+    let next = unsafe { resource_ref::<Server>(handle) }.next();
     resources::release(handle, roc_host);
-    let Some(request) = request else {
+    let Some((request, exchange)) = next else {
         return HostHttpServerNextResult {
             tag: HostHttpServerNextResultTag::Err,
             payload: HostHttpServerNextResultPayload { err: [] },
@@ -1021,14 +1731,44 @@ pub extern "C" fn hosted_http_body_end(_handle: *mut u64, _end: CompleteOrCut) {
     HostHttpServerNextResult {
         tag: HostHttpServerNextResultTag::Ok,
         payload: HostHttpServerNextResultPayload {
-            ok: ManuallyDrop::new(RocRequest {
-                body: roc_u8_list_from_slice(&request.body, roc_host),
-                headers,
-                method: RocStr::from_str(&request.method, roc_host),
-                uri: RocStr::from_str(&request.target, roc_host),
+            ok: ManuallyDrop::new(HostHttpServerNextOk {
+                exchange: new_handle(exchange, "take a request"),
+                request: RocRequest {
+                    body: roc_u8_list_from_slice(&request.body, roc_host),
+                    headers,
+                    method: RocStr::from_str(&request.method, roc_host),
+                    uri: RocStr::from_str(&request.target, roc_host),
+                },
             }),
         },
     }
+}
+
+/// Like running out of memory, failing here leaves an app nothing to go on with.
+fn new_handle<T: resources::Resource>(value: T, what: &str) -> *mut u64 {
+    resources::box_resource(value, roc_host())
+        .unwrap_or_else(|error| crate::crash(&format!("could not {what}: {error}")))
+}
+
+fn header_pairs(headers: &RocList<RocHeader>) -> impl Iterator<Item = (&str, &str)> {
+    let headers = headers.as_slice().iter();
+    headers.map(|header| (header._0.as_str(), header._1.as_str()))
+}
+
+/// Convert a response made in Roc. If it is unusable, the `Err` says why.
+fn convert_response(
+    purpose: Purpose,
+    response: RocResponse,
+    roc_host: &RocHost,
+) -> Result<Response, String> {
+    let converted = custom_response(
+        purpose,
+        response.status,
+        header_pairs(&response.headers),
+        response.body.as_slice(),
+    );
+    unsafe { response.decref(roc_host) };
+    converted
 }
 
 /// Convert a reply made in Roc. If it is unusable, the `Err` says why.
@@ -1041,37 +1781,139 @@ fn convert_reply(reply: FailOrRespondOrServeDir, roc_host: &RocHost) -> Result<R
             Err(problem)
         }
         FailOrRespondOrServeDirTag::Respond => {
-            let response: RocResponse = ManuallyDrop::into_inner(unsafe { reply.payload.respond });
-            let headers = response.headers.as_slice().iter();
-            let converted = custom_response(
-                response.status,
-                headers.map(|header| (header._0.as_str(), header._1.as_str())),
-                response.body.as_slice(),
-            );
-            unsafe { response.decref(roc_host) };
-            converted.map(Reply::Respond)
+            let response = ManuallyDrop::into_inner(unsafe { reply.payload.respond });
+            convert_response(Purpose::Respond, response, roc_host).map(Reply::Respond)
         }
         FailOrRespondOrServeDirTag::ServeDir => {
-            let directory = ManuallyDrop::into_inner(unsafe { reply.payload.serve_dir });
-            crate::path_from_native(directory, roc_host)
-                .map(Reply::ServeDir)
-                .map_err(|error| error.to_string())
+            let serve = ManuallyDrop::into_inner(unsafe { reply.payload.serve_dir });
+            let headers = custom_headers(header_pairs(&serve.headers));
+            unsafe { decref_list_of_anon_struct77eaba63dfee299d(serve.headers, roc_host) };
+            let directory = crate::path_from_native(serve.directory, roc_host);
+            let mut headers = headers?;
+            for name in [
+                header::CONTENT_LENGTH,
+                header::TRANSFER_ENCODING,
+                header::CONNECTION,
+                header::CONTENT_RANGE,
+            ] {
+                headers.remove(name);
+            }
+            let directory = directory.map_err(|error| error.to_string())?;
+            Ok(Reply::ServeDir(directory, headers))
         }
     }
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_http_server_reply(handle: *mut u64, reply: FailOrRespondOrServeDir) {
+pub extern "C" fn hosted_http_exchange_reply(handle: *mut u64, reply: FailOrRespondOrServeDir) {
     let roc_host = roc_host();
-    let server = unsafe { resources::resource_mut::<Server>(handle) };
+    let exchange = unsafe { resource_ref::<Exchange>(handle) };
     match convert_reply(reply, roc_host) {
-        Ok(reply) => server.reply(reply),
-        Err(problem) => server.fail(&problem),
+        // `false` means that the client has gone.
+        Ok(reply) => drop(exchange.answer(reply)),
+        Err(problem) => exchange.fail(&problem),
     }
     resources::release(handle, roc_host);
 }
 
-*/
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_spawn(
+    scope: *mut u64,
+    handle: *mut u64,
+    body: RocErasedCallable,
+) {
+    let roc_host = roc_host();
+    let exchange = unsafe { resource_ref::<Exchange>(handle) };
+    let scope_handle = unsafe { resource_ref::<ScopeHandle>(scope) };
+    let prepare = |task: &Arc<Task>| exchange.handler.bind(task);
+    if let Err(error) = crate::task::spawn(scope_handle, Closure::new(body), prepare) {
+        exchange.refuse(StatusCode::SERVICE_UNAVAILABLE);
+        exchange.log(&format!("no thread for its handler: {error}"));
+    }
+    resources::release(handle, roc_host);
+    resources::release(scope, roc_host);
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_stream(
+    handle: *mut u64,
+    response: RocResponse,
+) -> HostHttpExchangeStreamResult {
+    let roc_host = roc_host();
+    let first = Bytes::copy_from_slice(response.body.as_slice());
+    let response = convert_response(Purpose::Stream, response, roc_host);
+    let writer = unsafe { resource_ref::<Exchange>(handle) }.stream(response, first);
+    resources::release(handle, roc_host);
+    match writer {
+        Some(writer) => HostHttpExchangeStreamResult {
+            tag: HostHttpExchangeStreamResultTag::Ok,
+            payload: HostHttpExchangeStreamResultPayload {
+                ok: ManuallyDrop::new(new_handle(writer, "stream a response")),
+            },
+        },
+        None => HostHttpExchangeStreamResult {
+            tag: HostHttpExchangeStreamResultTag::Err,
+            payload: HostHttpExchangeStreamResultPayload { err: [] },
+        },
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_exchange_upgrade(
+    handle: *mut u64,
+    response: RocResponse,
+) -> HostHttpExchangeUpgradeResult {
+    let roc_host = roc_host();
+    let response = convert_response(Purpose::Upgrade, response, roc_host);
+    let upgraded = unsafe { resource_ref::<Exchange>(handle) }.upgrade(response);
+    resources::release(handle, roc_host);
+    let connection = upgraded.and_then(|Upgraded { stream, early }| {
+        // Fails only if the socket is of no use any more.
+        crate::tcp::Connection::upgraded(stream, early).ok()
+    });
+    match connection {
+        Some(connection) => HostHttpExchangeUpgradeResult {
+            tag: HostHttpExchangeUpgradeResultTag::Ok,
+            payload: HostHttpExchangeUpgradeResultPayload {
+                ok: ManuallyDrop::new(new_handle(connection, "upgrade a connection")),
+            },
+        },
+        None => HostHttpExchangeUpgradeResult {
+            tag: HostHttpExchangeUpgradeResultTag::Err,
+            payload: HostHttpExchangeUpgradeResultPayload { err: [] },
+        },
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_body_write(
+    handle: *mut u64,
+    bytes: RocListWith<u8, false>,
+) -> HostHttpBodyWriteResult {
+    let roc_host = roc_host();
+    let writer = unsafe { resource_ref::<BodyWriter>(handle) };
+    let written = writer.pipe.write(bytes.as_slice());
+    unsafe { bytes.decref(roc_host) };
+    resources::release(handle, roc_host);
+    match written {
+        Ok(()) => HostHttpBodyWriteResult::Ok,
+        Err(()) => HostHttpBodyWriteResult::Err,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_http_body_end(handle: *mut u64, end: CompleteOrCut) {
+    unsafe { resource_ref::<BodyWriter>(handle) }.end(end);
+    resources::release(handle, roc_host());
+}
+
+// Every thread that runs Roc may use one of these.
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<Server>();
+    shared::<Exchange>();
+    shared::<BodyWriter>();
+};
 
 #[cfg(test)]
 mod tests {
@@ -1081,6 +1923,7 @@ mod tests {
     use std::time::Instant;
 
     const LIMITS: Limits = Limits {
+        first_head: Duration::from_secs(30),
         client_timeout: Duration::from_secs(30),
         max_body_bytes: 1000,
         connections: 512,
@@ -1134,35 +1977,43 @@ mod tests {
         }
     }
 
-    fn text(body: &str) -> Reply {
-        Reply::Respond(custom_response(200, std::iter::empty(), body.as_bytes()).unwrap())
+    fn respond(status: u16, headers: &[(&str, &str)], body: &[u8]) -> Result<Response, String> {
+        custom_response(Purpose::Respond, status, headers.iter().copied(), body)
     }
 
-    fn next(server: &mut Server) -> Request {
+    fn text(body: &str) -> Reply {
+        Reply::Respond(respond(200, &[], body.as_bytes()).unwrap())
+    }
+
+    fn next(server: &Server) -> (Request, Exchange) {
         server.next().expect("no signal is pending")
+    }
+
+    fn files(path: &std::path::Path) -> Reply {
+        Reply::ServeDir(path.into(), HeaderMap::new())
     }
 
     /// What a handler that serves `directory` answers to one GET.
     fn fetch(
-        server: &mut Server,
+        server: &Server,
         directory: &std::path::Path,
         path: &str,
         extra: &str,
     ) -> (String, Vec<u8>) {
         let stream = get(server, path, extra);
-        next(server);
-        server.reply(Reply::ServeDir(directory.into()));
+        let (_, exchange) = next(server);
+        exchange.answer(files(directory));
         finish(stream)
     }
 
     #[test]
     fn a_request_reaches_the_handler_and_its_reply_the_client() {
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let stream = send(
             &server,
             "PURGE /%61pi/caf%c3%a9?q=%2f HTTP/1.1\r\nHost: test\r\nX-A: 1\r\nX-A: 2\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbody",
         );
-        let request = next(&mut server);
+        let (request, exchange) = next(&server);
         assert_eq!(request.method, "PURGE");
         assert_eq!(request.target, "/api/caf%C3%A9?q=%2f");
         assert_eq!(request.body, "body");
@@ -1172,11 +2023,429 @@ mod tests {
             .filter(|(name, _)| name == "x-a")
             .collect();
         assert_eq!(repeated.len(), 2);
-        server.reply(text("answer"));
+        exchange.answer(text("answer"));
         let (head, body) = finish(stream);
         assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
         assert!(head.contains("content-length: 6\r\n"), "{head}");
         assert_eq!(body, b"answer");
+    }
+
+    /// The chunks of a body, and whether it ended as it should.
+    fn chunks(mut body: &[u8]) -> (Vec<Vec<u8>>, bool) {
+        let mut chunks = Vec::new();
+        while let Some(end) = body.windows(2).position(|end| end == b"\r\n") {
+            let size = std::str::from_utf8(&body[..end]).unwrap();
+            let size = usize::from_str_radix(size, 16).unwrap();
+            if size == 0 {
+                return (chunks, true);
+            }
+            chunks.push(body[end + 2..][..size].to_vec());
+            body = &body[end + 2 + size + 2..];
+        }
+        (chunks, false)
+    }
+
+    fn stream_head(status: u16, headers: &[(&str, &str)]) -> Result<Response, String> {
+        custom_response(Purpose::Stream, status, headers.iter().copied(), b"")
+    }
+
+    fn stream(exchange: &Exchange, first: &'static [u8]) -> BodyWriter {
+        let head = stream_head(200, &[]);
+        exchange
+            .stream(head, Bytes::from_static(first))
+            .expect("a client waits")
+    }
+
+    /// Run `f` as in a task that is canceled after a while.
+    fn canceled_soon<T>(f: impl FnOnce() -> T) -> T {
+        let token = signals::Token::new();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                token.mark();
+                token.wake();
+            });
+            signals::with_token(token.clone(), f)
+        })
+    }
+
+    #[test]
+    fn many_requests_are_answered_in_any_order() {
+        let server = start(LIMITS);
+        let clients: Vec<_> = (0..20)
+            .map(|id| get(&server, &format!("/{id}"), ""))
+            .collect();
+        // Each on a thread of its own, none of which goes on before all have one.
+        let all = std::sync::Barrier::new(clients.len());
+        std::thread::scope(|scope| {
+            for _ in &clients {
+                scope.spawn(|| {
+                    let (request, exchange) = next(&server);
+                    all.wait();
+                    exchange.answer(text(&request.target));
+                });
+            }
+        });
+        for (id, client) in clients.into_iter().enumerate() {
+            assert_eq!(finish(client).1, format!("/{id}").as_bytes());
+        }
+    }
+
+    #[test]
+    fn waiting_for_a_request_ends_when_the_caller_has_to_stop() {
+        let server = start(LIMITS);
+        assert!(canceled_soon(|| server.next()).is_none());
+    }
+
+    #[test]
+    fn a_request_without_an_answer_gets_an_error() {
+        let server = start(LIMITS);
+        let forgotten = get(&server, "/", "");
+        drop(next(&server));
+        assert!(finish(forgotten).0.starts_with("HTTP/1.1 500 "));
+
+        // The handler has been told to stop.
+        let stopped = get(&server, "/", "");
+        let (_, exchange) = next(&server);
+        canceled_soon(|| {
+            assert!(!signals::wait_for(SOON));
+            exchange.fail("Interrupted");
+        });
+        assert!(finish(stopped).0.starts_with("HTTP/1.1 503 "));
+
+        // The server stops, and this handler takes no notice.
+        let open = get(&server, "/", "");
+        let kept = next(&server);
+        let started = Instant::now();
+        drop(server);
+        assert!(started.elapsed() < STOP_GRACE + Duration::from_secs(1));
+        assert!(finish(open).0.starts_with("HTTP/1.1 503 "));
+        assert!(kept.1.handler.is_canceled());
+    }
+
+    #[test]
+    fn a_client_that_leaves_cancels_its_handler() {
+        let server = start(LIMITS);
+        let body = "Host: test\r\nContent-Length: 4\r\n\r\nbody";
+        for request in [
+            "GET / HTTP/1.1\r\nHost: test\r\n\r\n".to_owned(),
+            format!("POST / HTTP/1.1\r\n{body}"),
+            // Input that hyper leaves alone hides the end from it.
+            format!("POST / HTTP/1.1\r\n{body}\r\n"),
+            format!("POST / HTTP/1.1\r\n{body}GET /2 HTTP/1.1\r\nHost: test\r\n\r\n"),
+        ] {
+            let client = send(&server, &request);
+            let (_, exchange) = next(&server);
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(!exchange.handler.is_canceled(), "{request}");
+            drop(client);
+            eventually(|| exchange.handler.is_canceled());
+            assert!(!exchange.answer(text("late")));
+        }
+
+        // After the answer, the client may go.
+        let client = get(&server, "/", "");
+        let (_, exchange) = next(&server);
+        exchange.answer(text("done"));
+        finish(client);
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(!exchange.handler.is_canceled());
+    }
+
+    #[test]
+    fn requests_sent_ahead_are_answered_in_turn() {
+        let server = start(LIMITS);
+        let one = "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\n\r\nx";
+        let mut client = send(&server, one);
+        let first = next(&server);
+        // Arrives in two parts while the first request is being answered.
+        for part in [&one[..10], &one[10..]] {
+            client.write_all(part.as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        first.1.answer(text("first"));
+        next(&server).1.answer(text("second"));
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        next(&server).1.answer(text("third"));
+        let (_, rest) = finish(client);
+        let rest = String::from_utf8(rest).unwrap();
+        assert!(rest.contains("second") && rest.ends_with("third"), "{rest}");
+    }
+
+    #[test]
+    fn a_stream_is_sent_piece_by_piece() {
+        let server = start(LIMITS);
+        let mut client = get(&server, "/", "");
+        let writer = stream(&next(&server).1, b"head");
+        let mut received = Vec::new();
+        let mut buffer = [0; 1000];
+        // Nothing is held back until the next piece.
+        for piece in ["head", "one", "two"] {
+            if piece != "head" {
+                writer.pipe.write(piece.as_bytes()).unwrap();
+            }
+            while !received.ends_with(format!("{piece}\r\n").as_bytes()) {
+                let count = client.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                received.extend_from_slice(&buffer[..count]);
+            }
+        }
+        let head = String::from_utf8(received).unwrap();
+        assert!(head.contains("transfer-encoding: chunked\r\n"), "{head}");
+        assert!(head.contains("content-type: text/plain"), "{head}");
+        writer.pipe.write(b"").unwrap();
+        writer.pipe.write(b"last").unwrap();
+        writer.end(CompleteOrCut::Complete);
+        assert!(writer.pipe.write(b"late").is_err());
+        let mut rest = Vec::new();
+        client.read_to_end(&mut rest).unwrap();
+        assert_eq!(chunks(&rest), (vec![b"last".to_vec()], true));
+        assert!(!writer.handler.is_canceled());
+    }
+
+    #[test]
+    fn a_stream_waits_for_a_slow_client() {
+        let server = start(LIMITS);
+        let client = get(&server, "/", "");
+        let writer = stream(&next(&server).1, b"");
+        let written = std::sync::atomic::AtomicUsize::new(0);
+        let pieces = 500;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                // Larger than the queue, which is empty.
+                writer.pipe.write(&vec![0; 2 * STREAM_QUEUE]).unwrap();
+                for piece in 1..=pieces {
+                    writer.pipe.write(&vec![piece as u8; 100_000]).unwrap();
+                    written.store(piece, Ordering::Relaxed);
+                }
+                writer.end(CompleteOrCut::Complete);
+            });
+            std::thread::sleep(Duration::from_millis(300));
+            // The systems of both sides hold a few megabytes.
+            let before = written.load(Ordering::Relaxed);
+            assert!(before < pieces / 2, "{before}");
+            assert!(writer.pipe.state().bytes <= STREAM_QUEUE);
+            let (chunks, complete) = chunks(&finish(client).1);
+            assert!(complete);
+            assert_eq!(chunks.len(), pieces + 1);
+            assert!(chunks[1..]
+                .iter()
+                .enumerate()
+                .all(|(index, chunk)| *chunk == vec![(index + 1) as u8; 100_000]));
+        });
+    }
+
+    #[test]
+    fn a_cut_stream_is_not_mistaken_for_a_whole_one() {
+        let server = start(LIMITS);
+        // Far more than one write takes, all of which arrives.
+        let client = get(&server, "/", "");
+        let writer = stream(&next(&server).1, b"");
+        writer.pipe.write(&vec![1; 3_000_000]).unwrap();
+        drop(writer);
+        let (sent, complete) = chunks(&finish(client).1);
+        assert_eq!((sent[0].len(), complete), (3_000_000, false));
+
+        // Without chunks only a reset can tell.
+        for (end, whole) in [(CompleteOrCut::Complete, true), (CompleteOrCut::Cut, false)] {
+            let mut client = send(&server, "GET / HTTP/1.0\r\n\r\n");
+            stream(&next(&server).1, b"some").end(end);
+            let mut received = Vec::new();
+            assert_eq!(client.read_to_end(&mut received).is_ok(), whole);
+            assert!(!whole || received.ends_with(b"\r\n\r\nsome"));
+        }
+    }
+
+    #[test]
+    fn writing_a_stream_ends_with_its_client_or_its_task() {
+        let server = start(Limits {
+            client_timeout: Duration::from_millis(500),
+            ..LIMITS
+        });
+        let fill = |writer: &BodyWriter| while writer.pipe.write(&[0; 50_000]).is_ok() {};
+
+        // One closes, one no longer reads.
+        for closes in [true, false] {
+            let client = get(&server, "/", "");
+            let writer = stream(&next(&server).1, b"");
+            let started = Instant::now();
+            let client = (!closes).then_some(client);
+            fill(&writer);
+            assert!(started.elapsed() < SOON);
+            assert!(writer.handler.is_canceled());
+            drop(client);
+        }
+
+        let client = get(&server, "/", "");
+        let writer = stream(&next(&server).1, b"");
+        canceled_soon(|| fill(&writer));
+        drop((client, writer));
+
+        // Nothing is being written when this one leaves.
+        let client = get(&server, "/", "");
+        let writer = stream(&next(&server).1, b"");
+        drop(client);
+        eventually(|| writer.handler.is_canceled());
+    }
+
+    #[test]
+    fn some_requests_and_responses_have_no_stream() {
+        let server = start(LIMITS);
+        let client = send(
+            &server,
+            "HEAD / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+        );
+        let (_, exchange) = next(&server);
+        let head = stream_head(200, &[("X-A", "1")]);
+        assert!(exchange.stream(head, Bytes::from_static(b"x")).is_none());
+        let (head, body) = finish(client);
+        assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+        assert!(head.contains("x-a: 1\r\n"), "{head}");
+        assert!(!head.contains("content-length"), "{head}");
+        assert_eq!(body, b"");
+
+        for (status, headers) in [
+            (204, &[][..]),
+            (304, &[]),
+            (101, &[]),
+            (200, &[("Content-Length", "3")]),
+            (200, &[("transfer-encoding", "chunked")]),
+            (200, &[("a b", "c")]),
+        ] {
+            let client = get(&server, "/bad", "");
+            let head = stream_head(status, headers);
+            assert!(next(&server).1.stream(head, Bytes::new()).is_none());
+            let (head, _) = finish(client);
+            assert!(
+                head.starts_with("HTTP/1.1 500 "),
+                "{status} {headers:?} {head}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_upgraded_connection_first_gives_what_came_early() {
+        const ASK: &str =
+            "GET /ws HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n";
+        let switch = |status, headers: &[(&str, &str)], body: &[u8]| {
+            custom_response(Purpose::Upgrade, status, headers.iter().copied(), body)
+        };
+        let server = start(LIMITS);
+        let mut client = send(&server, &format!("{ASK}early"));
+        let (_, exchange) = next(&server);
+        client.write_all(b" and later").unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        let upgraded = exchange
+            .upgrade(switch(101, &[("Upgrade", "echo")], b""))
+            .unwrap();
+        assert_eq!(upgraded.early, b"early and later");
+        let mut stream = upgraded.stream;
+        stream.set_nonblocking(false).unwrap();
+        stream.write_all(b"raw").unwrap();
+        client.write_all(b"more").unwrap();
+        let mut more = [0; 4];
+        stream.read_exact(&mut more).unwrap();
+        assert_eq!(&more, b"more");
+        drop(stream);
+        let (head, body) = finish(client);
+        assert!(head.starts_with("HTTP/1.1 101 "), "{head}");
+        assert!(head.contains("connection: upgrade\r\n"), "{head}");
+        assert!(head.contains("upgrade: echo\r\n"), "{head}");
+        assert_eq!(body, b"raw");
+
+        let plain = "GET / HTTP/1.1\r\nHost: test\r\n\r\n";
+        for (request, response) in [
+            (ASK, switch(200, &[], b"")),
+            (ASK, switch(101, &[], b"x")),
+            (ASK, switch(101, &[("Content-Length", "0")], b"")),
+            (plain, switch(101, &[], b"")),
+        ] {
+            let mut client = send(&server, request);
+            assert!(next(&server).1.upgrade(response).is_none());
+            let mut start = [0; 13];
+            client.read_exact(&mut start).unwrap();
+            assert_eq!(&start, b"HTTP/1.1 500 ");
+        }
+    }
+
+    #[test]
+    fn a_full_server_closes_the_connection_that_was_idle_longest() {
+        let server = start(Limits {
+            connections: 3,
+            ..LIMITS
+        });
+        let kept = |id: usize| {
+            let mut client = send(
+                &server,
+                &format!("GET /{id} HTTP/1.1\r\nHost: test\r\n\r\n"),
+            );
+            next(&server).1.answer(text("."));
+            let mut received = Vec::new();
+            while !received.ends_with(b"\r\n\r\n.") {
+                let mut byte = [0];
+                client.read_exact(&mut byte).unwrap();
+                received.extend(byte);
+            }
+            client
+        };
+        let (mut first, mut second) = (kept(1), kept(2));
+        let busy = get(&server, "/busy", "");
+        let (_, exchange) = next(&server);
+        // Full now. The next one takes the place of the first.
+        let another = get(&server, "/another", "");
+        let (request, answer) = next(&server);
+        assert_eq!(request.target, "/another");
+        assert_eq!(first.read(&mut [0]).unwrap(), 0);
+        second
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        assert!(second.read(&mut [0]).is_err(), "still open");
+        answer.answer(text("another"));
+        assert_eq!(finish(another).1, b"another");
+        exchange.answer(text("busy"));
+        assert_eq!(finish(busy).1, b"busy");
+    }
+
+    #[test]
+    fn a_new_connection_has_to_say_something_soon() {
+        let server = start(Limits {
+            first_head: Duration::from_millis(200),
+            ..LIMITS
+        });
+        let mut used = send(&server, "GET / HTTP/1.1\r\nHost: test\r\n\r\n");
+        next(&server).1.answer(text("."));
+        for start in ["", "GET / HTTP/1.1\r\nHost:"] {
+            let mut client = send(&server, start);
+            let started = Instant::now();
+            assert_eq!(client.read(&mut [0]).unwrap_or(0), 0, "{start}");
+            assert!(started.elapsed() < SOON / 2, "{start}");
+        }
+        // The limit is for the first request only.
+        used.write_all(b"GET /2 HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        assert_eq!(next(&server).0.target, "/2");
+    }
+
+    #[test]
+    fn extra_headers_join_those_of_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("a.txt"), "hello").unwrap();
+        let server = start(LIMITS);
+        for (path, status) in [("/a.txt", "200"), ("/missing", "404")] {
+            let client = get(&server, path, "");
+            let extra = [("Cache-Control", "max-age=9"), ("X-A", "1"), ("X-A", "2")];
+            let headers = custom_headers(extra.into_iter()).unwrap();
+            next(&server)
+                .1
+                .answer(Reply::ServeDir(directory.path().into(), headers));
+            let (head, _) = finish(client);
+            assert!(head.starts_with(&format!("HTTP/1.1 {status} ")), "{head}");
+            assert!(head.contains("cache-control: max-age=9\r\n"), "{head}");
+            assert!(!head.contains("no-cache"), "{head}");
+            assert!(head.contains("x-a: 1\r\nx-a: 2\r\n"), "{head}");
+        }
     }
 
     #[test]
@@ -1184,7 +2453,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let big = File::create(directory.path().join("big")).unwrap();
         big.set_len(BIG).unwrap();
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
 
         let idle: Vec<_> = (0..50).map(|_| connect(&server)).collect();
         let half_head = send(&server, "GET / HTTP/1.1\r\nHost:");
@@ -1194,14 +2463,16 @@ mod tests {
         );
         // Asks for a gigabyte and never reads it.
         let stalled = get(&server, "/big", "");
-        assert_eq!(next(&mut server).target, "/big");
-        server.reply(Reply::ServeDir(directory.path().into()));
+        let (request, exchange) = next(&server);
+        assert_eq!(request.target, "/big");
+        exchange.answer(files(directory.path()));
 
         let started = Instant::now();
         for _ in 0..20 {
             let quick = get(&server, "/quick", "");
-            assert_eq!(next(&mut server).target, "/quick");
-            server.reply(text("quick"));
+            let (request, exchange) = next(&server);
+            assert_eq!(request.target, "/quick");
+            exchange.answer(text("quick"));
             assert_eq!(finish(quick).1, b"quick");
         }
         assert!(started.elapsed() < SOON);
@@ -1210,7 +2481,7 @@ mod tests {
 
     #[test]
     fn oversized_requests_are_refused_before_the_handler() {
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let too_long = "x".repeat(1001);
         let declared =
             format!("POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1001\r\n\r\n{too_long}");
@@ -1244,9 +2515,9 @@ mod tests {
             &server,
             &format!("POST /ok HTTP/1.1\r\nHost: test\r\nConnection: close\r\nContent-Length: 1000\r\n\r\n{}", &too_long[1..]),
         );
-        let request = next(&mut server);
+        let (request, exchange) = next(&server);
         assert_eq!((request.target.as_str(), request.body.len()), ("/ok", 1000));
-        server.reply(text(""));
+        exchange.answer(text(""));
         finish(allowed);
     }
 
@@ -1255,14 +2526,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let big = File::create(directory.path().join("big")).unwrap();
         big.set_len(BIG).unwrap();
-        let mut server = start(Limits {
+        let server = start(Limits {
             client_timeout: Duration::from_millis(300),
             ..LIMITS
         });
 
         let mut unread = get(&server, "/big", "");
-        next(&mut server);
-        server.reply(Reply::ServeDir(directory.path().into()));
+        let (_, exchange) = next(&server);
+        exchange.answer(files(directory.path()));
 
         let mut silent = connect(&server);
         assert_eq!(silent.read(&mut [0]).unwrap(), 0);
@@ -1292,8 +2563,8 @@ mod tests {
         let bytes: Vec<u8> = (0..1_000_003u32).map(|i| (i * 7 / 5) as u8).collect();
         std::fs::write(directory.path().join("data.PNG"), &bytes).unwrap();
         std::fs::create_dir(directory.path().join("sub")).unwrap();
-        let mut server = start(LIMITS);
-        let mut fetch = |path: &str, extra: &str| fetch(&mut server, directory.path(), path, extra);
+        let server = start(LIMITS);
+        let fetch = |path: &str, extra: &str| fetch(&server, directory.path(), path, extra);
 
         let (head, body) = fetch("/data.PNG?v=1", "");
         assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
@@ -1355,18 +2626,19 @@ mod tests {
     fn head_has_the_headers_of_get_and_other_methods_are_refused() {
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(directory.path().join("a.txt"), "hello").unwrap();
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         for (method, reply, expected) in [
-            ("HEAD", Reply::ServeDir(directory.path().into()), "200"),
+            ("HEAD", files(directory.path()), "200"),
             ("HEAD", text("hello"), "200"),
-            ("POST", Reply::ServeDir(directory.path().into()), "405"),
+            ("POST", files(directory.path()), "405"),
         ] {
             let stream = send(
                 &server,
                 &format!("{method} /a.txt HTTP/1.1\r\nHost: test\r\nRange: bytes=0-1\r\nConnection: close\r\n\r\n"),
             );
-            assert_eq!(next(&mut server).method, method);
-            server.reply(reply);
+            let (request, exchange) = next(&server);
+            assert_eq!(request.method, method);
+            exchange.answer(reply);
             let (head, body) = finish(stream);
             assert!(head.starts_with(&format!("HTTP/1.1 {expected} ")), "{head}");
             if method == "HEAD" {
@@ -1385,10 +2657,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("big");
         File::create(&path).unwrap().set_len(BIG).unwrap();
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let mut stream = get(&server, "/big", "");
-        next(&mut server);
-        server.reply(Reply::ServeDir(directory.path().into()));
+        let (_, exchange) = next(&server);
+        exchange.answer(files(directory.path()));
         let mut first = [0; 100];
         stream.read_exact(&mut first).unwrap();
         File::options()
@@ -1407,14 +2679,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let big = File::create(directory.path().join("big")).unwrap();
         big.set_len(20_000_000).unwrap();
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let port = server.port;
 
         let mut unused = connect(&server);
         // Kept open by the client after a complete exchange.
         let mut idle = send(&server, "GET / HTTP/1.1\r\nHost: test\r\n\r\n");
-        next(&mut server);
-        server.reply(text("."));
+        let (_, exchange) = next(&server);
+        exchange.answer(text("."));
         let mut received = Vec::new();
         while !received.ends_with(b"\r\n\r\n.") {
             let mut byte = [0];
@@ -1422,8 +2694,8 @@ mod tests {
             received.extend(byte);
         }
         let download = get(&server, "/big", "");
-        next(&mut server);
-        server.reply(Reply::ServeDir(directory.path().into()));
+        let (_, exchange) = next(&server);
+        exchange.answer(files(directory.path()));
         let queued = get(&server, "/queued", "");
         // The download is far from sent when the server stops.
         let reader = std::thread::spawn(move || {
@@ -1447,10 +2719,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let big = File::create(directory.path().join("big")).unwrap();
         big.set_len(BIG).unwrap();
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let _stalled = get(&server, "/big", "");
-        next(&mut server);
-        server.reply(Reply::ServeDir(directory.path().into()));
+        let (_, exchange) = next(&server);
+        exchange.answer(files(directory.path()));
         std::thread::sleep(Duration::from_millis(100));
         let started = Instant::now();
         drop(server);
@@ -1469,12 +2741,13 @@ mod tests {
 
     #[test]
     fn a_request_whose_client_left_is_skipped() {
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         drop(get(&server, "/gone", ""));
         std::thread::sleep(Duration::from_millis(200));
         let stream = get(&server, "/here", "");
-        assert_eq!(next(&mut server).target, "/here");
-        server.reply(text("ok"));
+        let (request, exchange) = next(&server);
+        assert_eq!(request.target, "/here");
+        exchange.answer(text("ok"));
         assert_eq!(finish(stream).1, b"ok");
     }
 
@@ -1522,7 +2795,7 @@ mod tests {
 
     #[test]
     fn requests_of_departed_clients_do_not_pile_up() {
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let waiting = |server: &Server| server.queue.waiting().exchanges.len();
         let post = format!(
             "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1000\r\n\r\n{}",
@@ -1534,8 +2807,9 @@ mod tests {
         eventually(|| waiting(&server) == 0);
         // The queue still works.
         let stream = get(&server, "/", "");
-        assert_eq!(next(&mut server).target, "/");
-        server.reply(text("ok"));
+        let (request, exchange) = next(&server);
+        assert_eq!(request.target, "/");
+        exchange.answer(text("ok"));
         assert_eq!(finish(stream).1, b"ok");
     }
 
@@ -1591,7 +2865,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let big = File::create(directory.path().join("big")).unwrap();
         big.set_len(BIG).unwrap();
-        let mut server = start(Limits {
+        let server = start(Limits {
             client_timeout: TIMEOUT,
             ..LIMITS
         });
@@ -1609,8 +2883,8 @@ mod tests {
         stream
             .write_all(b"GET /big HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
             .unwrap();
-        next(&mut server);
-        server.reply(Reply::ServeDir(directory.path().into()));
+        let (_, exchange) = next(&server);
+        exchange.answer(files(directory.path()));
 
         let started = Instant::now();
         let mut buffer = vec![0; 40_000];
@@ -1644,7 +2918,7 @@ mod tests {
 
     #[test]
     fn ambiguous_requests_are_refused_and_end_the_connection() {
-        let mut server = start(LIMITS);
+        let server = start(LIMITS);
         let smuggled = "0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: test\r\n\r\n";
         for head in [
             "Host: test\r\nContent-Length: 5\r\nTransfer-Encoding: chunked",
@@ -1664,8 +2938,9 @@ mod tests {
             &server,
             &format!("POST /first HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n{smuggled}"),
         );
-        assert_eq!(next(&mut server).target, "/first");
-        server.reply(text("ok"));
+        let (request, exchange) = next(&server);
+        assert_eq!(request.target, "/first");
+        exchange.answer(text("ok"));
         let (head, body) = finish(stream);
         assert!(head.contains("connection: close\r\n"), "{head}");
         assert_eq!(body, b"ok");
@@ -1673,8 +2948,9 @@ mod tests {
 
         // HTTP/1.0 had no `Host`.
         let stream = send(&server, "GET /old HTTP/1.0\r\n\r\n");
-        assert_eq!(next(&mut server).target, "/old");
-        server.reply(text("ok"));
+        let (request, exchange) = next(&server);
+        assert_eq!(request.target, "/old");
+        exchange.answer(text("ok"));
         assert_eq!(finish(stream).1, b"ok");
     }
 
@@ -1713,32 +2989,26 @@ mod tests {
     #[test]
     fn custom_responses_are_checked() {
         let headers = |response: &Response| format!("{:?}", response.headers());
-        let ok = custom_response(
+        let ok = respond(
             200,
-            [("Content-Length", "99"), ("X-A", "1"), ("x-a", "2")].into_iter(),
+            &[("Content-Length", "99"), ("X-A", "1"), ("x-a", "2")],
             b"hi",
         )
         .unwrap();
         assert!(!headers(&ok).contains("content-length"));
         assert_eq!(ok.headers().get_all("x-a").iter().count(), 2);
         assert_eq!(ok.headers()["content-type"], "text/plain; charset=utf-8");
-        let typed = custom_response(200, [("Content-Type", "a/b")].into_iter(), b"hi").unwrap();
+        let typed = respond(200, &[("Content-Type", "a/b")], b"hi").unwrap();
         assert_eq!(typed.headers()["content-type"], "a/b");
         for status in [204, 205, 304] {
-            let response = custom_response(status, std::iter::empty(), b"hi").unwrap();
+            let response = respond(status, &[], b"hi").unwrap();
             assert!(matches!(response.body(), Body::Empty), "{status}");
         }
         for status in [0, 99, 100, 101, 1000] {
-            assert!(
-                custom_response(status, std::iter::empty(), b"").is_err(),
-                "{status}"
-            );
+            assert!(respond(status, &[], b"").is_err(), "{status}");
         }
         for header in [("X", "a\r\nSet-Cookie: b"), ("a b", "c"), ("", "c")] {
-            assert!(
-                custom_response(200, [header].into_iter(), b"").is_err(),
-                "{header:?}"
-            );
+            assert!(respond(200, &[header], b"").is_err(), "{header:?}");
         }
     }
 }

@@ -13,6 +13,9 @@ import Host
 ## Interrupted reads (`Err(Interrupted)`) keep any bytes already buffered for
 ## later reads. A terminal may discard an unsubmitted input line on Ctrl+C
 ## before delivering any bytes.
+##
+## Reads from several tasks take turns, in the order of the calls. A canceled
+## task stops waiting at once and takes no input.
 Stdin :: [].{
 
 	## Read one line of UTF-8 text from standard input.

@@ -2,7 +2,31 @@
 //!
 //! Every read reports the end of input as `None`, only once no data is left,
 //! and can be repeated afterwards: a source that has grown yields data again.
-use std::io::{self, BufRead, Read, Seek, SeekFrom};
+use crate::park::{Taken, Turn};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+
+/// The value behind a `Resource.FileReader` handle. Each call has the one
+/// cursor to itself.
+pub(crate) struct FileReader(Turn<BufReader<File>>);
+
+const _: () = crate::resources::shared::<FileReader>();
+
+impl FileReader {
+    /// A capacity of zero is the default one.
+    pub(crate) fn new(file: File, capacity: u64) -> Self {
+        Self(Turn::new(match capacity {
+            0 => BufReader::new(file),
+            _ => BufReader::with_capacity(capacity as usize, file),
+        }))
+    }
+
+    /// File operations are not interrupted, and so neither is the wait for
+    /// those of others.
+    pub(crate) fn take(&self) -> Taken<'_, BufReader<File>> {
+        self.0.take_always()
+    }
+}
 
 fn buffer(count: u64) -> io::Result<Vec<u8>> {
     let size = usize::try_from(count)

@@ -180,8 +180,9 @@ Cmd :: [].{
 	##
 	## This bypasses Roc cleanup: finish buffered writers, transactions, terminal
 	## raw mode, and child processes beforehand when their cleanup matters.
-	## Close-on-exec file descriptors close, and existing child processes remain
-	## alive. A pending caught signal prevents replacement. If replacement fails,
+	## Close-on-exec file descriptors close, other tasks end at once, and existing
+	## child processes remain alive, except on Linux those with
+	## [Command.end_with_parent]. A pending caught signal prevents replacement. If replacement fails,
 	## the error is returned and the running Roc application stays intact.
 	exec! : System.Unix, Path, List(OsStr) => Try(a, [CmdErr(Err), Interrupted])
 	exec! = |unix, executable, args|
@@ -325,6 +326,10 @@ Cmd :: [].{
 	## other operation except [Child.pid] returns `Err(Closed)`. An unused
 	## binding, including `_child`, can release the last reference immediately;
 	## keep a reference that a later read, wait, or cleanup uses.
+	##
+	## Several tasks can use one child at the same time: one reads, one writes,
+	## and another waits or stops it. Reads take the chunks in the order in which
+	## they were called, and each write is delivered as a whole before the next.
 	Child :: { host : Resource.Child, pid_value : U32, command : Str, program : OsStr }.{
 
 		# A tag union that crosses the host boundary is closed by design, so
@@ -340,8 +345,8 @@ Cmd :: [].{
 
 		## Wait for the child to exit and for all of its output to be read, then
 		## return its status and captured output. A piped standard input is
-		## closed first, so exchange data with
-		## [`write_bytes!`](#Cmd.Child.write_bytes!) and
+		## closed first, as by [`close_stdin!`](#Cmd.Child.close_stdin!), so
+		## exchange data with [`write_bytes!`](#Cmd.Child.write_bytes!) and
 		## [`read!`](#Cmd.Child.read!) before waiting. Waiting again returns the
 		## same result.
 		##
@@ -381,7 +386,11 @@ Cmd :: [].{
 
 		## Ask the child to end, and kill it if it still runs after `grace`: on
 		## Unix SIGTERM, then SIGKILL, to all its processes with
-		## [Command.manage_tree]. On Windows it is killed at once.
+		## [Command.manage_tree]. On Windows it is killed at once. A piped
+		## standard input is closed first, also under a write of another task.
+		##
+		## Once the child itself has ended, what is left of its group is killed
+		## without a further wait, also when the child had ended long before.
 		##
 		## This waits at most `grace` and a moment for the kill. A caught signal
 		## or a canceled task does not interrupt it, so it can be used to clean
@@ -402,7 +411,8 @@ Cmd :: [].{
 		when_ready = |child, value| InternalWait.source(ChildRead(child.host), value)
 
 		## Close a piped standard input so the child sees the end of its input.
-		## Closing it again does nothing.
+		## Closing it again does nothing. This does not wait: writes that other
+		## tasks have begun are still completed, and later ones fail.
 		close_stdin! : Child => Try({}, [CmdErr(Cmd.Err), Closed])
 		close_stdin! = |child|
 			match Host.child_close_stdin!(child.host) {
@@ -622,9 +632,13 @@ CommandConfig :: {
 	pending_limit = |cmd, bytes| { ..cmd, pending_limit_value: bytes }
 
 	## Terminate descendant processes too on cancellation, timeout, output
-	## limit, or close, using a Unix process group or Windows Job Object.
+	## limit, stop, or close, using a Unix process group or Windows Job Object.
 	## Disabled by default; descendants that leave the group or job are not
 	## terminated.
+	##
+	## On Unix, a child that exits by itself leaves its descendants running, such
+	## as a daemon that it started. [`Child.stop!`](#Cmd.Child.stop!) and
+	## [`Child.close!`](#Cmd.Child.close!) end those too.
 	manage_tree : CommandConfig, Bool -> CommandConfig
 	manage_tree = |cmd, enabled| { ..cmd, manage_tree_value: enabled }
 
@@ -642,6 +656,7 @@ CommandConfig :: {
 	## On Linux, let the system kill the child when this program ends in any way,
 	## a crash or `SIGKILL` included. It covers the child itself, not the processes
 	## that the child starts, and not a program that runs with other privileges.
+	## [`Cmd.exec!`](#Cmd.exec!) ends this program too.
 	## macOS has no equal, so there this does nothing.
 	##
 	## Without it the child of a program that was killed runs on, and only sees

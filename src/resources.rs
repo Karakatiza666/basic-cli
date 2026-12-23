@@ -61,6 +61,9 @@ pub trait Resource: Sized + 'static {
     const KIND: Kind;
 }
 
+/// Fails to compile for a type that threads cannot share.
+pub(crate) const fn shared<T: Resource + Send + Sync>() {}
+
 macro_rules! resource_kinds {
     ($($(#[$attr:meta])* $name:ident => $ty:ty,)+) => {
         /// A handle kind. The names match the aliases in `platform/Resource.roc`.
@@ -91,7 +94,7 @@ macro_rules! resource_kinds {
 resource_kinds! {
     Cell => crate::cell::Cell,
     Child => crate::process_service::Child,
-    FileReader => std::io::BufReader<std::fs::File>,
+    FileReader => crate::file_reader::FileReader,
     FileWriter => crate::file_writer::FileWriter,
     HttpBodyWriter => crate::http_server::BodyWriter,
     HttpExchange => crate::http_server::Exchange,

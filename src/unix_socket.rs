@@ -1,7 +1,7 @@
 //! Native pathname AF_UNIX stream sockets on Unix and Windows 10 1803+.
 //! The socket pathname is never removed implicitly.
 use crate::roc_platform_abi::*;
-use crate::socket::{Deadline, ListeningSocket, ReadUntilError};
+use crate::socket::{Deadline, ListenerError, ListeningSocket, ReadUntilError};
 use crate::{roc_host, roc_u8_list_from_slice};
 use core::mem::ManuallyDrop;
 use std::io;
@@ -20,23 +20,17 @@ impl std::ops::Deref for Connection {
         &self.0
     }
 }
-impl std::ops::DerefMut for Connection {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
 
-pub(crate) struct Listener {
-    socket: Option<ListeningSocket>,
-}
+/// The value behind a `Resource.UnixSocketListener` handle.
+pub(crate) struct Listener(ListeningSocket);
+
+const _: () = crate::resources::shared::<Connection>();
+const _: () = crate::resources::shared::<Listener>();
 
 impl Listener {
     /// Ready when `accept` would not wait, which includes a closed listener.
-    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        match &mut self.socket {
-            Some(socket) => socket.poll_ready(cx),
-            None => Poll::Ready(()),
-        }
+    pub(crate) fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.0.poll_ready(cx)
     }
 }
 
@@ -78,9 +72,7 @@ fn listen(path: &Path) -> io::Result<Listener> {
     let address = address(path)?;
     let socket = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)?;
     socket.bind(&address)?;
-    Ok(Listener {
-        socket: Some(ListeningSocket::new(socket)?),
-    })
+    ListeningSocket::new(socket).map(Listener)
 }
 
 fn socket_io_err(error: io::Error, host: &RocHost) -> IOErr {
@@ -92,9 +84,9 @@ fn socket_io_err(error: io::Error, host: &RocHost) -> IOErr {
 fn with_connection<T>(
     handle: *mut u64,
     roc_host: &RocHost,
-    operation: impl FnOnce(&mut Connection) -> T,
+    operation: impl FnOnce(&Connection) -> T,
 ) -> T {
-    let result = operation(unsafe { crate::resources::resource_mut::<Connection>(handle) });
+    let result = operation(unsafe { crate::resources::resource_ref::<Connection>(handle) });
     crate::resources::release(handle, roc_host);
     result
 }
@@ -340,16 +332,15 @@ pub extern "C" fn hosted_unix_socket_accept(
     wait: AfterOrNoTimeout,
 ) -> HostUnixSocketAcceptResult {
     let host = roc_host();
-    let listener = unsafe { crate::resources::resource_mut::<Listener>(handle) };
+    let listener = unsafe { crate::resources::resource_ref::<Listener>(handle) };
     let wait = match wait.tag {
         AfterOrNoTimeoutTag::After => Some(unsafe { *wait.payload.after }),
         AfterOrNoTimeoutTag::NoTimeout => None,
     };
-    let accepted = (|| {
-        let socket = listener.socket.as_mut().ok_or(None)?;
-        let deadline = Deadline::for_wait(wait).map_err(Some)?;
-        connection_result(socket.accept(deadline), host).map_err(Some)
-    })();
+    let accepted = listener
+        .0
+        .accept(wait)
+        .and_then(|stream| connection_result(Ok(stream), host).map_err(ListenerError::Io));
     crate::resources::release(handle, host);
     match accepted {
         Ok(handle) => HostUnixSocketAcceptResult {
@@ -360,11 +351,11 @@ pub extern "C" fn hosted_unix_socket_accept(
         },
         Err(error) => {
             let error = match error {
-                None => ClosedOrUnixSocketErr {
+                ListenerError::Closed => ClosedOrUnixSocketErr {
                     tag: ClosedOrUnixSocketErrTag::Closed,
                     payload: ClosedOrUnixSocketErrPayload { closed: [] },
                 },
-                Some(error) => ClosedOrUnixSocketErr {
+                ListenerError::Io(error) => ClosedOrUnixSocketErr {
                     tag: ClosedOrUnixSocketErrTag::UnixSocketErr,
                     payload: ClosedOrUnixSocketErrPayload {
                         unix_socket_err: ManuallyDrop::new(socket_io_err(error, host)),
@@ -386,9 +377,9 @@ pub extern "C" fn hosted_unix_socket_listener_close(
     handle: *mut u64,
 ) -> HostUnixSocketListenerCloseResult {
     let host = roc_host();
-    unsafe { crate::resources::resource_mut::<Listener>(handle) }
-        .socket
-        .take();
+    unsafe { crate::resources::resource_ref::<Listener>(handle) }
+        .0
+        .close();
     crate::resources::release(handle, host);
     HostUnixSocketListenerCloseResult {
         tag: HostUnixSocketListenerCloseResultTag::Ok,
@@ -436,7 +427,7 @@ mod tests {
             peer.read_exact(&mut byte).unwrap();
             assert_eq!(byte, [42]);
         });
-        let mut connected = Connection::new(connect(&path, LONG).unwrap()).unwrap();
+        let connected = Connection::new(connect(&path, LONG).unwrap()).unwrap();
         connected.write(&[42], LONG).unwrap();
         server.join().unwrap();
     }
@@ -445,16 +436,13 @@ mod tests {
     fn pathname_roundtrip_preserves_buffer_and_requires_explicit_cleanup() {
         let directory = tempfile::Builder::new().prefix("roc-").tempdir().unwrap();
         let path = directory.path().join("s");
-        let mut listener = listen(&path).unwrap();
+        let listener = listen(&path).unwrap();
         assert!(listen(&path).is_err());
         let socket = connect(&path, LONG).unwrap();
-        let listening = listener.socket.as_mut().unwrap();
-        let peer = listening
-            .accept(Deadline::after_nanos(LONG).unwrap())
-            .unwrap();
+        let peer = listener.0.accept(Some(LONG)).unwrap();
         peer.set_nonblocking(false).unwrap();
         let mut peer = peer;
-        let mut connection = Connection::new(socket).unwrap();
+        let connection = Connection::new(socket).unwrap();
         peer.write_all(b"par").unwrap();
         assert!(
             matches!(connection.read_line(1024, 20_000_000), Err(ReadUntilError::Io(error)) if error.kind() == io::ErrorKind::TimedOut)
@@ -470,7 +458,7 @@ mod tests {
         peer.read_exact(&mut bytes).unwrap();
         assert_eq!(&bytes, b"reply");
         drop((connection, peer));
-        listener.socket.take();
+        listener.0.close();
         assert!(path.exists());
         assert!(listen(&path).is_err());
         std::fs::remove_file(&path).unwrap();

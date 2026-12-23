@@ -22,8 +22,9 @@ use rustls::{
     SignatureScheme,
 };
 
+use crate::park::{Taken, Turn};
 use crate::roc_platform_abi::*;
-use crate::socket::{wait_ready, Deadline};
+use crate::socket::{wait_ready, wait_slice, Deadline, Interest};
 
 /// `Tls.Trust`, copied out of Roc.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -550,6 +551,24 @@ pub(crate) fn rustls_error_in<'a>(
     causes(error).find_map(|cause| cause.downcast_ref())
 }
 
+/// The one session of a connection, which its reads and writes share. It is taken for steps that
+/// do not wait: `read`, `flush` and the like never do.
+///
+/// A `Turn`, because a plain mutex is not fair: during a long write to a fast peer the reader got
+/// it hardly ever.
+pub(crate) struct Session(Turn<ClientConnection>);
+
+impl Session {
+    pub(crate) fn new(conn: ClientConnection) -> Self {
+        Self(Turn::new(conn))
+    }
+
+    /// Not for use inside a future that `park::block_on` polls, whose wakes it could take.
+    pub(crate) fn lock(&self) -> Taken<'_, ClientConnection> {
+        self.0.take_always()
+    }
+}
+
 /// Send what the session owes, as far as the socket takes it now.
 pub(crate) fn flush(conn: &mut ClientConnection, socket: &socket2::Socket) -> io::Result<()> {
     while conn.wants_write() {
@@ -651,9 +670,10 @@ pub(crate) fn has_result(conn: &mut ClientConnection) -> bool {
     }
 }
 
-/// Write all of `bytes` within `deadline`. On failure any prefix may have been sent.
+/// Write all of `bytes` within `deadline`. On failure any prefix may have been sent, and part of
+/// it may still be in the session, which the next read or write sends.
 pub(crate) fn write_all(
-    conn: &mut ClientConnection,
+    session: &Session,
     socket: &socket2::Socket,
     bytes: &[u8],
     deadline: Deadline,
@@ -661,24 +681,22 @@ pub(crate) fn write_all(
     let mut accepted = 0;
     loop {
         deadline.remaining()?;
-        if accepted < bytes.len() {
-            // Zero when the session's send buffer is full.
-            accepted += conn.writer().write(&bytes[accepted..])?;
-        }
-        if !conn.wants_write() {
-            if accepted == bytes.len() {
-                return Ok(());
+        {
+            let mut conn = session.lock();
+            if accepted < bytes.len() {
+                // Zero when the session's send buffer is full.
+                accepted += conn.writer().write(&bytes[accepted..])?;
             }
-            continue;
-        }
-        match conn.write_tls(&mut &*socket) {
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_ready(socket, true, deadline)?
+            match flush(&mut conn, socket) {
+                Ok(()) if accepted == bytes.len() => return Ok(()),
+                Ok(()) => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error),
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
         }
+        // Only a slice: a read can send the rest meanwhile, and then this need not wait until
+        // the socket has room for more.
+        wait_slice(socket, Interest::Writable, deadline)?;
     }
 }
 

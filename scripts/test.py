@@ -35,6 +35,8 @@ if hasattr(sys.stderr, "reconfigure"):
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "scripts" / "test_spec.json"
+# The words of `--only`: apps without any of them in their path are left out.
+ONLY: list[str] = []
 STAGES = ("fmt", "check", "test", "build", "run")
 APP_DIRS = (ROOT / "examples", ROOT / "tests", ROOT / "tests" / "resource-lifetimes")
 # --smoke builds these for every target, so they should pull in the host's C and
@@ -145,6 +147,10 @@ def load_spec() -> tuple[dict[str, bool], list[dict[str, object]]]:
         cases = run_cases(app)
         if stage_enabled(defaults, app, "run") and not cases:
             raise SystemExit(f"{app['path']}: run is enabled but cases is empty")
+    if ONLY:
+        apps = [app for app in apps if any(word in app["path"] for word in ONLY)]
+        if not apps:
+            raise SystemExit(f"--only: no app matches {', '.join(ONLY)}")
     return defaults, apps
 
 
@@ -777,7 +783,8 @@ def run_suite(
     if only is not None:
         apps = [app for app in apps if app["path"] in only]
     try:
-        update_apps(list(APP_DIRS), bundle_url)
+        # Only what has a backup.
+        update_apps(sources, bundle_url)
         if "run" in operations and any(
             stage_enabled(defaults, app, "run")
             and any(case_enabled(case) and "http" in helper_names(case) for case in run_cases(app))
@@ -851,7 +858,12 @@ def main() -> None:
         "--omit-targets", default="", metavar="TARGET,...",
         help="with --smoke: targets that were left out of the bundle",
     )
+    parser.add_argument(
+        "--only", action="append", default=[], metavar="TEXT",
+        help="leave out apps without TEXT in their path; may be repeated",
+    )
     args = parser.parse_args()
+    ONLY.extend(args.only)
     if args.omit_targets and not args.smoke:
         parser.error("--omit-targets requires --smoke")
     if args.bundle_path and args.bundle_url:

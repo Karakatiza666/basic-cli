@@ -402,6 +402,21 @@
       ]
     },
     {
+      "path": "examples/job-server.roc",
+      "platforms": { "windows": { "run": false } },
+      "reason": "The job is a Unix shell command",
+      "cases": [
+        {
+          "name": "output-and-stop",
+          "client": "job-server-example",
+          "timeout": 30,
+          "live_handles": 0,
+          "exit_code": 130,
+          "stdout_contains": ["Listening on http://127.0.0.1:8000/\n"]
+        }
+      ]
+    },
+    {
       "path": "examples/file-server.roc",
       "cases": [
         {
@@ -453,6 +468,26 @@
           "exit_code": 0,
           "live_handles": 0,
           "contains": ["stopped: Err(Interrupted) [Interrupt]"]
+        }
+      ]
+    },
+    {
+      "path": "tests/http-server-tasks.roc",
+      "cases": [
+        {
+          "name": "many-clients",
+          "client": "tasks",
+          "timeout": 60,
+          "live_handles": 0,
+          "exit_code": 130,
+          "stdout_contains": ["still caught: [Interrupt]\n"],
+          "stderr_contains": [
+            "GET /fail failed: BrokenOnPurpose\n",
+            "GET /bad-stream failed: a response with the status 204 No Content has no body to stream\n",
+            "GET /bad-files failed: the response has the invalid header \"X-Bad\"",
+            "GET /echo failed: the client did not ask for an upgrade\n"
+          ],
+          "stderr_regex": ["\\A(?![\\s\\S]*Interrupted)"]
         }
       ]
     },
@@ -699,6 +734,16 @@
       ]
     },
     {
+      "path": "examples/tasks.roc",
+      "cases": [
+        {
+          "name": "happy",
+          "live_handles": 0,
+          "stdout_contains": ["Breakfast: tea and toast\nNo roast today.\n13 words\n"]
+        }
+      ]
+    },
+    {
       "path": "examples/temp-dir.roc",
       "cases": [{ "name": "happy", "regex": ["The temp dir path is .+"] }]
     },
@@ -902,6 +947,22 @@
       ]
     },
     {
+      "path": "tests/child-tasks.roc",
+      "platforms": { "windows": { "run": false } },
+      "reason": "Runs shell scripts",
+      "cases": [
+        {
+          "name": "several-tasks-and-ways-to-end",
+          "live_handles": 0,
+          "timeout": 60,
+          "temp_cwd": true,
+          "stdout_contains": [
+            "read, write, wait and stop: ok\nignores SIGTERM: ok\nrest of the group: ok\npause_when_full: ok\nwhen_ready: ok\ncanceled run: ok\nsignals: ok\nstopped program: ok\n"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests/read-streams.roc",
       "cases": [
         {
@@ -1055,6 +1116,83 @@
           "temp_cwd": true,
           "live_handles": 0,
           "stdout_contains": ["UnixSocket buffering, streams and explicit pathname cleanup: ok\n"]
+        }
+      ]
+    },
+    {
+      "path": "tests/tasks.roc",
+      "cases": [
+        {
+          "name": "results-stopping-and-shared-values",
+          "platforms": { "windows": { "enabled": false } },
+          "timeout": 60,
+          "live_handles": 0,
+          "stdout_contains": ["results: ok\nstopping: ok\nshared: ok\nawaiting each other: ok\n"],
+          "stderr_contains": ["worker failed: OutOfPaper\n"]
+        },
+        {
+          "name": "a-signal-interrupts-main-only",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["signal"],
+          "live_handles": 0,
+          "stdout_contains": ["main: Err(Interrupted) [Interrupt]\ntask: Ok({})\ndone\n"]
+        },
+        {
+          "name": "a-signal-wins-over-a-result",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["signal-in-await"],
+          "exit_code": 130,
+          "live_handles": 0
+        },
+        {
+          "name": "the-second-signal-ends-a-computation",
+          "platforms": { "windows": { "enabled": false } },
+          "valgrind": false,
+          "args": ["insist"],
+          "exit_code": 130,
+          "stderr_contains": ["Waiting for 1 task to stop. Press Ctrl-C again to end the program now."]
+        },
+        {
+          "name": "the-second-signal-while-a-scope-ends",
+          "platforms": { "windows": { "enabled": false } },
+          "valgrind": false,
+          "args": ["insist-before"],
+          "exit_code": 130,
+          "stderr_contains": ["Waiting for 1 task to stop."]
+        },
+        {
+          "name": "a-crash-in-a-task-ends-the-program",
+          "args": ["crash"],
+          "exit_code": 1,
+          "expect_crash": true,
+          "contains": ["broken"]
+        }
+      ]
+    },
+    {
+      "path": "tests/tasks-stress.roc",
+      "cases": [
+        {
+          "name": "values-shared-by-threads",
+          "args": ["3"],
+          "valgrind": false,
+          "timeout": 100,
+          "live_handles": 0,
+          "stdout_contains": ["ok"]
+        }
+      ]
+    },
+    {
+      "path": "tests/tasks-io.roc",
+      "cases": [
+        {
+          "name": "shared-handles",
+          "temp_cwd": true,
+          "timeout": 30,
+          "live_handles": 0,
+          "stdout_contains": [
+            "accept: ok\nduplex: ok\ncancel: ok\nwait: ok\nfiles: ok\nstdio: ok\n"
+          ]
         }
       ]
     },
@@ -1332,6 +1470,28 @@
           "pty": true,
           "await_raw_mode": true,
           "send_signal": "SIGHUP"
+        },
+        {
+          "name": "caught-hangup-before-raw-mode",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["catch-then-raw"],
+          "pty": true,
+          "await_raw_mode": true,
+          "stdin": "q",
+          "input_delay": 0.2,
+          "send_signal": "SIGHUP",
+          "exit_code": 129
+        },
+        {
+          "name": "caught-hangup-in-raw-mode",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["raw-then-catch"],
+          "pty": true,
+          "await_raw_mode": true,
+          "stdin": "q",
+          "input_delay": 0.2,
+          "send_signal": "SIGHUP",
+          "exit_code": 129
         },
         {
           "name": "no-terminal",

@@ -12,7 +12,7 @@ let
       tar --zstd -xf ${archive} -C "$out"
       test -f "$out/main.roc"
     '';
-  platform = (unpack "basic-cli-${release.version}" bundle).overrideAttrs {
+  platform = (unpack "threaded-cli-${release.version}" bundle).overrideAttrs {
     passthru = {
       inherit release dependencies compiler;
       dependencyReplacements = replacements;
@@ -34,7 +34,7 @@ in
     default = platform;
   };
   checks.consumer =
-    pkgs.runCommand "basic-cli-consumer"
+    pkgs.runCommand "threaded-cli-consumer"
       {
         nativeBuildInputs = [ platform.compiler ];
       }
@@ -48,7 +48,7 @@ in
           --replace-dep ${pkgs.lib.escapeShellArg release.url} ${platform}/main.roc \
           ${platform.dependencyReplacements} || test "$?" -eq 2
         ./hello > actual
-        echo 'Hello from basic-cli!' > expected
+        echo 'Hello from threaded-cli!' > expected
         diff -u expected actual
         mkdir -p "$out/bin"
         cp hello "$out/bin/hello"
