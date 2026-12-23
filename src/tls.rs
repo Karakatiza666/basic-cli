@@ -476,6 +476,8 @@ fn check_pem(bytes: &[u8]) -> PemCheck {
 /// the end of the bytes shows that the END line is missing. The PEM reader of rustls cannot go on
 /// after a section that is wrong.
 fn certificate_sections(bytes: &[u8]) -> Vec<&[u8]> {
+    // Some editors and PowerShell put a byte order mark before the first line.
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let mut sections = Vec::new();
     let mut start = None;
     let mut position = 0;
@@ -892,6 +894,13 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::LOCALHOST_PEM;
     use super::*;
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_first_certificate() {
+        let pem = [b"\xEF\xBB\xBF".as_slice(), LOCALHOST_PEM].concat();
+        let check = check_pem(&pem);
+        assert_eq!((check.roots.len(), check.refused.len()), (1, 0));
+    }
 
     #[test]
     fn pem_roots_are_parsed_before_any_connection() {
