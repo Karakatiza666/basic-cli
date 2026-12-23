@@ -1532,31 +1532,50 @@ mod tests {
 
     #[test]
     fn a_slow_but_steady_client_is_not_cut_off() {
+        const TIMEOUT: Duration = Duration::from_millis(750);
+        const BYTES_PER_SECOND: f64 = 800_000.0;
+
         let directory = tempfile::tempdir().unwrap();
         let big = File::create(directory.path().join("big")).unwrap();
         big.set_len(BIG).unwrap();
         let mut server = start(Limits {
-            client_timeout: Duration::from_millis(500),
+            client_timeout: TIMEOUT,
             ..LIMITS
         });
-        let mut stream = get(&server, "/big", "");
+        // A client's system reports reading in steps that grow with its receive
+        // buffer, so keep that small: this is about the server's send buffer.
+        // Even so, macOS reports about 260 KB at a time over loopback, a third
+        // of a second at this rate. A send buffer that Linux may grow makes the
+        // steps longer than a second.
+        let socket =
+            socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        socket.set_recv_buffer_size(32 * 1024).unwrap();
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], server.port));
+        socket.connect(&address.into()).unwrap();
+        let mut stream = TcpStream::from(socket);
+        stream
+            .write_all(b"GET /big HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+            .unwrap();
         next(&mut server);
         server.reply(Reply::ServeDir(directory.path().into()));
-        // 800 KB/s for four times the timeout. A buffer that grows to several
-        // megabytes takes longer than the timeout to show progress at this
-        // rate, and a small one does not.
+
+        let started = Instant::now();
         let mut buffer = vec![0; 40_000];
-        for _ in 0..40 {
+        let mut received = 0;
+        while started.elapsed() < 4 * TIMEOUT {
             stream.read_exact(&mut buffer).unwrap();
-            std::thread::sleep(Duration::from_millis(50));
+            received += buffer.len();
+            // By the clock, so that long sleeps do not lower the rate.
+            let due = Duration::from_secs_f64(received as f64 / BYTES_PER_SECOND);
+            std::thread::sleep(due.saturating_sub(started.elapsed()));
         }
         // What had been buffered hides a cut until the rest is read.
         let mut rest = Vec::new();
         let _ = stream.read_to_end(&mut rest);
         assert!(
-            rest.len() as u64 > BIG - 40 * 40_000,
-            "cut off: {}",
-            rest.len()
+            (received + rest.len()) as u64 > BIG,
+            "cut off after {} bytes",
+            received + rest.len()
         );
     }
 

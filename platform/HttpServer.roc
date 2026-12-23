@@ -70,9 +70,13 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	##
 	## `client_timeout` bounds each wait on a client: for the headers of its
 	## first or next request (after which the connection closes), for the whole
-	## request body (`408`), and for room to send more of a response. A download
-	## is cut off only if the client stops reading for about that long: with the
-	## default, 20 KB/s is fast enough.
+	## request body (`408`), and for room to send more of a response.
+	##
+	## A download is cut off when the client's system reports no reading for that
+	## long. It reports in steps that grow with its receive buffer, up to about
+	## 2 MB on a Linux client that first received quickly. With the default, such
+	## a client must keep reading at 70 KB/s or more; for most, 20 KB/s is enough.
+	## Raise the timeout for slower readers.
 	##
 	## `max_body_bytes` limits a request body, which is held in memory. A larger
 	## one is answered with `413` and never reaches the handler.
