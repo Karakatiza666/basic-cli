@@ -49,6 +49,9 @@ UnixSocket :: [].{
 	## The socket closes when the last reference to the listener is released, or
 	## earlier via [`close!`](#UnixSocket.Listener.close!). Copies of a listener
 	## share one socket, so closing one closes them all.
+	##
+	## Several tasks can wait in [`accept!`](#UnixSocket.Listener.accept!) at
+	## once. Each client goes to one of them.
 	Listener :: { host : Resource.UnixSocketListener }.{
 
 		## Render an opaque representation of the listener for inspection.
@@ -87,12 +90,14 @@ UnixSocket :: [].{
 		## [`accept!`](#UnixSocket.Listener.accept!) would not wait: a client is
 		## queued, or the listener is closed.
 		##
-		## Another process accepting from the same socket can still take the
-		## client first, so give `accept!` a timeout.
+		## Another task or process accepting from the same socket can still take
+		## the client first, so give `accept!` a timeout. While another task waits
+		## in `accept!`, the listener is not ready, because that task is next.
 		when_ready : Listener, a -> Wait.Source(a)
 		when_ready = |listener, value| InternalWait.source(UnixAccept(listener.host), value)
 
 		## Stop listening. Closing again succeeds; the pathname remains.
+		## Calls of `accept!` that wait in other tasks return `Closed`.
 		## Connections already accepted stay open.
 		close! : Listener => Try({}, [UnixSocketErr(IOErr)])
 		close! = |listener|
@@ -130,6 +135,10 @@ UnixSocket :: [].{
 	## arrived stay buffered for the next read, so a caller can read again. A
 	## write that times out or is interrupted may have sent any prefix of its
 	## bytes; drop the connection unless the protocol can resynchronize.
+	##
+	## One task can read while another writes. Reads from several tasks take
+	## turns, and so do writes, so the bytes of one write stay together. Waiting
+	## for a turn counts toward the timeout.
 	Connection :: { host : Resource.UnixSocketConnection, timeout : Duration, line_limit : U64 }.{
 
 		## Render an opaque representation of the connection for inspection.
@@ -171,6 +180,8 @@ UnixSocket :: [].{
 		## limit, so an over-long record is ready too (`ReadLimitExceeded`). The
 		## end of input and errors make every goal ready. Waiting consumes
 		## nothing: the read returns the data, or the error.
+		##
+		## While another task reads this connection it is not ready.
 		##
 		## ```roc
 		## match Wait.first!([conn.when_ready(Line, Received), Wait.after!(Duration.seconds(1), Tick)])? {

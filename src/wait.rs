@@ -61,19 +61,19 @@ fn poll_source(source: &Source, cx: &mut Context<'_>) -> Poll<()> {
                 resource_mut::<StreamingBody>(*source.payload.http_body).poll_ready(cx)
             }
             SourceTag::TcpAccept => {
-                resource_mut::<crate::listener::Listener>(*source.payload.tcp_accept).poll_ready(cx)
+                resource_ref::<crate::listener::Listener>(*source.payload.tcp_accept).poll_ready(cx)
             }
             SourceTag::TcpRead => {
                 let read = &source.payload.tcp_read;
-                resource_mut::<crate::tcp::Connection>(read._0).poll_ready(goal(&read._1), cx)
+                resource_ref::<crate::tcp::Connection>(read._0).poll_ready(goal(&read._1), cx)
             }
             SourceTag::UnixAccept => {
-                resource_mut::<crate::unix_socket::Listener>(*source.payload.unix_accept)
+                resource_ref::<crate::unix_socket::Listener>(*source.payload.unix_accept)
                     .poll_ready(cx)
             }
             SourceTag::UnixRead => {
                 let read = &source.payload.unix_read;
-                resource_mut::<crate::unix_socket::Connection>(read._0)
+                resource_ref::<crate::unix_socket::Connection>(read._0)
                     .poll_ready(goal(&read._1), cx)
             }
         }
@@ -423,10 +423,10 @@ mod tests {
             let (listener, address) = listen_on_loopback();
             let listener = box_resource(listener, &host).unwrap();
             assert_eq!(wait_any(&[accept(listener), after(20)]), Ok(1));
-            unsafe { resource_mut::<crate::listener::Listener>(listener) }.close();
+            unsafe { resource_ref::<crate::listener::Listener>(listener) }.close();
             assert_eq!(wait_any(&[accept(listener), after(10_000)]), Ok(0));
             // The registration does not keep the port.
-            drop(TcpListener::bind(address).unwrap());
+            assert!(crate::listener::testing::becomes_free(address));
             release(listener, &host);
         });
     }

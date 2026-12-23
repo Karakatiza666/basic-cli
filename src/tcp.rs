@@ -54,11 +54,8 @@ impl std::ops::Deref for Connection {
         &self.0
     }
 }
-impl std::ops::DerefMut for Connection {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
+
+const _: () = crate::resources::shared::<Connection>();
 
 pub(crate) fn resolve_with_deadline(
     host: String,
@@ -118,9 +115,9 @@ fn connect_tls(
 fn with_connection<T>(
     handle: *mut u64,
     roc_host: &RocHost,
-    operation: impl FnOnce(&mut Connection) -> T,
+    operation: impl FnOnce(&Connection) -> T,
 ) -> T {
-    let result = operation(unsafe { crate::resources::resource_mut::<Connection>(handle) });
+    let result = operation(unsafe { crate::resources::resource_ref::<Connection>(handle) });
     crate::resources::release(handle, roc_host);
     result
 }
@@ -426,12 +423,12 @@ mod tests {
         }
     }
 
-    fn line(connection: &mut Connection, limit: u64) -> Option<Vec<u8>> {
+    fn line(connection: &Connection, limit: u64) -> Option<Vec<u8>> {
         connection.read_line(limit, LONG).unwrap()
     }
 
     /// Time out reads until `expected` has arrived and is sitting in the buffer.
-    fn time_out_until_buffered(connection: &mut Connection, expected: &[u8]) {
+    fn time_out_until_buffered(connection: &Connection, expected: &[u8]) {
         for _ in 0..200 {
             assert_eq!(
                 until_kind(connection.read_line(NO_LIMIT, SHORT)),
@@ -446,9 +443,9 @@ mod tests {
 
     #[test]
     fn timed_out_reads_consume_nothing() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         peer.write_all(b"par").unwrap();
-        time_out_until_buffered(&mut connection, b"par");
+        time_out_until_buffered(&connection, b"par");
 
         // Every kind of read that cannot finish leaves the bytes in place.
         assert_eq!(
@@ -476,7 +473,7 @@ mod tests {
 
         // The rest of the line arrives after the deadlines: nothing was lost.
         peer.write_all(b"tial\r\nnext").unwrap();
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"partial");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"partial");
 
         while connection.available() != b"next" {
             assert_eq!(
@@ -508,9 +505,9 @@ mod tests {
                 crate::signals::set_test_pending(false);
             }
         }
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         peer.write_all(b"prefix").unwrap();
-        time_out_until_buffered(&mut connection, b"prefix");
+        time_out_until_buffered(&connection, b"prefix");
         let reset = Reset;
         crate::signals::set_test_pending(true);
         assert_eq!(
@@ -533,7 +530,7 @@ mod tests {
         drop(reset);
 
         peer.write_all(b" tail\n").unwrap();
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"prefix tail");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"prefix tail");
         peer.set_read_timeout(Some(Duration::from_millis(20)))
             .unwrap();
         assert!(
@@ -543,7 +540,7 @@ mod tests {
 
     #[test]
     fn stalled_read_respects_the_deadline() {
-        let (mut connection, _peer) = pair();
+        let (connection, _peer) = pair();
         let started = Instant::now();
         assert_eq!(
             kind(connection.read_up_to(1, SHORT)),
@@ -558,7 +555,7 @@ mod tests {
 
     #[test]
     fn over_long_record_is_discarded_before_the_next_read() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
 
         // The whole record is already here: it is dropped with the error.
         peer.write_all(b"0123456789\nok\n").unwrap();
@@ -569,7 +566,7 @@ mod tests {
             connection.read_line(4, LONG),
             Err(ReadUntilError::LimitExceeded)
         ));
-        assert_eq!(line(&mut connection, 4).unwrap(), b"ok");
+        assert_eq!(line(&connection, 4).unwrap(), b"ok");
 
         // The record's tail has not arrived yet: the next read waits for it,
         // within its own timeout, and then returns the record after it.
@@ -588,7 +585,7 @@ mod tests {
             io::ErrorKind::TimedOut
         );
         peer.write_all(b"kl\nnext\nrest").unwrap();
-        assert_eq!(line(&mut connection, 5).unwrap(), b"next");
+        assert_eq!(line(&connection, 5).unwrap(), b"next");
 
         // Any read finishes the discard, not only a delimited one, and each
         // record is discarded through the delimiter it was read with.
@@ -606,17 +603,17 @@ mod tests {
             connection.read_line(3, LONG),
             Err(ReadUntilError::LimitExceeded)
         ));
-        assert_eq!(line(&mut connection, 3), None);
-        assert_eq!(line(&mut connection, 3), None);
+        assert_eq!(line(&connection, 3), None);
+        assert_eq!(line(&connection, 3), None);
     }
 
     #[test]
     fn limit_counts_the_delimiter_and_spares_a_final_record() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         peer.write_all(b"abc\nabcd\nab|abcd").unwrap();
         peer.shutdown(Shutdown::Write).unwrap();
 
-        assert_eq!(line(&mut connection, 4).unwrap(), b"abc");
+        assert_eq!(line(&connection, 4).unwrap(), b"abc");
         assert!(matches!(
             connection.read_line(4, LONG),
             Err(ReadUntilError::LimitExceeded)
@@ -632,23 +629,23 @@ mod tests {
         );
         // A limit of zero admits no record, but the end is still the end.
         assert_eq!(connection.read_until(b'|', 0, LONG).unwrap(), None);
-        assert_eq!(line(&mut connection, 0), None);
+        assert_eq!(line(&connection, 0), None);
     }
 
     #[test]
     fn end_of_input_follows_the_remaining_data() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         peer.write_all(b"a\r\n\nlast").unwrap();
         peer.shutdown(Shutdown::Write).unwrap();
 
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"a");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"a");
         // An empty line is data, not the end.
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"");
         // A final unterminated line is a line.
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"last");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"last");
         // The end is reported by every read, and again when asked again.
-        assert_eq!(line(&mut connection, NO_LIMIT), None);
-        assert_eq!(line(&mut connection, NO_LIMIT), None);
+        assert_eq!(line(&connection, NO_LIMIT), None);
+        assert_eq!(line(&connection, NO_LIMIT), None);
         assert_eq!(connection.read_until(b'|', NO_LIMIT, LONG).unwrap(), None);
         assert_eq!(connection.read_up_to(8, LONG).unwrap(), None);
         assert_eq!(
@@ -662,7 +659,7 @@ mod tests {
 
     #[test]
     fn short_exact_read_leaves_the_bytes_that_arrived() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         peer.write_all(b"hi").unwrap();
         peer.shutdown(Shutdown::Write).unwrap();
 
@@ -680,18 +677,18 @@ mod tests {
 
     #[test]
     fn lines_drop_the_terminator_and_one_carriage_return() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         peer.write_all(b"a\r\r\n\rb\rc\n\r\nok\n\xff\xfe\r\nx|y|\ny\r")
             .unwrap();
         peer.shutdown(Shutdown::Write).unwrap();
 
         // Only one `\r` is removed, and only next to the terminator.
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"a\r");
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"\rb\rc");
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"");
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"ok");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"a\r");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"\rb\rc");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"ok");
         // Bytes that are not UTF-8 are passed through for Roc to decode.
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"\xff\xfe");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"\xff\xfe");
         // A delimited read keeps its delimiter and shares the cursor.
         assert_eq!(
             connection
@@ -700,15 +697,15 @@ mod tests {
                 .unwrap(),
             b"x|"
         );
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"y|");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"y|");
         // An unterminated last line is returned as it is.
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"y\r");
-        assert_eq!(line(&mut connection, NO_LIMIT), None);
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"y\r");
+        assert_eq!(line(&connection, NO_LIMIT), None);
     }
 
     #[test]
     fn chunk_reads_are_non_empty_and_bounded() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         let expected: Vec<u8> = (0..300_001).map(|i| i as u8).collect();
         let sent = expected.clone();
         let writer = thread::spawn(move || {
@@ -726,7 +723,7 @@ mod tests {
 
     #[test]
     fn exact_and_delimited_reads_cross_many_socket_reads() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         let mut expected: Vec<u8> = (0..200_000).map(|i| (i % 251) as u8 + 1).collect();
         expected.push(0);
         let sent = expected.clone();
@@ -751,7 +748,7 @@ mod tests {
 
     #[test]
     fn writes_arrive_and_a_zero_timeout_writes_nothing() {
-        let (mut connection, mut peer) = pair();
+        let (connection, mut peer) = pair();
         assert_eq!(kind(connection.write(b"lost", 0)), io::ErrorKind::TimedOut);
         connection.write(b"hello", LONG).unwrap();
         connection.write(b"", LONG).unwrap();
@@ -830,7 +827,7 @@ mod tests {
         assert_eq!(tag(refused), IOErrTag::ConnectionRefused);
 
         // A real socket timeout, as the OS reported it, and both spellings.
-        let (mut connection, _peer) = pair();
+        let (connection, _peer) = pair();
         let stalled = connection.read_up_to(1, SHORT).unwrap_err();
         assert_eq!(tag(stalled), IOErrTag::TimedOut);
         assert_eq!(tag(io::ErrorKind::WouldBlock.into()), IOErrTag::TimedOut);
@@ -915,9 +912,9 @@ mod tests {
             stream.write_all(&line).unwrap();
             stream.flush().unwrap();
         });
-        let mut connection = connect_tls("localhost".to_string(), port, LONG, &pem()).unwrap();
+        let connection = connect_tls("localhost".to_string(), port, LONG, &pem()).unwrap();
         connection.write(b"hello\n", LONG).unwrap();
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"you said hello");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"you said hello");
         server.join().unwrap();
     }
 
@@ -1071,10 +1068,10 @@ mod tests {
 
     #[test]
     fn tls_timed_out_reads_consume_nothing() {
-        let (mut connection, mut peer) = tls_pair();
+        let (connection, mut peer) = tls_pair();
         peer.write_all(b"par").unwrap();
         peer.flush().unwrap();
-        time_out_until_buffered(&mut connection, b"par");
+        time_out_until_buffered(&connection, b"par");
 
         assert_eq!(
             until_kind(connection.read_until(b'|', NO_LIMIT, SHORT)),
@@ -1089,7 +1086,7 @@ mod tests {
 
         peer.write_all(b"tial\r\nnext").unwrap();
         peer.flush().unwrap();
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"partial");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"partial");
         while connection.available() != b"next" {
             assert_eq!(
                 kind(connection.read_exactly(10, SHORT)),
@@ -1114,7 +1111,7 @@ mod tests {
             let mut byte = [0];
             let _ = stream.read(&mut byte);
         });
-        let mut connection = connect_tls("localhost".to_string(), port, LONG, &pem()).unwrap();
+        let connection = connect_tls("localhost".to_string(), port, LONG, &pem()).unwrap();
         assert_eq!(
             connection
                 .read_line(NO_LIMIT, 2_000_000_000)
@@ -1134,10 +1131,10 @@ mod tests {
                 crate::signals::set_test_pending(false);
             }
         }
-        let (mut connection, mut peer) = tls_pair();
+        let (connection, mut peer) = tls_pair();
         peer.write_all(b"prefix").unwrap();
         peer.flush().unwrap();
-        time_out_until_buffered(&mut connection, b"prefix");
+        time_out_until_buffered(&connection, b"prefix");
         let reset = Reset;
         crate::signals::set_test_pending(true);
         assert_eq!(
@@ -1157,35 +1154,35 @@ mod tests {
 
         peer.write_all(b" tail\n").unwrap();
         peer.flush().unwrap();
-        assert_eq!(line(&mut connection, NO_LIMIT).unwrap(), b"prefix tail");
+        assert_eq!(line(&connection, NO_LIMIT).unwrap(), b"prefix tail");
     }
 
     #[test]
     fn tls_line_limit_applies() {
-        let (mut connection, mut peer) = tls_pair();
+        let (connection, mut peer) = tls_pair();
         peer.write_all(b"too long\nok\n").unwrap();
         peer.flush().unwrap();
         assert!(matches!(
             connection.read_line(4, LONG),
             Err(ReadUntilError::LimitExceeded)
         ));
-        assert_eq!(line(&mut connection, 4).unwrap(), b"ok");
+        assert_eq!(line(&connection, 4).unwrap(), b"ok");
     }
 
     #[test]
     fn tls_end_of_input_requires_close_notify() {
         // A clean close: the data, then the end, as often as it is asked for.
-        let (mut connection, mut peer) = tls_pair();
+        let (connection, mut peer) = tls_pair();
         peer.write_all(b"bye").unwrap();
         peer.conn.send_close_notify();
         peer.flush().unwrap();
         drop(peer);
         assert_eq!(connection.read_up_to(8, LONG).unwrap().unwrap(), b"bye");
         assert_eq!(connection.read_up_to(8, LONG).unwrap(), None);
-        assert_eq!(line(&mut connection, NO_LIMIT), None);
+        assert_eq!(line(&connection, NO_LIMIT), None);
 
         // The TCP connection ends without close_notify: the data may have been cut off.
-        let (mut connection, mut peer) = tls_pair();
+        let (connection, mut peer) = tls_pair();
         peer.write_all(b"cut").unwrap();
         peer.flush().unwrap();
         peer.sock.shutdown(Shutdown::Write).unwrap();
@@ -1202,7 +1199,7 @@ mod tests {
 
     #[test]
     fn dropping_a_tls_connection_sends_close_notify() {
-        let (mut connection, mut peer) = tls_pair();
+        let (connection, mut peer) = tls_pair();
         // Take the server's session tickets, so closing does not reset the connection.
         assert_eq!(
             kind(connection.read_up_to(1, SHORT)),

@@ -1,5 +1,5 @@
 //! Deadline-aware listeners using a host-thread reactor.
-use crate::socket::ListeningSocket;
+use crate::socket::{ListenerError, ListeningSocket};
 use crate::tcp::Deadline;
 use crate::{resources, roc_host, roc_platform_abi::*};
 use std::{
@@ -9,23 +9,10 @@ use std::{
     task::{Context, Poll},
 };
 
-pub(crate) struct Listener {
-    socket: Option<ListeningSocket>,
-}
+/// The value behind a `Resource.TcpListener` handle.
+pub(crate) struct Listener(ListeningSocket);
 
-/// Why a listener operation produced no value.
-#[derive(Debug)]
-enum ListenerError {
-    /// `Tcp.Listener.close!` already released the socket.
-    Closed,
-    Io(io::Error),
-}
-
-impl From<io::Error> for ListenerError {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
-    }
-}
+const _: () = crate::resources::shared::<Listener>();
 
 fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
     let deadline = Deadline::after_nanos(timeout_nanos)?;
@@ -45,9 +32,7 @@ fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
             #[cfg(windows)]
             exclusive_address(&socket)?;
             socket.bind(&address.into())?;
-            Ok(Listener {
-                socket: Some(ListeningSocket::new(socket)?),
-            })
+            ListeningSocket::new(socket).map(Listener)
         })();
         match result {
             Ok(listener) => return Ok(listener),
@@ -64,8 +49,7 @@ pub(crate) fn bind(
     port: u16,
     timeout_nanos: u64,
 ) -> io::Result<std::net::TcpListener> {
-    let socket = listen(host, port, timeout_nanos)?.socket;
-    Ok(socket.expect("just bound").into_inner().into())
+    Ok(listen(host, port, timeout_nanos)?.0.into_inner().into())
 }
 
 #[cfg(windows)]
@@ -92,28 +76,26 @@ fn exclusive_address(socket: &socket2::Socket) -> io::Result<()> {
 }
 
 impl Listener {
-    fn socket(&mut self) -> Result<&mut ListeningSocket, ListenerError> {
-        self.socket.as_mut().ok_or(ListenerError::Closed)
+    fn port(&self) -> Result<u16, ListenerError> {
+        let address = self.0.local_addr()?.as_socket();
+        let address = address.ok_or_else(|| io::Error::other("listener has no IP address"))?;
+        Ok(address.port())
     }
 
     /// Wait for a connection: for `Some(nanos)`, or indefinitely for `None`.
     /// The wait bounds this call only; the accepted socket has no timeout of
     /// its own until a read or write sets one.
-    fn accept(&mut self, wait_nanos: Option<u64>) -> Result<TcpStream, ListenerError> {
-        let socket = self.socket()?;
-        Ok(socket.accept(Deadline::for_wait(wait_nanos)?)?.into())
+    fn accept(&self, wait_nanos: Option<u64>) -> Result<TcpStream, ListenerError> {
+        Ok(self.0.accept(wait_nanos)?.into())
     }
 
-    pub(crate) fn close(&mut self) {
-        self.socket.take();
+    pub(crate) fn close(&self) {
+        self.0.close();
     }
 
     /// Ready when `accept` would not wait, which includes a closed listener.
-    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        match &mut self.socket {
-            Some(socket) => socket.poll_ready(cx),
-            None => Poll::Ready(()),
-        }
+    pub(crate) fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.0.poll_ready(cx)
     }
 }
 
@@ -162,15 +144,8 @@ pub extern "C" fn hosted_tcp_listen(
 #[no_mangle]
 pub extern "C" fn hosted_tcp_local_port(handle: *mut u64) -> HostTcpLocalPortResult {
     let host = roc_host();
-    let listener = unsafe { resources::resource_mut::<Listener>(handle) };
-    let port = listener.socket().and_then(|socket| {
-        Ok(socket
-            .local_addr()?
-            .as_socket()
-            .ok_or_else(|| io::Error::other("listener has no IP address"))?
-            .port())
-    });
-    let result = match port {
+    let listener = unsafe { resources::resource_ref::<Listener>(handle) };
+    let result = match listener.port() {
         Ok(port) => HostTcpLocalPortResult {
             tag: HostTcpLocalPortResultTag::Ok,
             payload: HostTcpLocalPortResultPayload {
@@ -198,7 +173,7 @@ pub extern "C" fn hosted_tcp_accept(
         AfterOrNoTimeoutTag::After => Some(unsafe { *wait.payload.after }),
         AfterOrNoTimeoutTag::NoTimeout => None,
     };
-    let listener = unsafe { resources::resource_mut::<Listener>(handle) };
+    let listener = unsafe { resources::resource_ref::<Listener>(handle) };
     let connection = listener.accept(wait_nanos).and_then(|stream| {
         crate::tcp::connection_result(Ok(stream), host).map_err(ListenerError::Io)
     });
@@ -223,7 +198,7 @@ pub extern "C" fn hosted_tcp_accept(
 #[no_mangle]
 pub extern "C" fn hosted_tcp_listener_close(handle: *mut u64) -> HostTcpListenerCloseResult {
     let host = roc_host();
-    let listener = unsafe { resources::resource_mut::<Listener>(handle) };
+    let listener = unsafe { resources::resource_ref::<Listener>(handle) };
     listener.close();
     resources::release(handle, host);
     HostTcpListenerCloseResult {
@@ -236,10 +211,29 @@ pub extern "C" fn hosted_tcp_listener_close(handle: *mut u64) -> HostTcpListener
 pub(crate) mod testing {
     use super::*;
 
+    /// Whether the address can be bound again. A process that another test
+    /// starts holds copies of our sockets for the moment before it runs its
+    /// program, so one failure says nothing.
+    pub(crate) fn becomes_free(address: std::net::SocketAddr) -> bool {
+        (0..500).any(|_| {
+            let free = listen(address.ip().to_string(), address.port(), 10_000_000_000).is_ok();
+            if !free {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            free
+        })
+    }
+
+    impl Listener {
+        pub(crate) fn into_inner(self) -> ListeningSocket {
+            self.0
+        }
+    }
+
     pub(crate) fn listen_on_loopback() -> (Listener, std::net::SocketAddr) {
-        let mut listener = listen("127.0.0.1".into(), 0, 10_000_000_000).unwrap();
-        let address = listener.socket().unwrap().local_addr().unwrap();
-        (listener, address.as_socket().unwrap())
+        let listener = listen("127.0.0.1".into(), 0, 10_000_000_000).unwrap();
+        let address = listener.0.local_addr().unwrap().as_socket().unwrap();
+        (listener, address)
     }
 }
 
@@ -258,14 +252,8 @@ mod tests {
 
     #[test]
     fn reserved_port_accept_deadline_and_close() {
-        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
-        let address = listener
-            .socket()
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .as_socket()
-            .unwrap();
+        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let address = listener.0.local_addr().unwrap().as_socket().unwrap();
         assert_ne!(address.port(), 0);
         assert!(TcpListener::bind(address).is_err());
         assert!(timed_out(listener.accept(Some(SHORT))));
@@ -287,7 +275,7 @@ mod tests {
             Err(ListenerError::Closed)
         ));
         assert!(matches!(listener.accept(None), Err(ListenerError::Closed)));
-        assert!(matches!(listener.socket(), Err(ListenerError::Closed)));
+        assert!(matches!(listener.port(), Err(ListenerError::Closed)));
     }
 
     #[cfg(unix)]
@@ -295,14 +283,8 @@ mod tests {
     fn can_listen_again_while_previous_connection_is_in_time_wait() {
         use std::{io::Read, net::Shutdown};
 
-        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
-        let address = listener
-            .socket()
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .as_socket()
-            .unwrap();
+        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let address = listener.0.local_addr().unwrap().as_socket().unwrap();
         let mut client = TcpStream::connect(address).unwrap();
         let mut server = listener.accept(Some(LONG)).unwrap();
         server.set_nonblocking(false).unwrap();
@@ -318,20 +300,13 @@ mod tests {
         assert_eq!(server.read(&mut byte).unwrap(), 0);
         drop((server, client, listener));
 
-        listen("127.0.0.1".into(), address.port(), LONG)
-            .expect("could not restart listener with a connection in TIME_WAIT");
+        assert!(testing::becomes_free(address));
     }
 
     #[test]
     fn accept_without_a_timeout_waits_for_a_client() {
-        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
-        let address = listener
-            .socket()
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .as_socket()
-            .unwrap();
+        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let address = listener.0.local_addr().unwrap().as_socket().unwrap();
         let client = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));
             TcpStream::connect(address).unwrap()
@@ -349,15 +324,8 @@ mod tests {
             listen("127.0.0.1".into(), 0, 0).err().unwrap().kind(),
             io::ErrorKind::TimedOut
         );
-        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
-        let port = listener
-            .socket()
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .as_socket()
-            .unwrap()
-            .port();
+        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let port = listener.0.local_addr().unwrap().as_socket().unwrap().port();
         let Err(in_use) = listen("127.0.0.1".into(), port, LONG) else {
             panic!("a bound port was bound again");
         };
@@ -376,19 +344,13 @@ mod tests {
     #[test]
     fn final_arc_release_releases_port() {
         let host = resources::make_host();
-        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
-        let address = listener
-            .socket()
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .as_socket()
-            .unwrap();
+        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let address = listener.0.local_addr().unwrap().as_socket().unwrap();
         let handle = resources::box_resource(listener, &host).unwrap();
         unsafe { incref_box(handle.cast(), 1) };
         resources::release(handle, &host);
         assert!(TcpListener::bind(address).is_err());
         resources::release(handle, &host);
-        assert!(TcpListener::bind(address).is_ok());
+        assert!(testing::becomes_free(address));
     }
 }
