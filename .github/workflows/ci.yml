@@ -268,4 +268,4 @@ jobs:
 
       - name: Stop a real systemd service and verify application cleanup
         if: matrix.target == 'x64musl' || matrix.target == 'arm64musl'
-        run: sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/${{ matrix.target }}/signal-cleanup
+        run: sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/${{ matrix.target }}/tests-signal-cleanup

@@ -140,7 +140,7 @@ On Linux, pass `--valgrind` with Valgrind 3.28 or newer to run native artifacts 
 ./scripts/test.py --operation run --target x64musl --artifact-dir dist/example-binaries --valgrind
 ```
 
-CI also checks OS witness boundaries (`python3 scripts/test_system_api.py`). Full CI adds focused checks for musl allocator syscall churn on Linux (`python3 scripts/test_musl_allocator.py`, requiring `strace`), and real systemd stop cleanup on Linux musl targets (`sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/<target>/signal-cleanup`).
+CI also checks OS witness boundaries (`python3 scripts/test_system_api.py`). Full CI adds focused checks for musl allocator syscall churn on Linux (`python3 scripts/test_musl_allocator.py`, requiring `strace`), and real systemd stop cleanup on Linux musl targets (`sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/<target>/tests-signal-cleanup`).
 
 ### Resource lifetime checks
 
