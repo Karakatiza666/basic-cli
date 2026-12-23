@@ -164,7 +164,7 @@ def rejected_cases() -> list[Rejected]:
             pure_target : {} -> System.Target
             pure_target = |_| System.target!()
             main! = |_| Ok({})
-        """, ("type mismatch", "effectful, but a pure function is expected")),
+        """, ("effectful function annotated as pure",)),
         Rejected("host-is-private", """
             import pf.Host
             main! = |_| Host.signal_catch!([Interrupt])
