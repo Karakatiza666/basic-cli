@@ -56,7 +56,7 @@
           inherit system;
           overlays = [
             roc-overlay.overlays.default
-            # Until roc-overlay records the November 13 nightly.
+            # Until roc-overlay records the nightlies in it.
             (import ./nix/roc-nightly.nix)
             rust-overlay.overlays.default
           ];
