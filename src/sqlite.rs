@@ -257,6 +257,8 @@ struct ActiveStatement {
     number: u64,
     sql: String,
     stmt: *mut ffi::sqlite3_stmt,
+    /// What the next step gives, where `column_names` has already made it.
+    ahead: Option<Result<bool, StepError>>,
 }
 
 struct State {
@@ -532,8 +534,15 @@ impl State {
             // Do not keep the caller's values alive in an idle statement.
             ffi::sqlite3_clear_bindings(stmt);
         }
-        if let Some(index) = self.uncached.iter().position(|cached| *cached == stmt) {
+        // `column_names` cannot find out whether the columns of one that writes
+        // are still those of the schema.
+        let may_be_stale =
+            unsafe { ffi::sqlite3_column_count(stmt) > 0 && ffi::sqlite3_stmt_readonly(stmt) == 0 };
+        let uncached = self.uncached.iter().position(|cached| *cached == stmt);
+        if let Some(index) = uncached {
             self.uncached.swap_remove(index);
+        }
+        if uncached.is_some() || may_be_stale {
             unsafe { ffi::sqlite3_finalize(stmt) };
             return;
         }
@@ -668,14 +677,30 @@ impl State {
                 number,
                 sql: sql.to_owned(),
                 stmt,
+                ahead: None,
             });
         }
         Ok(number)
     }
 
-    fn active(&self, number: u64) -> Option<*mut ffi::sqlite3_stmt> {
-        let mut active = self.active.iter();
-        active.find(|a| a.number == number).map(|a| a.stmt)
+    fn active(&mut self, number: u64) -> Option<&mut ActiveStatement> {
+        self.active.iter_mut().find(|a| a.number == number)
+    }
+
+    /// Whether `stmt` has another row, which it is then at.
+    fn step(&self, stmt: *mut ffi::sqlite3_stmt) -> Result<bool, StepError> {
+        if self.callbacks.begin().is_err() {
+            return Err(StepError::Interrupted);
+        }
+        match unsafe { ffi::sqlite3_step(stmt) } {
+            ffi::SQLITE_ROW => Ok(true),
+            ffi::SQLITE_DONE => Ok(false),
+            code => Err(match self.problem(code) {
+                Problem::Interrupted => StepError::Interrupted,
+                Problem::Failed(failure) => StepError::Failed(failure),
+                _ => unreachable!(),
+            }),
+        }
     }
 
     /// Give the statement of a cursor back to the cache, unless it has gone there
@@ -870,14 +895,25 @@ pub(crate) struct Row<'a> {
 
 impl Cursor {
     /// The names of the result columns; none when the text held no statement.
+    ///
+    /// The first step finds out whether the schema has changed since the
+    /// statement was prepared, and prepares it again, which can give `SELECT *`
+    /// other columns. So that step is made here, unless it would write: the caller
+    /// may not want these columns.
     pub(crate) fn column_names(&self) -> Vec<String> {
-        let Ok(state) = self.connection.enter() else {
+        let Ok(mut state) = self.connection.enter() else {
             return Vec::new();
         };
-        let Some(stmt) = state.active(self.number) else {
+        let Some(active) = state.active(self.number) else {
             return Vec::new();
         };
-        let count = unsafe { ffi::sqlite3_column_count(stmt) }.max(0);
+        let (stmt, stepped) = (active.stmt, active.ahead.is_some());
+        let count = |stmt| unsafe { ffi::sqlite3_column_count(stmt) }.max(0);
+        if !stepped && count(stmt) > 0 && unsafe { ffi::sqlite3_stmt_readonly(stmt) } != 0 {
+            let ahead = state.step(stmt);
+            state.active(self.number).expect("it was there").ahead = Some(ahead);
+        }
+        let count = count(stmt);
         (0..count)
             .map(|index| unsafe {
                 let name = ffi::sqlite3_column_name(stmt, index);
@@ -897,30 +933,18 @@ impl Cursor {
         if state.raw.is_null() {
             return Err(StepError::Closed);
         }
-        let Some(stmt) = state.active(self.number) else {
+        let Some(active) = state.active(self.number) else {
             return Ok(None);
         };
-        if let Err(Problem::Interrupted) = state.callbacks.begin() {
-            state.finish(self.number);
-            return Err(StepError::Interrupted);
-        }
-        match unsafe { ffi::sqlite3_step(stmt) } {
-            ffi::SQLITE_ROW => Ok(Some(Row {
+        let (stmt, ahead) = (active.stmt, active.ahead.take());
+        match ahead.unwrap_or_else(|| state.step(stmt)) {
+            Ok(true) => Ok(Some(Row {
                 _state: state,
                 stmt,
             })),
-            ffi::SQLITE_DONE => {
+            ended => {
                 state.finish(self.number);
-                Ok(None)
-            }
-            code => {
-                let problem = state.problem(code);
-                state.finish(self.number);
-                match problem {
-                    Problem::Interrupted => Err(StepError::Interrupted),
-                    Problem::Failed(failure) => Err(StepError::Failed(failure)),
-                    _ => unreachable!(),
-                }
+                ended.map(|_| None)
             }
         }
     }
@@ -1012,8 +1036,12 @@ fn sqlite_path_bytes(path: &NativePath) -> Result<Vec<u8>, &'static str> {
 }
 
 fn sqlite_path(path: &NativePath) -> Result<CString, Failure> {
-    let bytes =
+    let mut bytes =
         sqlite_path_bytes(path).map_err(|message| Failure::new(ffi::SQLITE_CANTOPEN, message))?;
+    // The bundled SQLite takes this for a URI, which can name another file.
+    if bytes.starts_with(b"file:") {
+        bytes.splice(..0, *b"./");
+    }
     CString::new(bytes)
         .map_err(|_| Failure::new(ffi::SQLITE_CANTOPEN, "database path contains a NUL byte"))
 }
@@ -1513,6 +1541,43 @@ mod tests {
         assert_eq!(unsafe { busy(state.callbacks_context(), 0) }, 0);
         assert!(state.callbacks.cancelled.get());
         crate::signals::set_test_pending(false);
+    }
+
+    #[test]
+    fn the_columns_of_a_cached_query_follow_the_schema() {
+        let directory = TempDir::new("columns");
+        let path = directory.file("database.sqlite");
+        let connection = open(&path, Mode::ReadWriteCreate);
+        let other = open(&path, Mode::ReadWrite);
+        connection
+            .execute_script("CREATE TABLE t (a, b); INSERT INTO t VALUES (1, 2);")
+            .unwrap();
+        let row = |sql: &str| {
+            let cursor = connection.query(sql, &[]).unwrap();
+            let names = cursor.column_names();
+            (names, next_row(&cursor).unwrap().unwrap())
+        };
+        let expect = |names: &[&str], values: &[i64]| {
+            let names: Vec<_> = names.iter().map(|name| name.to_string()).collect();
+            let values: Vec<_> = values.iter().copied().map(Owned::Integer).collect();
+            (names, values)
+        };
+        let select = "SELECT * FROM t";
+        assert_eq!(row(select), expect(&["a", "b"], &[1, 2]));
+        connection
+            .execute("ALTER TABLE t ADD COLUMN c DEFAULT 3", &[])
+            .unwrap();
+        assert_eq!(row(select), expect(&["a", "b", "c"], &[1, 2, 3]));
+        // Also when another connection does it.
+        other.execute("ALTER TABLE t DROP COLUMN a", &[]).unwrap();
+        assert_eq!(row(select), expect(&["b", "c"], &[2, 3]));
+
+        let insert = "INSERT INTO t DEFAULT VALUES RETURNING *";
+        assert_eq!(row(insert).0, ["b", "c"]);
+        connection
+            .execute("ALTER TABLE t RENAME COLUMN b TO x", &[])
+            .unwrap();
+        assert_eq!(row(insert).0, ["x", "c"]);
     }
 
     static NEXT_TEMP_DIR: AtomicUsize = AtomicUsize::new(0);
@@ -2361,6 +2426,23 @@ mod tests {
             let counted = Ok(Some(vec![Owned::Integer(1_000_000)]));
             assert_eq!(other.join().unwrap(), counted);
         });
+    }
+
+    #[test]
+    fn a_path_is_never_a_uri() {
+        let host = crate::resources::make_host();
+        let path = NativePath {
+            payload: UnixBytesOrUtf8OrWindowsU16sPayload {
+                utf8: ManuallyDrop::new(RocStr::from_str("file:gone?mode=memory", &host)),
+            },
+            tag: NativePathTag::Utf8,
+        };
+        let native = sqlite_path(&path).unwrap();
+        unsafe { path.decref(&host) };
+        // As a URI it would name a database in memory.
+        let opened = Connection::open(&native, Mode::ReadWrite, WAIT);
+        let failure = opened.err().unwrap();
+        assert_eq!(failure.extended_code & 0xff, ffi::SQLITE_CANTOPEN);
     }
 
     #[test]

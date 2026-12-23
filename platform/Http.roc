@@ -345,7 +345,9 @@ Http :: [].{
 		status : StreamingResponse -> U16
 		status = |response| response.status
 
-		## The response headers, in the order they arrived.
+		## The response headers, in the order they arrived, except that those with
+		## the same name are together. Names are in lowercase. A value that is not
+		## valid UTF-8 is given as an empty one.
 		headers : StreamingResponse -> List(Header.Header)
 		headers = |response| response.headers
 
