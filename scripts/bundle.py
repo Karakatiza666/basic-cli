@@ -43,34 +43,7 @@ def main() -> None:
         action="store_true",
         help="create empty placeholders for unbuilt target inputs (local test bundles only)",
     )
-    parser.add_argument(
-        "--omit-targets", default="", metavar="TARGET,...",
-        help="leave these targets out of the bundle, and out of its main.roc",
-    )
     args, roc_args = parser.parse_known_args()
-
-    main_roc = PLATFORM_DIR / "main.roc"
-    original = main_roc.read_bytes()
-    try:
-        if args.omit_targets:
-            main_roc.write_bytes(without_targets(original, args.omit_targets.split(",")))
-        bundle_with_stubs(args, roc_args)
-    finally:
-        if args.omit_targets:
-            main_roc.write_bytes(original)
-
-
-def without_targets(source: bytes, targets: list[str]) -> bytes:
-    for target in targets:
-        source, count = re.subn(
-            rb"^[ \t]*" + re.escape(target.encode()) + rb":[ \t]*\{[ \t]*inputs:.*\n", b"", source, flags=re.MULTILINE
-        )
-        if count != 1:
-            raise SystemExit(f"platform/main.roc: cannot omit target {target!r}")
-    return source
-
-
-def bundle_with_stubs(args: argparse.Namespace, roc_args: list[str]) -> None:
 
     # `roc bundle` requires every declared target input to exist. Test bundles
     # only need the native host, so other targets get temporary empty files.
@@ -96,7 +69,6 @@ def bundle(args: argparse.Namespace, roc_args: list[str]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     output_dir = output_dir.resolve()
 
-    omitted = args.omit_targets.split(",")
     # `roc bundle` treats the first file as the platform entry point.
     roc_files = sorted(
         PLATFORM_DIR.glob("*.roc"), key=lambda path: (path.name != "main.roc", path.name)
@@ -105,7 +77,6 @@ def bundle(args: argparse.Namespace, roc_args: list[str]) -> None:
         path
         for path in (PLATFORM_DIR / "targets").rglob("*")
         if path.is_file() and path.suffix.lower() in LIBRARY_EXTENSIONS
-        and path.relative_to(PLATFORM_DIR / "targets").parts[0] not in omitted
     )
     declared = declared_target_inputs()
     if not args.stub_missing_targets:
@@ -119,8 +90,6 @@ def bundle(args: argparse.Namespace, roc_args: list[str]) -> None:
     )
     metadata_files = [] if stubbed_windows else windows_runtime.validate(windows_dir)
     for target in linker_inputs.INVENTORY:
-        if target in omitted:
-            continue
         directory = PLATFORM_DIR / "targets" / target
         host = directory / ("host.lib" if target == "x64win" else "libhost.a")
         if host.is_file() and host.stat().st_size and (directory / "LINKER_INPUTS.json").is_file():
