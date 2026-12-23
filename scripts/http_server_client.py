@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Run an HTTP server program and play its clients.
+
+scripts/test.py runs `http_server_client.py SCENARIO PROGRAM [ARGS...]` for a
+case with a "client". This script starts the program, waits for the address it
+prints, checks its answers, stops it with SIGINT, and passes on its output and
+exit code. A failed check exits with 1 and says what was wrong.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Iterator
+
+# Well above any expected wait (also under Valgrind) and well below the
+# server's 30 second client timeout.
+SOON = 15.0
+BIG_BYTES = 512 * 1024 * 1024
+# The largest resident size a server that streams `BIG_BYTES` may reach.
+MAX_RESIDENT_KIB = 128 * 1024
+
+
+class Response:
+    def __init__(self, stream: socket.socket, method: str = "GET") -> None:
+        self.reader = stream.makefile("rb")
+        self.status_line = self.reader.readline().decode("latin-1").strip()
+        self.status = int(self.status_line.split(" ")[1]) if self.status_line else 0
+        self.headers: dict[str, str] = {}
+        while (line := self.reader.readline()) not in (b"\r\n", b""):
+            name, value = line.decode("latin-1").split(":", 1)
+            self.headers[name.lower()] = value.strip()
+        self.length = int(self.headers.get("content-length", 0))
+        self.unread = 0 if method == "HEAD" or self.status == 304 else self.length
+
+    def body(self) -> bytes:
+        body = self.reader.read(self.unread)
+        check(len(body), self.unread, "body length")
+        return body
+
+
+class Server:
+    def __init__(self, process: subprocess.Popen[bytes], port: int) -> None:
+        self.process = process
+        self.port = port
+
+    def connect(self) -> socket.socket:
+        return socket.create_connection(("127.0.0.1", self.port), timeout=SOON)
+
+    def send(self, target: str, *, method: str = "GET", body: bytes = b"",
+             headers: str = "", stream: socket.socket | None = None) -> socket.socket:
+        """Send the target exactly as given: a library would tidy it up."""
+        stream = stream or self.connect()
+        length = f"Content-Length: {len(body)}\r\n" if body else ""
+        head = f"{method} {target} HTTP/1.1\r\nHost: test\r\n{headers}{length}\r\n"
+        stream.sendall(head.encode("utf-8") + body)
+        return stream
+
+    def fetch(self, target: str, *, method: str = "GET", body: bytes = b"",
+              headers: str = "") -> tuple[Response, bytes]:
+        with self.send(target, method=method, body=body, headers=headers) as stream:
+            response = Response(stream, method)
+            return response, response.body()
+
+
+def check(actual: object, expected: object, what: str) -> None:
+    if actual != expected:
+        raise AssertionError(f"{what}: expected {expected!r}, got {actual!r}")
+
+
+def quickly(what: str, action: Callable[[], object], limit: float = SOON / 3) -> None:
+    started = time.monotonic()
+    action()
+    elapsed = time.monotonic() - started
+    if elapsed > limit:
+        raise AssertionError(f"{what} took {elapsed:.1f}s")
+
+
+def check_replies(server: Server) -> None:
+    response, body = server.fetch("/api/echo?a=1&b=%C3%A9+x", method="POST", body=b"hi",
+                                  headers="User-Agent: test\r\n")
+    check(response.status, 200, "echo status")
+    check(response.headers["content-type"], "application/json", "echo type")
+    check(json.loads(body), {
+        "method": "POST", "uri": "/api/echo?a=1&b=%C3%A9+x", "query": ["a=1", "b=\u00e9 x"],
+        "agent": "test", "body": "hi",
+    }, "echo")
+    # Another spelling of a guarded path reaches the same branch.
+    check(server.fetch("/%61pi/%65cho")[0].headers["content-type"], "application/json",
+          "escaped path")
+
+    response, body = server.fetch("/api/html")
+    check((response.status, body), (201, b"<p>made</p>"), "html")
+    check(response.headers["x-extra"], "yes", "added header")
+    check(server.fetch("/api/bytes")[1], b"\x00\xff\x80", "binary body")
+    response, body = server.fetch("/api/html", method="HEAD")
+    check((response.length, body), (11, b""), "HEAD of a handler's response")
+
+    for target in ("/api/fail", "/api/bad-header", "/api/bad-status"):
+        response, body = server.fetch(target)
+        check((response.status, body), (500, b"500 Internal Server Error\n"), target)
+        check("set-cookie" in response.headers, False, "injected header")
+
+    check(server.fetch("/api/echo", method="POST", body=b"x" * 1001)[0].status, 413, "large body")
+
+    # One connection carries several requests.
+    with server.connect() as stream:
+        for _ in range(3):
+            check(Response(server.send("/api/html", stream=stream)).body(), b"<p>made</p>",
+                  "kept-alive connection")
+
+
+def check_files(server: Server, directory: Path) -> None:
+    check(server.fetch("/")[1], b"home", "index")
+    response, _ = server.fetch("/docs")
+    check((response.status, response.headers["location"]), (301, "/docs/"), "directory redirect")
+    check(server.fetch("/docs/")[1], b"docs", "directory index")
+    check(server.fetch("/empty/")[0].status, 404, "directory without an index")
+    check(server.fetch("/caf%C3%A9.txt")[1], b"accent", "non-ASCII name")
+
+    response, body = server.fetch("/index.html", method="HEAD")
+    check((response.status, response.length, body), (200, 4, b""), "HEAD of a file")
+    check(response.headers["content-type"], "text/html; charset=utf-8", "file type")
+    etag = response.headers["etag"]
+    check(server.fetch("/index.html", headers=f"If-None-Match: {etag}\r\n")[0].status, 304,
+          "unchanged file")
+    response, body = server.fetch("/index.html", headers="Range: bytes=1-2\r\n")
+    check((response.status, body), (206, b"om"), "range")
+    response, _ = server.fetch("/index.html", method="POST", body=b"x")
+    check((response.status, response.headers["allow"]), (405, "GET, HEAD"), "POST to a file")
+
+    # `secret.txt` is next to the served directory.
+    absolute = (directory.parent / "secret.txt").as_posix()
+    for target in (
+        "/../secret.txt", "/docs/../../secret.txt", "/%2e%2e/secret.txt", "/%2E%2E%2Fsecret.txt",
+        "/..%2fsecret.txt", "/..%5csecret.txt", "/..\\secret.txt", "/%252e%252e/secret.txt",
+        f"/{absolute}", f"//{absolute}", "/index.html%00", "/.env", "/%2eenv", "/link.txt",
+        "/linked/secret.txt",
+    ):
+        response, body = server.fetch(target)
+        check((response.status, body), (404, b"404 Not Found\n"), target)
+
+
+def check_concurrency(server: Server) -> None:
+    """Idle, slow, and stalled clients, all left open while others are served."""
+    with Streams() as streams:
+        for _ in range(100):
+            streams.keep(server.connect())
+        half_head = streams.keep(server.connect())
+        half_head.sendall(b"GET / HTTP/1.1\r\nHost:")
+        half_body = streams.keep(server.connect())
+        half_body.sendall(b"POST /api/echo HTTP/1.1\r\nHost: test\r\nContent-Length: 4\r\n\r\nha")
+        stalled = Response(streams.keep(server.send("/big")))
+        check(stalled.length, BIG_BYTES, "length of a large file")
+
+        def others() -> None:
+            for _ in range(20):
+                check(server.fetch("/")[1], b"home", "file beside slow clients")
+                check(server.fetch("/api/html")[0].status, 201, "handler beside slow clients")
+        quickly("serving beside slow clients", others)
+
+        # The slow ones were only waiting for the rest of their requests.
+        half_head.sendall(b" test\r\n\r\n")
+        check(Response(half_head).body(), b"home", "a slow head")
+        half_body.sendall(b"lf")
+        check(json.loads(Response(half_body).body())["body"], "half", "a slow body")
+
+        # A busy handler holds up later requests, not responses in progress.
+        sleeping = streams.keep(server.send("/api/sleep"))
+        time.sleep(0.2)
+        check(len(stalled.reader.read(50_000_000)), 50_000_000, "download beside a busy handler")
+        check(has_input(sleeping), False, "handler finished before the download was checked")
+        check(Response(sleeping).body(), b"slept", "the busy handler's reply")
+
+
+def has_input(stream: socket.socket) -> bool:
+    stream.setblocking(False)
+    try:
+        return bool(stream.recv(1, socket.MSG_PEEK))
+    except BlockingIOError:
+        return False
+    finally:
+        stream.settimeout(SOON)
+
+
+class Streams:
+    def __init__(self) -> None:
+        self.streams: list[socket.socket] = []
+
+    def keep(self, stream: socket.socket) -> socket.socket:
+        self.streams.append(stream)
+        return stream
+
+    def __enter__(self) -> "Streams":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        for stream in self.streams:
+            stream.close()
+
+
+def check_large_file(server: Server, *, resident: bool) -> None:
+    with server.send("/big") as stream:
+        response = Response(stream)
+        received = 0
+        while chunk := response.reader.read(min(1 << 20, response.unread - received)):
+            received += len(chunk)
+        check(received, BIG_BYTES, "large download")
+    status = Path(f"/proc/{server.process.pid}/status")
+    if resident and status.exists():
+        peak = int(re.search(r"VmHWM:\s+(\d+)", status.read_text())[1])
+        if peak > MAX_RESIDENT_KIB:
+            raise AssertionError(f"the server used {peak} KiB to send a {BIG_BYTES} byte file")
+
+
+def check_signals(server: Server) -> None:
+    """SIGUSR1 interrupts `serve!`, and the program serves on afterwards."""
+    with server.connect() as stream:
+        check(Response(server.send("/", stream=stream)).body(), b"home", "before the signal")
+        server.process.send_signal(signal.SIGUSR1)
+        time.sleep(0.2)
+        check(Response(server.send("/", stream=stream)).body(), b"home",
+              "the same connection after the signal")
+
+
+def stop(server: Server) -> None:
+    """SIGINT ends the program promptly, whatever its clients are doing."""
+    with server.connect(), server.send("/big") as stalled, server.connect() as idle:
+        check(Response(stalled).status, 200, "a download in progress")
+        check(Response(server.send("/", stream=idle)).body(), b"home", "an idle connection")
+        server.process.send_signal(signal.SIGINT)
+        quickly("stopping", lambda: server.process.wait(SOON))
+    with contextlib.suppress(ConnectionRefusedError):
+        server.connect().close()
+        raise AssertionError("the port is still open")
+
+
+@contextlib.contextmanager
+def served_directory() -> Iterator[Path]:
+    with tempfile.TemporaryDirectory(prefix="basic-cli-http-") as temporary:
+        root = Path(temporary).resolve()
+        directory = root / "public"
+        for name in ("docs", "empty"):
+            (directory / name).mkdir(parents=True)
+        (root / "secret.txt").write_text("secret")
+        (directory / ".env").write_text("secret")
+        (directory / "index.html").write_text("home")
+        (directory / "docs" / "index.html").write_text("docs")
+        (directory / "caf\u00e9.txt").write_text("accent")
+        (directory / "link.txt").symlink_to("../secret.txt")
+        (directory / "linked").symlink_to("..")
+        with (directory / "big").open("wb") as big:
+            big.truncate(BIG_BYTES)
+        yield directory
+
+
+@contextlib.contextmanager
+def running(command: list[str]) -> Iterator[Server]:
+    process = subprocess.Popen(command, stdout=subprocess.PIPE)
+    lines: list[bytes] = []
+    port: list[int] = []
+    ready = threading.Event()
+
+    def relay() -> None:
+        for line in process.stdout:
+            lines.append(line)
+            if match := re.search(rb"http://127\.0\.0\.1:(\d+)/", line):
+                port.append(int(match[1]))
+                ready.set()
+        ready.set()
+
+    relaying = threading.Thread(target=relay)
+    relaying.start()
+    try:
+        ready.wait(SOON)
+        if not port:
+            raise AssertionError("the program did not print its address")
+        yield Server(process, port[0])
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        relaying.join()
+        sys.stdout.buffer.write(b"".join(lines))
+        sys.stdout.flush()
+
+
+def main() -> int:
+    scenario, *command = sys.argv[1:]
+    if scenario == "everything":
+        with served_directory() as directory, running([*command, str(directory)]) as server:
+            check_replies(server)
+            check_files(server, directory)
+            check_concurrency(server)
+            check_large_file(server, resident=os.path.basename(command[0]) != "valgrind")
+            check_signals(server)
+            stop(server)
+    elif scenario == "file-server-example":
+        with served_directory() as directory, running([*command, str(directory)]) as server:
+            check_files(server, directory)
+            server.process.send_signal(signal.SIGINT)
+            server.process.wait(SOON)
+    elif scenario == "http-server-example":
+        with running(command) as server:
+            for target, kind in (("/", "text/html"), ("/style.css", "text/css"),
+                                 ("/app.js", "text/javascript")):
+                response, _ = server.fetch(target)
+                check(response.headers["content-type"], f"{kind}; charset=utf-8", target)
+            _, body = server.fetch("/api/greet?name=a%26b")
+            check(json.loads(body), {"greeting": "Hello, a&b!"}, "greeting")
+            check(server.fetch("/api/shout", method="POST", body=b"hey")[1], b"HEY", "shout")
+            check(server.fetch("/api/missing")[0].status, 404, "missing API")
+            server.process.send_signal(signal.SIGINT)
+            server.process.wait(SOON)
+    else:
+        raise SystemExit(f"Unknown scenario: {scenario}")
+    code = server.process.returncode
+    # Report death by a signal as a shell does.
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (AssertionError, OSError, subprocess.TimeoutExpired) as error:
+        sys.exit(f"{type(error).__name__}: {error}")

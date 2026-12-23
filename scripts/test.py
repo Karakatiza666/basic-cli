@@ -566,6 +566,10 @@ def run_binary(
     args = [str(binary), *(expand(str(value), source) for value in run_spec.get("args", []))]
     if valgrind:
         args = [*VALGRIND_ARGS, *args]
+    if "client" in run_spec:
+        # The program is a server, which this script starts, uses, and stops.
+        client = [sys.executable, str(ROOT / "scripts" / "http_server_client.py")]
+        args = [*client, str(run_spec["client"]), *args]
     temporary_cwd = tempfile.TemporaryDirectory(prefix="basic-cli-case-") if run_spec.get("temp_cwd") else None
     cwd = Path(temporary_cwd.name) if temporary_cwd else Path(expand(str(run_spec.get("cwd", "{root}")), source))
     if "stdin_hex" in run_spec:
