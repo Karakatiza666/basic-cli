@@ -10,8 +10,6 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 /// cursor to itself.
 pub(crate) struct FileReader(Turn<BufReader<File>>);
 
-const _: () = crate::resources::shared::<FileReader>();
-
 impl FileReader {
     /// A capacity of zero is the default one.
     pub(crate) fn new(file: File, capacity: u64) -> Self {

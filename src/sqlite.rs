@@ -296,12 +296,6 @@ pub(crate) struct SqliteDb(Arc<Connection>);
 /// The value behind a `Resource.SqliteRows` handle.
 pub(crate) struct SqliteRows(Cursor);
 
-const _: fn() = || {
-    fn shared_by_tasks<T: Send + Sync>() {}
-    shared_by_tasks::<SqliteDb>();
-    shared_by_tasks::<SqliteRows>();
-};
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

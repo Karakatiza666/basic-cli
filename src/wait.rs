@@ -9,7 +9,7 @@
 //! resource with the given `Context`. If it also becomes ready at some moment
 //! without a wake of its own, add that moment to `due`.
 use crate::http::{Exchange, StreamingBody};
-use crate::resources::{resource_mut, resource_ref};
+use crate::resources::resource_ref;
 use crate::roc_host;
 use crate::roc_platform_abi::*;
 use crate::socket::Goal;

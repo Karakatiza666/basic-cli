@@ -12,8 +12,6 @@ use std::{
 /// The value behind a `Resource.TcpListener` handle.
 pub(crate) struct Listener(ListeningSocket);
 
-const _: () = crate::resources::shared::<Listener>();
-
 fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
     let deadline = Deadline::after_nanos(timeout_nanos)?;
     let addresses = crate::tcp::resolve_with_deadline(host, port, deadline)?;

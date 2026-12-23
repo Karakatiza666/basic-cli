@@ -681,12 +681,6 @@ struct Limits {
     deadline: Option<Instant>,
 }
 
-const _: fn() = || {
-    fn shared_by_tasks<T: Send + Sync>() {}
-    shared_by_tasks::<Exchange>();
-    shared_by_tasks::<StreamingBody>();
-};
-
 impl Limits {
     /// When a wait for one part has to end that began at `since`.
     fn until(&self, since: Instant) -> Option<Instant> {

@@ -61,8 +61,6 @@ impl std::ops::Deref for Connection {
     }
 }
 
-const _: () = crate::resources::shared::<Connection>();
-
 pub(crate) fn resolve_with_deadline(
     host: String,
     port: u16,

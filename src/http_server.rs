@@ -1907,14 +1907,6 @@ pub extern "C" fn hosted_http_body_end(handle: *mut u64, end: CompleteOrCut) {
     resources::release(handle, roc_host());
 }
 
-// Every thread that runs Roc may use one of these.
-const _: () = {
-    const fn shared<T: Send + Sync>() {}
-    shared::<Server>();
-    shared::<Exchange>();
-    shared::<BodyWriter>();
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;

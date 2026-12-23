@@ -24,8 +24,6 @@ use std::path::Path;
 /// the wait for a turn.
 pub struct FileWriter(Turn<BufWriter<File>>);
 
-const _: () = resources::shared::<FileWriter>();
-
 /// What `File.WriteMode` asks of the file that is opened.
 type WriteMode = AppendOrRequireNewOrTruncate;
 

@@ -256,10 +256,6 @@ pub struct Child {
     shared: Arc<Shared>,
     stdin: Arc<AsyncMutex<Option<tokio::process::ChildStdin>>>,
 }
-const _: () = {
-    const fn shared_by_threads<T: Send + Sync>() {}
-    shared_by_threads::<Child>();
-};
 #[derive(Default)]
 struct Registry {
     /// The program ends: no child starts any more.

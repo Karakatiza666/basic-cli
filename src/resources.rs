@@ -56,13 +56,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A Rust type owned by a Roc handle. Implemented only by `resource_kinds!`,
 /// which keeps the mapping between kinds and types one-to-one: the destructor
-/// run for a slot is chosen by its kind alone.
-pub trait Resource: Sized + 'static {
+/// run for a slot is chosen by its kind alone. Several threads may use one
+/// value, so a type that they cannot share does not compile.
+pub trait Resource: Send + Sync + Sized + 'static {
     const KIND: Kind;
 }
-
-/// Fails to compile for a type that threads cannot share.
-pub(crate) const fn shared<T: Resource + Send + Sync>() {}
 
 macro_rules! resource_kinds {
     ($($(#[$attr:meta])* $name:ident => $ty:ty,)+) => {
@@ -463,12 +461,6 @@ pub unsafe fn resource_ref<'a, T: Resource>(handle: *mut u64) -> &'a T {
     unsafe { &*(handle.read() as *const T) }
 }
 
-/// TODO(threads): remove once every kind has its own locks.
-pub unsafe fn resource_mut<'a, T: Resource>(handle: *mut u64) -> &'a mut T {
-    let _ = unsafe { resource_ref::<T>(handle) };
-    unsafe { &mut *(handle.read() as *mut T) }
-}
-
 /// Drop one reference to a handle, destroying its value if it was the last.
 pub fn release(handle: *mut u64, host: &RocHost) {
     unsafe { decref_box_with(handle.cast(), PAYLOAD_ALIGN, false, None, host) };
@@ -569,12 +561,12 @@ mod tests {
 
     /// Releases another handle from its destructor.
     pub struct Nested {
-        handle: *mut u64,
-        host: RocHost,
+        /// Its address, as threads cannot share a pointer.
+        handle: usize,
     }
     impl Drop for Nested {
         fn drop(&mut self) {
-            release(self.handle, &self.host);
+            release(self.handle as *mut u64, &make_host());
         }
     }
 
@@ -655,8 +647,7 @@ mod tests {
         let (inner, count) = probe::<0>(&host);
         let outer = box_resource(
             Nested {
-                handle: inner,
-                host: make_host(),
+                handle: inner as usize,
             },
             &host,
         )
@@ -784,14 +775,7 @@ mod tests {
         let host = make_host();
         let (a, count) = probe::<0>(&host);
         unsafe { incref_box(a.cast(), 1) };
-        let nested = box_resource(
-            Nested {
-                handle: a,
-                host: make_host(),
-            },
-            &host,
-        )
-        .unwrap();
+        let nested = box_resource(Nested { handle: a as usize }, &host).unwrap();
         let a_location = HEAP.locate(allocation_base(a) as usize).unwrap();
         let nested_location = HEAP.locate(allocation_base(nested) as usize).unwrap();
         assert_eq!(a_location.kind, Kind::TestA as usize);

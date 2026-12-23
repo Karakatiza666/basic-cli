@@ -24,9 +24,6 @@ impl std::ops::Deref for Connection {
 /// The value behind a `Resource.UnixSocketListener` handle.
 pub(crate) struct Listener(ListeningSocket);
 
-const _: () = crate::resources::shared::<Connection>();
-const _: () = crate::resources::shared::<Listener>();
-
 impl Listener {
     /// Ready when `accept` would not wait, which includes a closed listener.
     pub(crate) fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {

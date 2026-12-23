@@ -354,6 +354,26 @@ for! item in conn.lines() {
 }
 ```
 
+## Trusted certificates
+
+The policy for `Tls.Trust`, asked for in [issue 454](https://github.com/roc-lang/basic-cli/issues/454). The code is under "Roots" in `src/tls.rs`.
+
+| | Roots of `System` |
+| --- | --- |
+| `SSL_CERT_FILE` or `SSL_CERT_DIR` is set | Those certificates and no others, on every system. If one of the variables gives no usable certificate, connecting fails with `BadPem`: somebody chose it, so nothing replaces it silently |
+| Linux | The certificate file and directories of the distribution |
+| macOS | `/etc/ssl/cert.pem` |
+| Windows | The `ROOT` store of the user, which includes the machine's, and the bundled roots; without those that Windows distrusts |
+| Linux and macOS without any usable certificate | The bundled roots |
+
+`Bundled` is the Mozilla list that is part of the host. `AddPem` adds to `System`. The roots are read once, at the first connection that needs them.
+
+- **Roots in rustls, not a platform verifier.** The checks and the errors are the same on every system. On Linux there is no system verifier to call, and on macOS it needs frameworks that Roc does not link. The price is that rustls uses only the list of roots: it does not follow other rules of the system, such as revocation, or a limit on what one root may be used for.
+- **Distrust.** On Linux and macOS the bundled roots are used only if there is no usable certificate at all, so a root that was removed from the system's list stays removed. An update of the system changes the list; the bundled one changes only when the app is built with a newer platform.
+- **Windows needs the bundled roots.** It adds most public roots to its store only when its own TLS first needs them, so on a new computer the store alone would refuse ordinary sites. A root in the "Disallowed" store of the user or the machine, or one in `ROOT` that may not be used for servers, is left out of both lists. It is compared by subject and public key. If "Disallowed" cannot be read, connecting fails, because a distrusted root could be used otherwise. Two things are not covered: certificates that Windows distrusts only by a hash in a list that it downloads, and distrusted certificates that are not roots.
+- **macOS keychains are not read.** That needs the Security framework, and Roc links apps with only the system library. So a root that was added to a keychain needs `AddPem` or `SSL_CERT_FILE`, and a root that was distrusted there is still trusted.
+- **Cost.** Measured on x64 Linux: 8 KB in the app, and 6 to 7 ms once per program for a store of 112 roots.
+
 ## Examples
 
 Every checked-in example should pass `roc check`, `roc test`, and `roc build` with the pinned nightly.

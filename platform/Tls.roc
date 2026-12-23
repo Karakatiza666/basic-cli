@@ -11,9 +11,14 @@ Tls :: [].{
 	##   directory is used in place of the store; one that cannot be read or
 	##   holds no usable certificate fails with `BadPem`. On a system that has no
 	##   store, such as a minimal container, the bundled roots are used. The
-	##   roots are read once, when the program first needs them. On macOS they
-	##   are those in `/etc/ssl/cert.pem`, without certificates that were added
-	##   to a keychain: pass such a one with `AddPem`.
+	##   roots are read once, when the program first needs them.
+	##   - On Windows the bundled roots are used together with the store, because
+	##     Windows adds most public roots to it only when they are first needed.
+	##     Roots that are among the untrusted certificates of Windows are left
+	##     out of both.
+	##   - On macOS the roots are those in `/etc/ssl/cert.pem`. Certificates that
+	##     were added to a keychain are not used, and neither are its trust
+	##     settings: pass a private root with `AddPem`.
 	## - `Bundled`: certificates that chain to the Mozilla roots in this platform,
 	##   the same on every computer.
 	## - `AddPem(bytes)`: the roots of `System` plus every `CERTIFICATE` section
