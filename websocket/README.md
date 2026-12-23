@@ -4,8 +4,8 @@ WebSocket clients and servers for [threaded-cli](../README.md), as a Roc package
 
 ```roc
 app [main!] {
-	pf: platform "PLATFORM_URL",
-	websocket: "PACKAGE_URL",
+	pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
+	websocket: "https://github.com/Karakatiza666/basic-cli/releases/download/websocket-0.1.0/EWRPqLRQBZ7qdAdUjQeRMJ3dYFk2cZbizJjPuY6g5k7Y.tar.zst",
 }
 ```
 
