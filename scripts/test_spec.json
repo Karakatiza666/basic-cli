@@ -950,8 +950,63 @@
             "method, body and framing rules: ok\n",
             "relative URLs and cross-origin credentials: ok\n",
             "invalid locations, limits and final status: ok\n",
-            "streaming and overall deadlines: ok\n"
+            "streaming and overall deadlines: ok\n",
+            "while waiting for each request: ok\n",
+            "in the background: ok\n"
           ]
+        }
+      ]
+    },
+    {
+      "path": "tests/http-start.roc",
+      "cases": [
+        {
+          "name": "results-and-failures",
+          "args": ["results"],
+          "helper": "http",
+          "timeout": 15,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "stdout_contains": ["repeated whole response: ok\n", "repeated streamed response: ok\n", "failures: ok\n"]
+        },
+        {
+          "name": "progress-while-the-app-sleeps",
+          "args": ["background"],
+          "helper": "http",
+          "timeout": 15,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "valgrind": false,
+          "stdout_contains": ["in the background: ok\n"]
+        },
+        {
+          "name": "more-than-the-connection-limit",
+          "args": ["many"],
+          "helper": "http",
+          "timeout": 30,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "stdout_contains": ["500 responses and 40000000 streamed bytes\n"]
+        },
+        {
+          "name": "exit-with-work-unfinished",
+          "args": ["exit"],
+          "helper": "http",
+          "timeout": 5,
+          "temp_cwd": true,
+          "live_handles": 0,
+          "exit_code": 7,
+          "stdout_contains": ["leaving 151 requests\n"]
+        }
+      ]
+    },
+    {
+      "path": "tests/redirect-urls.roc",
+      "cases": [
+        {
+          "name": "same-rules-as-the-host",
+          "args": ["{root}/tests/redirect-urls.txt"],
+          "contains": ["76 redirect URLs agree"]
         }
       ]
     },
@@ -1167,6 +1222,17 @@
           "name": "pipes-and-reuse",
           "live_handles": 0,
           "stdout_contains": ["process control passed"]
+        }
+      ]
+    },
+    {
+      "path": "tests/resource-lifetimes/http-pending.roc",
+      "cases": [
+        {
+          "name": "requests-and-responses",
+          "live_handles": 0,
+          "timeout": 15,
+          "stdout_contains": ["HTTP requests and responses cleaned up"]
         }
       ]
     },

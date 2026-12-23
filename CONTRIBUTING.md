@@ -107,7 +107,7 @@ CI also runs focused checks for OS witness boundaries (`python3 scripts/test_sys
 
 ### Resource lifetime checks
 
-Every OS checks native resource handles (file readers and writers, sockets, listeners, child processes, HTTP responses, and SQLite connections and row streams) during the test suite. A run case with `"live_handles": 0` in `scripts/test_spec.json` sets `BASIC_CLI_LIVE_HANDLES`, causing the host to report open handles to stderr after `main!` returns and fail if the total is non-zero:
+Every OS checks native resource handles (file readers and writers, sockets, listeners, child processes, pending HTTP requests, HTTP responses, and SQLite connections and row streams) during the test suite. A run case with `"live_handles": 0` in `scripts/test_spec.json` sets `BASIC_CLI_LIVE_HANDLES`, causing the host to report open handles to stderr after `main!` returns and fail if the total is non-zero:
 
 ```text
 live handles: 0
@@ -116,7 +116,7 @@ live handles[FileReader]: 0
 ...
 ```
 
-The report covers normal returns, errors, and exit codes (it is skipped on crashes). Every example that opens a handle carries this assertion, along with the fixtures in `tests/resource-lifetimes/` (covering port release, stream EOF, shared aliases, command reuse, and early returns). Add `"live_handles": 0` to any new app that opens a handle. Unit tests in `src/resources.rs` verify exactly-once native finalization, and command tests verify child reaping.
+The report covers normal returns, errors, and exit codes (it is skipped on crashes). Every example that opens a handle carries this assertion, along with the fixtures in `tests/resource-lifetimes/` (covering port release, stream EOF, shared aliases, command reuse, and early returns, and HTTP requests released at every stage). Add `"live_handles": 0` to any new app that opens a handle. Unit tests in `src/resources.rs` verify exactly-once native finalization, and command tests verify child reaping.
 
 These counters are the only check that catches a leaked handle. Handle boxes live in the host's typed address ranges instead of the general heap (see `src/resources.rs`), so Valgrind cannot see them, and the native value behind a leaked handle stays reachable from its slot instead of showing up as lost.
 
@@ -133,7 +133,7 @@ This builds an isolated glibc diagnostic platform under `target/` and runs `test
 Example cases test expected outputs you write by hand. The correctness oracles test every result against a state model of the documented rules across seeded sessions that exercise failure paths. Each oracle pairs a thin Roc fixture obeying commands over a control socket with a Python script holding the misbehaving peer, model, and generator:
 
 - **Streams** (`tests/stream-oracle.roc`, `scripts/stream_oracle.py`): covers `Tcp.Connection` (plain TCP and TLS) and `UnixSocket.Connection`, which share `src/socket.rs`. The peer fragments sends, sends records around the line limit, sends invalid UTF-8 and large blobs, closes output, resets connections, and stalls reads to force write timeouts. TLS sessions also test handshakes that trust options must reject.
-- **HTTP** (`tests/http-oracle.roc`, `scripts/http_oracle.py`): runs two servers on separate ports so redirects can cross origins. It scripts redirect chains with every form of `Location` (including missing, duplicated, and invalid values), all body framings, truncated bodies, stalls around the idle timeout and request deadline, and connections closed without a response. The model follows `platform/Http.roc` hop by hop, checking every request the servers received (method, body, kept and stripped headers) plus final status, length, headers, and body.
+- **HTTP** (`tests/http-oracle.roc`, `scripts/http_oracle.py`): runs two servers on separate ports so redirects can cross origins. It scripts redirect chains with every form of `Location` (including missing, duplicated, and invalid values), all body framings, truncated bodies, stalls around the idle timeout and request deadline, and connections closed without a response. The model follows `platform/Http.roc` hop by hop, checking every request the servers received (method, body, kept and stripped headers) plus final status, length, headers, and body. It also checks how often each request arrived: once, except that a GET lost on a reused connection is repeated on a new one, and no other generated method ever arrives on a reused connection. Some scenarios are batches started together with `Http.start!` and `Http.start_streaming!`.
 
 On Unix, both fixtures catch `SIGUSR1` and report their PID so the oracles can interrupt waiting calls and verify that reads consume nothing and events stay pending until acknowledged.
 
@@ -155,7 +155,7 @@ Set `BASIC_CLI_ORACLE_SESSIONS` and `BASIC_CLI_ORACLE_SEED` to adjust the campai
 python3 -m unittest scripts/test_stream_oracle.py scripts/test_http_oracle.py
 ```
 
-Update the model and its tests whenever you change a documented rule. When adding a transport backed by `src/socket.rs`, wire it into both the stream fixture and the oracle peer.
+Update the model and its tests whenever you change a documented rule. The host resolves redirects with its own URL parser (`src/http_url.rs`); when you change a rule of `platform/Url.roc`, change it there too and add the case to `tests/redirect-urls.txt`, which both are tested against. When adding a transport backed by `src/socket.rs`, wire it into both the stream fixture and the oracle peer.
 
 ### Native linker inputs and static runtime
 
