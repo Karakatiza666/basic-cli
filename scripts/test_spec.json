@@ -1824,6 +1824,14 @@
           "stdout_contains": ["two connections: ok\n", "other task: ok\n", "cancel a query: ok\n"]
         },
         {
+          "name": "sqlite-long-query",
+          "valgrind": false,
+          "args": ["sqlite-long-query"],
+          "timeout": 60,
+          "live_handles": 0,
+          "stdout_contains": ["cancel a query: ok\n"]
+        },
+        {
           "name": "http",
           "args": ["http"],
           "helper": "http",

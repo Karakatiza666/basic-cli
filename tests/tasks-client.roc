@@ -25,8 +25,9 @@ main! = |args|
 		["sqlite"] => {
 			Env.with_temp_dir!(two_connections!)?
 			other_task!()?
-			cancel_query!()
+			cancel_query!(300_000)
 		}
+		["sqlite-long-query"] => cancel_query!(3_000_000)
 		["http"] => {
 			at_once!()?
 			one_request!()?
@@ -123,9 +124,8 @@ other_task! = || {
 endless = "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c) SELECT max(n) AS n FROM c"
 
 # Canceling a task stops its query, and not the one of another task.
-cancel_query! : () => Try({}, _)
-cancel_query! = || {
-	started = Monotonic.now!()
+cancel_query! : I64 => Try({}, _)
+cancel_query! = |rows| {
 	Task.scope!(
 		|scope| {
 			long = Task.spawn!(
@@ -139,16 +139,17 @@ cancel_query! = || {
 				scope,
 				|_| {
 					own = Sqlite.open_in_memory!()?
-					Ok(own.query_one!("WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c LIMIT 3000000) SELECT max(n) AS n FROM c", Decoder.i64("n"))?)
+					Ok(own.query_one!("WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c LIMIT ${Integer(rows)}) SELECT max(n) AS n FROM c", Decoder.i64("n"))?)
 				},
 			)
 			Sleep.millis!(100)?
+			started = Monotonic.now!()
 			long.cancel!()
 			check(long.await!() == Err(Canceled), "the query is canceled")?
-			check(other.await!() == Ok(3_000_000), "the other query ends as usual")
+			check(started.elapsed!().to_millis() < 20_000, "soon")?
+			check(other.await!() == Ok(rows), "the other query ends as usual")
 		},
 	)?
-	check(started.elapsed!().to_millis() < 20_000, "soon")?
 	Stdout.line!("cancel a query: ok")
 }
 
