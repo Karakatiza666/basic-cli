@@ -457,6 +457,26 @@
       ]
     },
     {
+      "path": "tests/http-server-tasks.roc",
+      "cases": [
+        {
+          "name": "many-clients",
+          "client": "tasks",
+          "timeout": 60,
+          "live_handles": 0,
+          "exit_code": 130,
+          "stdout_contains": ["still caught: [Interrupt]\n"],
+          "stderr_contains": [
+            "GET /fail failed: BrokenOnPurpose\n",
+            "GET /bad-stream failed: a response with the status 204 No Content has no body to stream\n",
+            "GET /bad-files failed: the response has the invalid header \"X-Bad\"",
+            "GET /echo failed: the client did not ask for an upgrade\n"
+          ],
+          "stderr_regex": ["\\A(?![\\s\\S]*Interrupted)"]
+        }
+      ]
+    },
+    {
       "path": "examples/http-progress.roc",
       "cases": [
         {

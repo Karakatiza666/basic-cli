@@ -46,6 +46,14 @@ class Response:
         self.length = int(self.headers.get("content-length", 0))
         self.unread = 0 if method == "HEAD" or self.status == 304 else self.length
 
+    def chunks(self) -> Iterator[bytes]:
+        """The pieces of a stream. Fails if it is cut."""
+        while size := int(self.reader.readline(), 16):
+            chunk = self.reader.read(size + 2)
+            check(chunk[size:], b"\r\n", "end of a chunk")
+            yield chunk[:size]
+        check(self.reader.readline(), b"\r\n", "end of the chunks")
+
     def body(self) -> bytes:
         body = self.reader.read(self.unread)
         check(len(body), self.unread, "body length")
@@ -274,6 +282,149 @@ def check_signals(server: Server) -> None:
     check(b"interrupted: [User1]\n" in server.output, True, "SIGUSR1 interrupted the server")
 
 
+def eventually(what: str, condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + SOON / 3
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"still not true: {what}")
+        time.sleep(0.02)
+
+
+def check_tasks(server: Server) -> None:
+    """Handlers that run at the same time and end with their clients."""
+    def seen() -> dict:
+        return json.loads(server.fetch("/seen")[1])
+
+    with Streams() as streams:
+        def slow() -> None:
+            sent = [streams.keep(server.send("/slow")) for _ in range(50)]
+            for stream in sent:
+                check(Response(stream).body(), b"slow", "one of many slow requests")
+        # One after the other they would take 25 s.
+        quickly("50 slow requests", slow)
+
+    body = "Host: test\r\nContent-Length: 4\r\n\r\nbody"
+    for request in (
+        "GET /wait HTTP/1.1\r\nHost: test\r\n\r\n",
+        f"POST /wait HTTP/1.1\r\n{body}",
+        # The server has input left when these leave.
+        f"POST /wait HTTP/1.1\r\n{body}\r\n",
+        f"POST /wait HTTP/1.1\r\n{body}GET / HTTP/1.1\r\nHost: test\r\n\r\n",
+    ):
+        before = len(seen()["canceled"])
+        with server.connect() as stream:
+            stream.sendall(request.encode())
+            time.sleep(0.05)
+            check(len(seen()["canceled"]), before, "canceled while the client waits")
+        eventually("a client that leaves cancels its handler",
+                   lambda: len(seen()["canceled"]) == before + 1)
+
+
+def check_streams(server: Server) -> None:
+    def seen() -> dict:
+        return json.loads(server.fetch("/seen")[1])
+
+    with server.connect() as stream:
+        response = Response(server.send("/events", stream=stream))
+        check(response.headers["content-type"], "text/event-stream", "type of a stream")
+        arrived = [(chunk, time.monotonic()) for chunk in response.chunks()]
+        check([chunk for chunk, _ in arrived],
+              [b"retry: 9\n\n", b"data: 1\n\n", b"data: 2\n\n", b"data: 3\n\n"], "events")
+        if arrived[-1][1] - arrived[0][1] < 0.15:
+            raise AssertionError("the events arrived together")
+        # `HEAD` gets no body, and the connection goes on.
+        response = Response(server.send("/events", method="HEAD", stream=stream), "HEAD")
+        check((response.status, "content-length" in response.headers), (200, False),
+              "HEAD of a stream")
+        check(Response(server.send("/slow", stream=stream)).body(), b"slow", "after a stream")
+
+    # A client that does not read holds the writer up.
+    with socket.socket() as stream:
+        stream.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024)
+        stream.settimeout(SOON)
+        stream.connect(("127.0.0.1", server.port))
+        chunks = Response(server.send("/endless", stream=stream)).chunks()
+        pieces = -1
+
+        def held_up() -> bool:
+            nonlocal pieces
+            before, pieces = pieces, seen()["pieces"]
+            time.sleep(0.2)
+            return pieces == before > 0
+        eventually("a slow client holds the writer up", held_up)
+        # 256 KiB in the queue and what the two systems hold, in pieces of 50 KB.
+        if pieces > 200:
+            raise AssertionError(f"{pieces} pieces were written that nobody has read")
+        for _ in range(2 * pieces):
+            check(len(next(chunks)), 50_000, "a piece")
+        check(seen()["pieces"] > pieces, True, "reading lets the writer go on")
+    eventually("a writer ends with its client", lambda: "/endless" in seen()["canceled"])
+
+    with server.send("/quiet") as stream:
+        check(Response(stream).status, 200, "the head before any body")
+    eventually("a silent stream ends with its client", lambda: "/quiet" in seen()["canceled"])
+
+    with server.send("/cut") as stream:
+        check(Response(stream).reader.read(), b"4\r\nhalf\r\n", "a cut stream")
+    with server.connect() as stream:
+        stream.sendall(b"GET /cut HTTP/1.0\r\n\r\n")
+        with contextlib.suppress(ConnectionResetError):
+            Response(stream).reader.read()
+            raise AssertionError("a cut stream without chunks looks complete")
+
+    for target in ("/fail", "/bad-stream", "/bad-files", "/echo"):
+        check(server.fetch(target)[0].status, 500, target)
+    response, _ = server.fetch("/files")
+    check((response.status, response.headers["content-security-policy"]),
+          (404, "default-src 'self'"), "ServeDirWith")
+
+
+ECHO = (b"GET /echo HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
+
+
+def upgrade(stream: socket.socket) -> Response:
+    # These bytes come with the request, before the answer to it.
+    stream.sendall(ECHO + b"early\n")
+    response = Response(stream)
+    check((response.status, response.headers["upgrade"]), (101, "echo"), "an upgrade")
+    check(response.reader.readline(), b"echo early\n", "early bytes")
+    return response
+
+
+def check_upgrade(server: Server) -> None:
+    with server.connect() as stream:
+        response = upgrade(stream)
+        for line in (b"one\n", b"two\n"):
+            stream.sendall(line)
+            check(response.reader.readline(), b"echo " + line, "echo")
+        stream.shutdown(socket.SHUT_WR)
+        check(response.reader.read(), b"", "the end after the handler")
+
+
+def stop_tasks(server: Server) -> None:
+    """Ctrl-C in the middle of everything ends all of it cleanly."""
+    with Streams() as streams:
+        waiting = [streams.keep(server.send("/wait")) for _ in range(5)]
+        cut = [Response(streams.keep(server.send(target)))
+               for target in ("/endless", "/quiet") for _ in range(5)]
+        upgraded = upgrade(streams.keep(server.connect()))
+        idle = streams.keep(server.connect())
+        check(Response(server.send("/slow", stream=idle)).body(), b"slow", "an idle connection")
+        server.interrupt()
+        for stream in waiting:
+            check(Response(stream).status, 503, "a request that is open at the end")
+        for response in cut[5:]:
+            check(response.reader.read(), b"", "a silent stream at the end")
+        check(upgraded.reader.read(), b"", "an upgraded connection at the end")
+        quickly("stopping", lambda: server.process.wait(SOON))
+        for response in cut[:5]:
+            # Never the last chunk, `0`.
+            check(response.reader.read().endswith(b"0\r\n\r\n"), False, "an endless stream ended")
+    with contextlib.suppress(ConnectionRefusedError):
+        server.connect().close()
+        raise AssertionError("the port is still open")
+
+
 def stop(server: Server) -> None:
     """SIGINT ends the program promptly, whatever its clients are doing."""
     with (server.connect(), server.send("/big") as stalled, server.connect() as idle,
@@ -358,6 +509,12 @@ def main() -> int:
             if not WINDOWS:
                 check_signals(server)
             stop(server)
+    elif scenario == "tasks":
+        with running(command) as server:
+            check_tasks(server)
+            check_streams(server)
+            check_upgrade(server)
+            stop_tasks(server)
     elif scenario == "few-descriptors":
         with served_directory() as directory:
             server = check_descriptors([*command, str(directory)])
@@ -373,8 +530,10 @@ def main() -> int:
                 response, _ = server.fetch(target)
                 check(response.headers["content-type"], f"{kind}; charset=utf-8", target)
             _, body = server.fetch("/api/greet?name=a%26b")
-            check(json.loads(body), {"greeting": "Hello, a&b!"}, "greeting")
+            check(json.loads(body), {"greeting": "Hello, a&b!", "count": 1}, "greeting")
             check(server.fetch("/api/shout", method="POST", body=b"hey")[1], b"HEY", "shout")
+            with server.send("/api/countdown") as stream:
+                check(b"".join(Response(stream).chunks()), b"3\n2\n1\nGo!\n", "countdown")
             check(server.fetch("/api/missing")[0].status, 404, "missing API")
             server.interrupt()
             server.process.wait(SOON)

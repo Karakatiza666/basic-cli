@@ -356,6 +356,13 @@ impl BufferedSocket {
         })
     }
 
+    /// Like `new`, for a socket of which `bytes` have been read already.
+    pub(crate) fn with_received(stream: socket2::Socket, bytes: Vec<u8>) -> io::Result<Self> {
+        let mut socket = Self::new(stream)?;
+        socket.buffer.bytes = bytes;
+        Ok(socket)
+    }
+
     /// Start TLS on a new connection and finish the handshake within `deadline`.
     pub(crate) fn new_tls(
         stream: socket2::Socket,
