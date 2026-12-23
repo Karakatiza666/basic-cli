@@ -1,0 +1,88 @@
+# Redirect locations and what they resolve to: <base> -> <location> -> <URL or Url.ParseErr>.
+# src/http_url.rs follows redirects and platform/Url.roc parses request URLs. Both are checked
+# against this file (cargo test, and tests/redirect-urls.roc), which keeps their rules the same.
+# The fragment of a result is left out, as HTTP never sends it.
+
+# Relative references
+http://h.example/a/b?q=1 -> /c -> http://h.example/c
+http://h.example/a/b?q=1 -> c -> http://h.example/a/c
+http://h.example/a/b?q=1 -> c/d/ -> http://h.example/a/c/d/
+http://h.example/a/b?q=1 -> ../c -> http://h.example/c
+http://h.example/a/b?q=1 -> ../../../c -> http://h.example/c
+http://h.example/a/b?q=1 -> ./c/./d/../e -> http://h.example/a/c/e
+http://h.example/a/b/ -> .. -> http://h.example/a/
+http://h.example/a/b/ -> . -> http://h.example/a/b/
+http://h.example/a/b?q=1 -> ?x=2 -> http://h.example/a/b?x=2
+http://h.example/a/b?q=1 -> #part -> http://h.example/a/b?q=1
+http://h.example/a/b?q=1 -> /c?x=2#part -> http://h.example/c?x=2
+http://h.example/a/b?q=1 -> /c? -> http://h.example/c?
+http://h.example -> c -> http://h.example/c
+http://h.example/a//b/../c -> d -> http://h.example/a/d
+http://h.example/a -> /x//y -> http://h.example/x/y
+http://h.example/a -> x?next=http://other.example/ -> MissingScheme
+http://h.example/a -> /x:y -> http://h.example/x:y
+http://h.example/a -> ./x:y -> http://h.example/x:y
+https://h.example:8443/a -> /c -> https://h.example:8443/c
+http://[::1]:81/a/ -> b -> http://[0:0:0:0:0:0:0:1]:81/a/b
+
+# Another origin
+http://h.example/a -> http://other.example/b?c#d -> http://other.example/b?c
+http://h.example/a -> https://h.example -> https://h.example/
+http://h.example/a -> HTTPS://OTHER.Example/B -> https://other.example/B
+http://h.example/a -> //other.example/b -> http://other.example/b
+https://h.example/a -> //other.example:444/b -> https://other.example:444/b
+https://h.example/a -> //other.example:443/b -> https://other.example/b
+http://h.example/a -> //other.example?x -> http://other.example/?x
+http://h.example/a -> http://other.example:80/ -> http://other.example/
+http://h.example/a -> https://other.example:80/ -> https://other.example:80/
+http://h.example/a -> http://127.0.0.1:9000/ -> http://127.0.0.1:9000/
+http://h.example/a -> http://010.001.2.3/ -> http://10.1.2.3/
+http://h.example/a -> http://[1:2::7:8]/ -> http://[1:2:0:0:0:0:7:8]/
+http://h.example/a -> http://[2001:DB8::00f]:81/ -> http://[2001:db8:0:0:0:0:0:f]:81/
+
+# Encoding
+http://h.example/a -> /caf%c3%a9 -> http://h.example/caf%C3%A9
+http://h.example/a -> /café?name=café -> http://h.example/caf%C3%A9?name=caf%C3%A9
+http://h.example/a -> /%2e%2e/b -> http://h.example/%2E%2E/b
+http://h.example/a -> /b%4 -> InvalidPercentEncoding(2)
+http://h.example/a -> /b%zz -> InvalidPercentEncoding(2)
+http://h.example/a -> /b?c=%4 -> InvalidPercentEncoding(2)
+http://h.example/a -> /b#%4 -> InvalidPercentEncoding(0)
+http://h.example/a -> /b c -> InvalidCharacter(32)
+http://h.example/a -> /b\c -> InvalidCharacter(92)
+http://h.example/a -> /b"c -> InvalidCharacter(34)
+http://h.example/a -> /b?<c> -> InvalidCharacter(60)
+http://h.example/a -> /b?c?d -> http://h.example/b?c?d
+http://h.example/a -> /b#c#d -> http://h.example/b
+
+# Rejected
+http://h.example/a -> ftp://h.example/b -> UnsupportedScheme("ftp")
+http://h.example/a -> file:///etc/passwd -> UnsupportedScheme("file")
+http://h.example/a -> javascript:alert(1) -> MissingAuthority
+http://h.example/a -> mailto:a@b.example -> MissingAuthority
+http://h.example/a -> http:/b -> MissingAuthority
+http://h.example/a -> http:// -> EmptyHost
+http://h.example/a -> /// -> EmptyHost
+http://h.example/a -> //:81/ -> EmptyHost
+http://h.example/a -> http://user:secret@other.example/ -> CredentialsNotAllowed
+http://h.example/a -> //h.example@other.example/ -> CredentialsNotAllowed
+http://h.example/a -> http://b_c.example/ -> InvalidHost("b_c.example")
+http://h.example/a -> http://-b.example/ -> InvalidHost("-b.example")
+http://h.example/a -> http://b..example/ -> InvalidHost("b..example")
+http://h.example/a -> http://other.example%2f/ -> InvalidHost("other.example%2f")
+http://h.example/a -> http://other.example\@h.example/ -> CredentialsNotAllowed
+http://h.example/a -> http://bücher.example/ -> InternationalHostUnsupported
+http://h.example/a -> http://1.2.3/ -> InvalidIpv4("1.2.3")
+http://h.example/a -> http://256.1.1.1/ -> InvalidIpv4("256.1.1.1")
+http://h.example/a -> http://2130706433/ -> InvalidIpv4("2130706433")
+http://h.example/a -> http://99999999999999999999999.1.1.1/ -> InvalidIpv4("99999999999999999999999.1.1.1")
+http://h.example/a -> http://[::1/ -> InvalidIpv6("[::1")
+http://h.example/a -> http://[::1]x/ -> InvalidIpv6("[::1]x")
+http://h.example/a -> http://[1::2::3]/ -> InvalidIpv6("1::2::3")
+http://h.example/a -> http://[::ffff:127.0.0.1]/ -> InvalidIpv6("127.0.0.1")
+http://h.example/a -> http://other.example:/ -> InvalidPort("")
+http://h.example/a -> http://other.example:8o/ -> InvalidPort("8o")
+http://h.example/a -> http://other.example:65535/ -> http://other.example:65535/
+http://h.example/a -> http://other.example:65536/ -> PortOutOfRange(65536)
+http://h.example/a -> http://other.example:99999999999999999999999/ -> PortOutOfRange(18446744073709551615)
+http://h.example/a -> /b -> http://h.example/b
