@@ -160,6 +160,8 @@ platform ""
 	}
 	targets: {
 		inputs_dir: "targets/",
+		x64mac: { inputs: ["libhost.a", app] },
+		arm64mac: { inputs: ["libhost.a", app] },
 		x64win: { inputs: ["host.lib", app, "windows_support.lib"] },
 		x64musl: { inputs: ["rcrt1.o", "libhost.a", "libunwind.a", app, "libc.a"] },
 		arm64musl: { inputs: ["rcrt1.o", "libhost.a", "libunwind.a", app, "libc.a"] },

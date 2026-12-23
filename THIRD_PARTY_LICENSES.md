@@ -600,11 +600,13 @@ for dual-licensed packages each offered license is included.
 
 | Package | Version | License | Targets |
 | --- | --- | --- | --- |
-| bitflags | 2.13.0 | MIT OR Apache-2.0 | x64musl, arm64musl |
+| bitflags | 2.13.0 | MIT OR Apache-2.0 | x64mac, arm64mac, x64musl, arm64musl |
 | bytes | 1.12.1 | MIT | all |
 | cfg-if | 1.0.3 | MIT OR Apache-2.0 | all |
+| core-foundation | 0.10.1 | MIT OR Apache-2.0 | x64mac, arm64mac |
+| core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | x64mac, arm64mac |
 | equivalent | 1.0.2 | Apache-2.0 OR MIT | all |
-| errno | 0.3.14 | MIT OR Apache-2.0 | x64musl, arm64musl |
+| errno | 0.3.14 | MIT OR Apache-2.0 | x64mac, arm64mac, x64musl, arm64musl |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | all |
 | fnv | 1.0.7 | Apache-2.0 / MIT | all |
 | futures | 0.3.31 | MIT OR Apache-2.0 | all |
@@ -636,7 +638,7 @@ for dual-licensed packages each offered license is included.
 | memchr | 2.7.4 | Unlicense OR MIT | all |
 | mimalloc | 0.1.52 | MIT | x64musl, arm64musl |
 | mio | 1.0.4 | MIT | all |
-| nix | 0.31.1 | MIT | x64musl, arm64musl |
+| nix | 0.31.1 | MIT | x64mac, arm64mac, x64musl, arm64musl |
 | once_cell | 1.21.3 | MIT OR Apache-2.0 | all |
 | openssl-probe | 0.2.2 | MIT OR Apache-2.0 | x64musl, arm64musl |
 | pin-project-lite | 0.2.16 | Apache-2.0 OR MIT | all |
@@ -645,20 +647,22 @@ for dual-licensed packages each offered license is included.
 | process-wrap | 10.0.0 | Apache-2.0 OR MIT | all |
 | quote | 1.0.41 | MIT OR Apache-2.0 | all |
 | ring | 0.17.14 | Apache-2.0 AND ISC | all |
-| rustix | 1.1.2 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | x64musl, arm64musl |
+| rustix | 1.1.2 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | x64mac, arm64mac, x64musl, arm64musl |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT | all |
 | rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | all |
 | rustls-pki-types | 1.12.0 | MIT OR Apache-2.0 | all |
 | rustls-webpki | 0.103.15 | ISC | all |
 | same-file | 1.0.6 | Unlicense/MIT | all |
 | schannel | 0.1.31 | MIT | x64win |
-| signal-hook-registry | 1.4.6 | Apache-2.0/MIT | x64musl, arm64musl |
+| security-framework | 3.7.0 | MIT OR Apache-2.0 | x64mac, arm64mac |
+| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | x64mac, arm64mac |
+| signal-hook-registry | 1.4.6 | Apache-2.0/MIT | x64mac, arm64mac, x64musl, arm64musl |
 | slab | 0.4.12 | MIT | all |
 | smallvec | 1.15.1 | MIT OR Apache-2.0 | all |
 | socket2 | 0.5.10 | MIT OR Apache-2.0 | all |
 | subtle | 2.6.1 | BSD-3-Clause | all |
 | syn | 2.0.106 | MIT OR Apache-2.0 | all |
-| sys-locale | 0.3.2 | MIT OR Apache-2.0 | all |
+| sys-locale | 0.3.2 | MIT OR Apache-2.0 | x64musl, arm64musl, x64win |
 | tempfile | 3.23.0 | MIT OR Apache-2.0 | all |
 | tokio | 1.45.0 | MIT | all |
 | tokio-macros | 2.5.0 | MIT | all |
@@ -692,7 +696,7 @@ for dual-licensed packages each offered license is included.
 
 ### License texts
 
-Applies to: bitflags 2.13.0 (`LICENSE-APACHE`), cfg-if 1.0.3 (`LICENSE-APACHE`), equivalent 1.0.2 (`LICENSE-APACHE`), errno 0.3.14 (`LICENSE-APACHE`), fastrand 2.5.0 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), hashbrown 0.17.1 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), httpdate 1.0.3 (`LICENSE-APACHE`), hyper-rustls 0.27.6 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), linux-raw-sys 0.11.0 (`LICENSE-APACHE`), once_cell 1.21.3 (`LICENSE-APACHE`), openssl-probe 0.2.2 (`LICENSE-APACHE`), ring 0.17.14 (`src/polyfill/once_cell/LICENSE-APACHE`), rustix 1.1.2 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), rustls-native-certs 0.8.5 (`LICENSE-APACHE`), signal-hook-registry 1.4.6 (`LICENSE-APACHE`), smallvec 1.15.1 (`LICENSE-APACHE`), socket2 0.5.10 (`LICENSE-APACHE`), sys-locale 0.3.2 (`LICENSE-APACHE`), tempfile 3.23.0 (`LICENSE-APACHE`), zeroize 1.8.2 (`LICENSE-APACHE`).
+Applies to: bitflags 2.13.0 (`LICENSE-APACHE`), cfg-if 1.0.3 (`LICENSE-APACHE`), core-foundation 0.10.1 (`LICENSE-APACHE`), core-foundation-sys 0.8.7 (`LICENSE-APACHE`), equivalent 1.0.2 (`LICENSE-APACHE`), errno 0.3.14 (`LICENSE-APACHE`), fastrand 2.5.0 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), hashbrown 0.17.1 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), httpdate 1.0.3 (`LICENSE-APACHE`), hyper-rustls 0.27.6 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), linux-raw-sys 0.11.0 (`LICENSE-APACHE`), once_cell 1.21.3 (`LICENSE-APACHE`), openssl-probe 0.2.2 (`LICENSE-APACHE`), ring 0.17.14 (`src/polyfill/once_cell/LICENSE-APACHE`), rustix 1.1.2 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), rustls-native-certs 0.8.5 (`LICENSE-APACHE`), security-framework 3.7.0 (`LICENSE-APACHE`), security-framework-sys 2.17.0 (`LICENSE-APACHE`), signal-hook-registry 1.4.6 (`LICENSE-APACHE`), smallvec 1.15.1 (`LICENSE-APACHE`), socket2 0.5.10 (`LICENSE-APACHE`), sys-locale 0.3.2 (`LICENSE-APACHE`), tempfile 3.23.0 (`LICENSE-APACHE`), zeroize 1.8.2 (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -962,6 +966,36 @@ Applies to: cfg-if 1.0.3 (`LICENSE-MIT`), openssl-probe 0.2.2 (`LICENSE-MIT`), s
 
 ```text
 Copyright (c) 2014 Alex Crichton
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+Applies to: core-foundation 0.10.1 (`LICENSE-MIT`), core-foundation-sys 0.8.7 (`LICENSE-MIT`).
+
+```text
+Copyright (c) 2012-2013 Mozilla Foundation
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3791,6 +3825,31 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+Applies to: security-framework 3.7.0 (`LICENSE-MIT`), security-framework-sys 2.17.0 (`LICENSE-MIT`).
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Steven Fackler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 Applies to: signal-hook-registry 1.4.6 (`LICENSE-MIT`).
 
 ```text
@@ -4793,6 +4852,32 @@ file at the top-level directory of this distribution and at
 http://rust-lang.org/COPYRIGHT.
 ```
 
+#### core-foundation 0.10.1
+
+```text
+Copyright 2013 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+Copyright 2016 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+Copyright 2019 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+```
+
+#### core-foundation-sys 0.8.7
+
+```text
+Copyright 2013 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+Copyright 2013-2015 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+Copyright 2016 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+Copyright 2019 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+Copyright 2023 The Servo Project Developers. See the COPYRIGHT
+file at the top-level directory of this distribution.
+```
+
 #### errno 0.3.14
 
 ```text
@@ -4979,6 +5064,14 @@ copyright notice and this permission notice appear in all copies.
 
 ```text
 Adapted from windows-link, copyright (c) Microsoft Corporation, under the MIT license.
+```
+
+#### security-framework 3.7.0
+
+```text
+* When generic specialization stabilizes prevent copying from `CString` arguments.
+* `AuthorizationCopyRightsAsync`
+* Provide constants for well known item names
 ```
 
 #### socket2 0.5.10
