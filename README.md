@@ -72,7 +72,7 @@ HTTP client examples use Roc's builtin `Json` parser and encoder directly throug
 
 ## Documentation
 
-Each [release](https://github.com/Karakatiza666/basic-cli/releases) has its API documentation as `docs.tar.gz`. For a checkout, run `roc docs platform/main.roc`.
+Each [release](https://github.com/Karakatiza666/threaded-cli/releases) has its API documentation as `docs.tar.gz`. For a checkout, run `roc docs platform/main.roc`.
 
 If you come from `basic-cli`, the [notes of the first release](docs/releases/0.1.0.md) list what to change.
 
@@ -81,8 +81,8 @@ If you come from `basic-cli`, the [notes of the first release](docs/releases/0.1
 Fetch the pinned published platform without rebuilding its Rust hosts:
 
 ```sh
-nix build github:Karakatiza666/basic-cli/threaded-cli#platform  # result/main.roc and result/targets/
-nix build github:Karakatiza666/basic-cli/threaded-cli#bundle    # result is the original release archive
+nix build github:Karakatiza666/threaded-cli/threaded-cli#platform  # result/main.roc and result/targets/
+nix build github:Karakatiza666/threaded-cli/threaded-cli#bundle    # result is the original release archive
 ```
 
 The default package is `platform`. Both outputs fetch the release recorded in [`nix/release.json`](nix/release.json) instead of building this checkout's platform sources. The flake also exposes the compiler and dependency pins needed for offline application builds; see [nix/README.md](nix/README.md).

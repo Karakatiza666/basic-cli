@@ -10,13 +10,13 @@ Create `flake.nix` in your application directory:
 
 ```nix
 {
-  inputs.basic-cli.url = "github:Karakatiza666/basic-cli/threaded-cli";
+  inputs.threaded-cli.url = "github:Karakatiza666/threaded-cli/threaded-cli";
 
-  outputs = { basic-cli, ... }:
+  outputs = { threaded-cli, ... }:
     let
       system = "x86_64-linux";
-      pkgs = basic-cli.inputs.nixpkgs.legacyPackages.${system};
-      platform = basic-cli.packages.${system}.platform;
+      pkgs = threaded-cli.inputs.nixpkgs.legacyPackages.${system};
+      platform = threaded-cli.packages.${system}.platform;
     in {
       packages.${system}.default = pkgs.runCommand "hello" {
         nativeBuildInputs = [ platform.compiler ];
@@ -46,7 +46,7 @@ import pf.Stdout
 main! = |_args| Stdout.line!("Hello from threaded-cli!")
 ```
 
-Run `nix build` and then `./result/bin/hello`. Commit `flake.lock` to pin `basic-cli` and its inputs. On other hosts, set `system` to `aarch64-linux` or `aarch64-darwin`; Intel macOS uses `x86_64-darwin` with `basic-cli.inputs.nixpkgs-x86-darwin` for `pkgs`.
+Run `nix build` and then `./result/bin/hello`. Commit `flake.lock` to pin `threaded-cli` and its inputs. On other hosts, set `system` to `aarch64-linux` or `aarch64-darwin`; Intel macOS uses `x86_64-darwin` with `threaded-cli.inputs.nixpkgs-x86-darwin` for `pkgs`.
 
 The `--replace-dep` flags swap the published URLs for unpacked Nix store paths (Roc platform headers do not accept bare absolute store paths). The build script accepts Roc exit code `2` because older platform releases can compile with warnings; running and copying the resulting binary verifies it works.
 

@@ -5,7 +5,7 @@ authors = ["The Roc Contributors"]
 edition = "2021"
 rust-version = "1.97"
 license = "UPL-1.0"
-repository = "https://github.com/Karakatiza666/basic-cli"
+repository = "https://github.com/Karakatiza666/threaded-cli"
 
 [lib]
 name = "host"

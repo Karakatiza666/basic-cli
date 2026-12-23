@@ -62,7 +62,7 @@ CI pins a specific nightly so the compiler and committed host ABI glue stay in s
 Pull requests run every check on every OS, on any target branch. The same runs once a day on the default branch, `threaded-cli`. To check another branch, or without waiting, dispatch it:
 
 ```sh
-gh workflow run ci.yml -R <owner>/basic-cli --ref <branch>
+gh workflow run ci.yml -R <owner>/threaded-cli --ref <branch>
 ```
 
 The macOS jobs can wait a long time for a runner. A job that GitHub cancels with "not acquired by Runner" did not fail: rerun it with `gh run rerun <run> --failed`.
@@ -216,8 +216,8 @@ python3 -m unittest scripts/test_check_release_version.py scripts/test_check_rel
 Releases are dispatched from the `threaded-cli` branch. The tag is `threaded-cli-X.Y.Z`, because this repository also has upstream's `X.Y.Z` tags:
 
 ```sh
-gh workflow run ci.yml -R <owner>/basic-cli --ref threaded-cli
-gh workflow run release.yml -R <owner>/basic-cli --ref threaded-cli -f release_version=X.Y.Z
+gh workflow run ci.yml -R <owner>/threaded-cli --ref threaded-cli
+gh workflow run release.yml -R <owner>/threaded-cli --ref threaded-cli -f release_version=X.Y.Z
 ```
 
 The release only publishes after the full CI has passed on the same commit; the two can run at the same time.
