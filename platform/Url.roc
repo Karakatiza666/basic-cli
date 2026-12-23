@@ -307,14 +307,14 @@ Url :: {
 parse_absolute : Str -> Try(Url, Url.ParseErr)
 parse_absolute = |input| {
 	scheme_parts =
-		match input.split_first("://") {
-			Ok(parts) => Ok(parts)
-			Err(NotFound) =>
-				if Str.contains(input, ":") {
-					Err(MissingAuthority)
+		match split_scheme(input) {
+			Ok({ before, after }) =>
+				if after.starts_with("//") {
+					Ok({ before, after: after.drop_prefix("//") })
 				} else {
-					Err(MissingScheme)
+					Err(MissingAuthority)
 				}
+			Err(NotFound) => Err(MissingScheme)
 		}?
 	scheme =
 		match scheme_parts.before.with_ascii_lowercased() {
@@ -342,6 +342,20 @@ parse_absolute = |input| {
 		)
 	}
 }
+
+# The scheme of a reference and what follows its colon. A colon in the path, the
+# query or the fragment ends no scheme.
+split_scheme : Str -> Try({ before : Str, after : Str }, [NotFound])
+split_scheme = |reference|
+	match reference.split_first(":") {
+		Ok({ before, after }) =>
+			if before.contains("/") or before.contains("?") or before.contains("#") {
+				Err(NotFound)
+			} else {
+				Ok({ before, after })
+			}
+		Err(NotFound) => Err(NotFound)
+	}
 
 parse_authority : Str, [Http, Https] -> Try({ host : Str, port : [None, Some(U16)] }, Url.ParseErr)
 parse_authority = |authority, scheme| {
@@ -643,9 +657,14 @@ is_forbidden = |byte, kind| {
 resolve_reference : Url, Str -> Try(Url, Url.ParseErr)
 resolve_reference = |base, reference| {
 	lower = reference.with_ascii_lowercased()
+	has_scheme =
+		match split_scheme(reference) {
+			Ok({ after, .. }) => after.starts_with("//")
+			Err(NotFound) => False
+		}
 	if lower.starts_with("http://") or lower.starts_with("https://") {
 		parse_absolute(reference)
-	} else if Str.contains(reference, "://") or reference.starts_with("//") {
+	} else if has_scheme or reference.starts_with("//") {
 		Err(MissingScheme)
 	} else {
 		relative = parse_relative(reference)?
@@ -1005,6 +1024,9 @@ expect Url.parse("example.com") == Err(MissingScheme)
 
 expect Url.parse("mailto:user@example.com") == Err(MissingAuthority)
 
+# Only text before the first `/`, `?` or `#` can be a scheme.
+expect Url.parse("example.com/login?next=http://other.example/") == Err(MissingScheme)
+
 expect Url.parse("ftp://example.com") == Err(UnsupportedScheme("ftp"))
 
 expect Url.parse("https://user:secret@example.com") == Err(CredentialsNotAllowed)
@@ -1343,4 +1365,22 @@ expect {
 	decoded : Try(Url, [InvalidJson(Str)])
 	decoded = Json.parse("\"not a url\"")
 	decoded == Err(Json.invalid_json({}))
+}
+
+expect {
+	base : Url
+	base = "https://example.com/a"
+	resolved = ["login?next=http://other.example/", "/b://c", "?a://b", "#a://b"].map(|reference| base.resolve(reference).map_ok(Url.to_str))
+	resolved == [
+		Ok("https://example.com/login?next=http://other.example/"),
+		Ok("https://example.com/b:/c"),
+		Ok("https://example.com/a?a://b"),
+		Ok("https://example.com/a#a://b"),
+	]
+}
+
+expect {
+	base : Url
+	base = "https://example.com/a"
+	["ftp://other.example/", "//other.example/", "x://y?z"].map(|reference| base.resolve(reference)) == [Err(MissingScheme), Err(MissingScheme), Err(MissingScheme)]
 }
