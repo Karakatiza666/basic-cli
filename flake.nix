@@ -1,5 +1,5 @@
 {
-  description = "basic-cli release platform and development environment";
+  description = "threaded-cli release platform and development environment";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -77,7 +77,7 @@
         in
         (releaseFor system).checks
         // {
-          development-compiler = pkgs.runCommand "basic-cli-development-compiler" {
+          development-compiler = pkgs.runCommand "threaded-cli-development-compiler" {
             nativeBuildInputs = [ compiler ];
           } ''
             test "$(roc version)" = "Roc compiler version ${compiler.version}"

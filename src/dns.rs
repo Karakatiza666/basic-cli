@@ -21,7 +21,7 @@ fn start(
     deliver: impl FnOnce(Found) + Send + 'static,
 ) -> io::Result<()> {
     std::thread::Builder::new()
-        .name("basic-cli-resolve".into())
+        .name("threaded-cli-resolve".into())
         .spawn(move || {
             let found = lookup();
             drop(place);

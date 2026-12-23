@@ -36,7 +36,7 @@ policy! : (Request, Http.SendOptions => Try(Response, [Interrupted, InvalidUrl(U
 policy! = |send!, send_streaming!| {
 	# Defaults and explicit overrides must reach the wire for both entry points.
 	plain = text(send!(request("/redirect/inspect"), {})?)
-	check(plain.contains("user-agent: roc-basic-cli/0.28.1\n") and plain.contains("content-type: <absent>\n"), "bodyless GET defaults")?
+	check(plain.contains("user-agent: roc-threaded-cli/0.1.0\n") and plain.contains("content-type: <absent>\n"), "bodyless GET defaults")?
 	post = text(send!(request("/redirect/inspect").with_method(POST).with_body("payload".to_utf8()), {})?)
 	check(post.contains("content-type: text/plain\n"), "non-empty body default")?
 	custom = request("/redirect/inspect").add_header("uSeR-aGeNt", "my-cli").add_header("content-TYPE", "application/custom")

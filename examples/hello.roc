@@ -9,7 +9,7 @@ main! = |args| {
 	name : Str
 	name = greeting_name(args)
 
-	Stdout.line!("Hello, ${name}, from basic-cli!")?
+	Stdout.line!("Hello, ${name}, from threaded-cli!")?
 
 	Ok({})
 }

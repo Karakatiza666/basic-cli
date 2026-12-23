@@ -382,7 +382,7 @@ impl Heap {
         match payload {
             Some(payload) => Some((location.kind, payload)),
             None => panic!(
-                "basic-cli host bug: freed {:#x}, which is not a live {} handle allocation",
+                "threaded-cli host bug: freed {:#x}, which is not a live {} handle allocation",
                 address,
                 Kind::ALL[location.kind].name()
             ),
@@ -454,7 +454,7 @@ pub fn box_resource<T: Resource>(value: T, _host: &RocHost) -> io::Result<*mut u
 pub unsafe fn resource_ref<'a, T: Resource>(handle: *mut u64) -> &'a T {
     if let Err(reason) = HEAP.check_handle(handle as usize, T::KIND) {
         panic!(
-            "basic-cli host bug: {handle:p} is not a live {} handle: {reason}",
+            "threaded-cli host bug: {handle:p} is not a live {} handle: {reason}",
             T::KIND.name()
         );
     }
@@ -501,7 +501,7 @@ pub extern "C" fn realloc(
 fn assert_not_resource(ptr: *mut c_void) {
     if let Some(location) = HEAP.locate(ptr as usize) {
         panic!(
-            "basic-cli host bug: reallocated {ptr:p}, which is a {} handle allocation",
+            "threaded-cli host bug: reallocated {ptr:p}, which is a {} handle allocation",
             Kind::ALL[location.kind].name()
         );
     }

@@ -317,8 +317,8 @@
     {
       "path": "examples/hello.roc",
       "cases": [
-        { "name": "default-name", "contains": ["Hello, friend, from basic-cli!"] },
-        { "name": "given-name", "args": ["Roc"], "contains": ["Hello, Roc, from basic-cli!"] }
+        { "name": "default-name", "contains": ["Hello, friend, from threaded-cli!"] },
+        { "name": "given-name", "args": ["Roc"], "contains": ["Hello, Roc, from threaded-cli!"] }
       ]
     },
     {
