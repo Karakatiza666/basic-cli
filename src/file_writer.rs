@@ -8,6 +8,7 @@
 //! neither allocates through Roc nor touches another handle, so it is safe to
 //! run there.
 use crate::file_security::{self, Policy};
+use crate::park::Turn;
 use crate::roc_platform_abi::*;
 use crate::{
     file_io_err_from_io, normalize_file_kind_err, path_from_native, resources, roc_host,
@@ -18,8 +19,12 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-/// The resource behind a `Resource.FileWriter` handle.
-pub struct FileWriter(BufWriter<File>);
+/// The value behind a `Resource.FileWriter` handle. Calls take turns, so the
+/// bytes of one write stay together. They are not interrupted, and neither is
+/// the wait for a turn.
+pub struct FileWriter(Turn<BufWriter<File>>);
+
+const _: () = resources::shared::<FileWriter>();
 
 /// What `File.WriteMode` asks of the file that is opened.
 type WriteMode = AppendOrRequireNewOrTruncate;
@@ -92,20 +97,20 @@ impl FileWriter {
         capacity: Option<usize>,
     ) -> io::Result<Self> {
         let file = open_file(path, mode, Policy::Default)?;
-        Ok(Self(match capacity {
+        Ok(Self(Turn::new(match capacity {
             Some(capacity) => BufWriter::with_capacity(capacity, file),
             None => BufWriter::new(file),
-        }))
+        })))
     }
 
     /// Accept every byte, in the buffer or in the file, or fail.
-    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.0.write_all(bytes)
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.0.take_always().write_all(bytes)
     }
 
     /// Hand every buffered byte to the operating system.
-    pub fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
+    pub fn flush(&self) -> io::Result<()> {
+        self.0.take_always().flush()
     }
 }
 
@@ -141,7 +146,9 @@ pub extern "C" fn hosted_file_open_writer(
         DefaultOrOwnerOnlyOrPublicRead::OwnerOnly => Policy::OwnerOnly,
         DefaultOrOwnerOnlyOrPublicRead::PublicRead => Policy::PublicRead,
     };
-    let writer = match open_file(&path, mode, policy).map(|file| FileWriter(BufWriter::new(file))) {
+    let writer = match open_file(&path, mode, policy)
+        .map(|file| FileWriter(Turn::new(BufWriter::new(file))))
+    {
         Ok(writer) => writer,
         Err(error) => return open_err(&error, roc_host),
     };
@@ -165,7 +172,7 @@ pub unsafe extern "C" fn hosted_file_writer_write_bytes(
     bytes: RocListWith<u8, false>,
 ) -> HostFileWriterWriteBytesResult {
     let roc_host = roc_host();
-    let writer = unsafe { resources::resource_mut::<FileWriter>(handle) };
+    let writer = unsafe { resources::resource_ref::<FileWriter>(handle) };
     let result = unit_result(writer.write(bytes.as_slice()), roc_host);
     unsafe { bytes.decref(roc_host) };
     resources::release(handle, roc_host);
@@ -181,7 +188,7 @@ pub unsafe extern "C" fn hosted_file_writer_write_utf8(
     text: RocStr,
 ) -> HostFileWriterWriteUtf8Result {
     let roc_host = roc_host();
-    let writer = unsafe { resources::resource_mut::<FileWriter>(handle) };
+    let writer = unsafe { resources::resource_ref::<FileWriter>(handle) };
     let result = unit_result(writer.write(text.as_str().as_bytes()), roc_host);
     unsafe { text.decref(roc_host) };
     resources::release(handle, roc_host);
@@ -194,7 +201,7 @@ pub unsafe extern "C" fn hosted_file_writer_write_utf8(
 #[no_mangle]
 pub unsafe extern "C" fn hosted_file_writer_flush(handle: *mut u64) -> HostFileWriterFlushResult {
     let roc_host = roc_host();
-    let writer = unsafe { resources::resource_mut::<FileWriter>(handle) };
+    let writer = unsafe { resources::resource_ref::<FileWriter>(handle) };
     let result = unit_result(writer.flush(), roc_host);
     resources::release(handle, roc_host);
     result
@@ -336,7 +343,7 @@ mod tests {
     }
 
     fn write_all(path: &Path, mode: WriteMode, bytes: &[u8]) {
-        let mut writer = FileWriter::open(path, mode).unwrap();
+        let writer = FileWriter::open(path, mode).unwrap();
         writer.write(bytes).unwrap();
         writer.flush().unwrap();
     }
@@ -363,8 +370,8 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"one\ntwo\n");
 
         // Two writers on one file both write at its end, wherever that is now.
-        let mut first = FileWriter::open(&path, WriteMode::Append).unwrap();
-        let mut second = FileWriter::open(&path, WriteMode::Append).unwrap();
+        let first = FileWriter::open(&path, WriteMode::Append).unwrap();
+        let second = FileWriter::open(&path, WriteMode::Append).unwrap();
         first.write(b"three\n").unwrap();
         first.flush().unwrap();
         second.write(b"four\n").unwrap();
@@ -422,8 +429,7 @@ mod tests {
     fn bytes_stay_in_the_buffer_until_it_fills_or_is_flushed() {
         let dir = workspace("buffering");
         let path = dir.path().join("buffered.bin");
-        let mut writer =
-            FileWriter::open_with_capacity(&path, WriteMode::Truncate, Some(8)).unwrap();
+        let writer = FileWriter::open_with_capacity(&path, WriteMode::Truncate, Some(8)).unwrap();
 
         writer.write(b"abc").unwrap();
         writer.write(b"de").unwrap();
@@ -451,7 +457,7 @@ mod tests {
     fn the_default_buffer_holds_small_writes() {
         let dir = workspace("default-buffer");
         let path = dir.path().join("lines.txt");
-        let mut writer = FileWriter::open(&path, WriteMode::Truncate).unwrap();
+        let writer = FileWriter::open(&path, WriteMode::Truncate).unwrap();
         for _ in 0..10 {
             writer.write(b"line\n").unwrap();
         }
@@ -464,7 +470,7 @@ mod tests {
     fn dropping_a_writer_flushes_its_buffer() {
         let dir = workspace("drop");
         let path = dir.path().join("dropped.txt");
-        let mut writer = FileWriter::open(&path, WriteMode::Truncate).unwrap();
+        let writer = FileWriter::open(&path, WriteMode::Truncate).unwrap();
         writer.write(b"never flushed").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"");
         drop(writer);
@@ -501,7 +507,7 @@ mod tests {
         assert_eq!(live_writers(), before + 1);
         // A second reference, as a hosted call's argument would hold.
         unsafe { incref_box(handle.cast(), 1) };
-        unsafe { resources::resource_mut::<FileWriter>(handle) }
+        unsafe { resources::resource_ref::<FileWriter>(handle) }
             .write(b"buffered, then released")
             .unwrap();
         resources::release(handle, &host);
@@ -516,7 +522,7 @@ mod tests {
             &host,
         )
         .unwrap();
-        unsafe { resources::resource_mut::<FileWriter>(handle) }
+        unsafe { resources::resource_ref::<FileWriter>(handle) }
             .write(b"buffered, then freed by Roc")
             .unwrap();
         assert_eq!(fs::read(&freed).unwrap(), b"");
@@ -533,7 +539,7 @@ mod tests {
         // and fails every write with ENOSPC.
         #[cfg(target_os = "linux")]
         {
-            let mut writer = FileWriter::open(Path::new("/dev/full"), WriteMode::Append).unwrap();
+            let writer = FileWriter::open(Path::new("/dev/full"), WriteMode::Append).unwrap();
             writer.write(b"lost").unwrap();
             assert!(writer.flush().is_err());
             let handle = resources::box_resource(writer, &host).unwrap();
