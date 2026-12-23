@@ -44,9 +44,24 @@ import http.Response
 ##
 ## ## Limits
 ##
-## Request headers are limited to about 64 KiB and 100 fields (`431`), bodies to
-## `max_body_bytes` (`413`), and each wait on a client to `client_timeout`. At
-## most 512 connections are open at once; further clients wait to be accepted.
+## Request headers are limited to about 64 KiB and 100 fields (`431`), the
+## request target to about 64 KB (`414`, or `431` when the headers do not fit
+## beside it), bodies to `max_body_bytes` (`413`), and each wait on a client to
+## `client_timeout`.
+##
+## At most 512 connections are open at once, or fewer where the process may not
+## open many files: a quarter of what `ulimit -n` allows beyond 64, so 240 for a
+## limit of 1024 and 48 for the 256 that is usual on macOS. The limit is read by
+## [`listen!`](#HttpServer.listen!). Further clients wait to be accepted.
+##
+## Requests that a proxy could read differently never reach the handler (`400`):
+## those with a malformed escape in the path, without exactly one `Host`, or
+## with both a `Content-Length` and a `Transfer-Encoding`. After a chunked
+## request the connection closes.
+##
+## A connection ends when its client closes or half-closes it. A client that
+## shuts down its sending side right after a request, as some `nc` commands do,
+## therefore gets no response.
 ##
 ## The server speaks plain HTTP/1.1. Bind `127.0.0.1` to serve only this
 ## machine. For TLS, or to face the internet, put a reverse proxy in front.
@@ -151,7 +166,8 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	## continues. A handler that crashes ends the program.
 	##
 	## The request's URI is the path and query, such as `/search?q=roc`; read
-	## them with [HttpServer.path] and [HttpServer.query_pairs].
+	## them with [HttpServer.path] and [HttpServer.query_pairs]. Header names
+	## arrive in lowercase, however the client wrote them.
 	serve! : HttpServer, (Request => Try(Reply, err)) => Try({}, [Interrupted])
 	serve! = |server, handler!| {
 		while True {

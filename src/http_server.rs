@@ -437,6 +437,52 @@ async fn answer(
     limits: Limits,
 ) -> Response {
     let (parts, body) = request.into_parts();
+    let Some(framing) = framing(&parts) else {
+        let mut response = plain(StatusCode::BAD_REQUEST);
+        close_after(&mut response);
+        return response;
+    };
+    let mut response = answer_framed(parts, body, queue, limits).await;
+    if framing == Framing::Chunked {
+        close_after(&mut response);
+    }
+    response
+}
+
+#[derive(PartialEq, Eq)]
+enum Framing {
+    Plain,
+    Chunked,
+}
+
+/// Refuse (`None`) a request that a proxy in front could understand differently,
+/// and with it where the next one starts or which site it is for.
+///
+/// Hyper drops a `Content-Length` that follows a `Transfer-Encoding`, so having
+/// both cannot always be told. A chunked request is therefore always the last
+/// on its connection, which leaves nothing to disagree about.
+fn framing(parts: &hyper::http::request::Parts) -> Option<Framing> {
+    let hosts = parts.headers.get_all(header::HOST).iter().count();
+    if hosts > 1 || (hosts == 0 && parts.version == hyper::Version::HTTP_11) {
+        return None;
+    }
+    if !parts.headers.contains_key(header::TRANSFER_ENCODING) {
+        return Some(Framing::Plain);
+    }
+    (!parts.headers.contains_key(header::CONTENT_LENGTH)).then_some(Framing::Chunked)
+}
+
+fn close_after(response: &mut Response) {
+    let close = HeaderValue::from_static("close");
+    response.headers_mut().insert(header::CONNECTION, close);
+}
+
+async fn answer_framed(
+    parts: hyper::http::request::Parts,
+    body: hyper::body::Incoming,
+    queue: &Queue,
+    limits: Limits,
+) -> Response {
     let target = parts
         .uri
         .path_and_query()
@@ -580,7 +626,7 @@ async fn serve_dir(
     })
     .await;
     match looked_up {
-        Ok(Ok(Lookup::File(found))) => file_response(found, headers),
+        Ok(Ok(Lookup::File(found))) => file_response(found, method, headers),
         Ok(Ok(Lookup::MissingSlash)) => {
             let location = format!("{}/{}", &target[..path_len], &target[path_len..]);
             let mut response = plain(StatusCode::MOVED_PERMANENTLY);
@@ -595,7 +641,11 @@ async fn serve_dir(
     }
 }
 
-fn file_response(mut found: static_files::Found, request: &hyper::HeaderMap) -> Response {
+fn file_response(
+    mut found: static_files::Found,
+    method: &Method,
+    request: &hyper::HeaderMap,
+) -> Response {
     let builder = hyper::Response::builder()
         .header(header::CACHE_CONTROL, "no-cache")
         .header(header::ACCEPT_RANGES, "bytes")
@@ -606,9 +656,14 @@ fn file_response(mut found: static_files::Found, request: &hyper::HeaderMap) -> 
     };
     let sent = |name| request.get(name).and_then(|value| value.to_str().ok());
 
-    if let (Some(known), Some(etag)) = (sent(header::IF_NONE_MATCH), &found.etag) {
+    if let Some(etag) = &found.etag {
         let same = |tag: &str| tag == "*" || tag.trim_start_matches("W/") == etag;
-        if known.split(',').any(|tag| same(tag.trim())) {
+        let mut known = request
+            .get_all(header::IF_NONE_MATCH)
+            .iter()
+            .filter_map(|line| line.to_str().ok())
+            .flat_map(|line| line.split(','));
+        if known.any(|tag| same(tag.trim())) {
             return builder
                 .status(StatusCode::NOT_MODIFIED)
                 .body(Body::Empty)
@@ -621,7 +676,8 @@ fn file_response(mut found: static_files::Found, request: &hyper::HeaderMap) -> 
     // the parts it already has.
     let current = sent(header::IF_RANGE).is_none_or(|tag| Some(tag) == found.etag.as_deref());
     let range = sent(header::RANGE)
-        .filter(|_| current)
+        // Ranges are defined for GET only.
+        .filter(|_| current && method == Method::GET)
         .map_or(Range::Whole, |range| parse_range(range, found.len));
     let len = found.len;
     let (builder, start, left) = match range {
@@ -710,7 +766,10 @@ fn custom_response<'a>(
         .ok()
         .filter(|status| !status.is_informational())
         .ok_or_else(|| format!("the response has the invalid status {status}"))?;
-    let bodiless = matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED);
+    let bodiless = matches!(
+        status,
+        StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT | StatusCode::NOT_MODIFIED
+    );
     let mut response = hyper::Response::new(if body.is_empty() || bodiless {
         Body::Empty
     } else {
@@ -1197,6 +1256,9 @@ mod tests {
             head.starts_with("HTTP/1.1 304 ") && body.is_empty(),
             "{head}"
         );
+        let two_lines = format!("If-None-Match: \"x\"\r\nIf-None-Match: {etag}\r\n");
+        let (head, _) = fetch("/data.PNG", &two_lines);
+        assert!(head.starts_with("HTTP/1.1 304 "), "{head}");
         let (head, body) = fetch("/data.PNG", "If-None-Match: \"x\"\r\n");
         assert!(head.starts_with("HTTP/1.1 200 ") && body == bytes, "{head}");
 
@@ -1238,7 +1300,7 @@ mod tests {
         ] {
             let stream = send(
                 &server,
-                &format!("{method} /a.txt HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"),
+                &format!("{method} /a.txt HTTP/1.1\r\nHost: test\r\nRange: bytes=0-1\r\nConnection: close\r\n\r\n"),
             );
             assert_eq!(next(&mut server).method, method);
             server.reply(reply);
@@ -1499,6 +1561,42 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_requests_are_refused_and_end_the_connection() {
+        let mut server = start(LIMITS);
+        let smuggled = "0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: test\r\n\r\n";
+        for head in [
+            "Host: test\r\nContent-Length: 5\r\nTransfer-Encoding: chunked",
+            "X: no host",
+            "Host: a\r\nHost: b",
+        ] {
+            let (head, _) = finish(send(
+                &server,
+                &format!("POST / HTTP/1.1\r\n{head}\r\n\r\n{smuggled}"),
+            ));
+            assert!(head.starts_with("HTTP/1.1 400 "), "{head}");
+            assert!(head.contains("connection: close\r\n"), "{head}");
+        }
+        // Hyper hides the length here, so the request is answered as chunked,
+        // but nothing after it is.
+        let stream = send(
+            &server,
+            &format!("POST /first HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n{smuggled}"),
+        );
+        assert_eq!(next(&mut server).target, "/first");
+        server.reply(text("ok"));
+        let (head, body) = finish(stream);
+        assert!(head.contains("connection: close\r\n"), "{head}");
+        assert_eq!(body, b"ok");
+        assert!(server.queue.waiting().exchanges.is_empty());
+
+        // HTTP/1.0 had no `Host`.
+        let stream = send(&server, "GET /old HTTP/1.0\r\n\r\n");
+        assert_eq!(next(&mut server).target, "/old");
+        server.reply(text("ok"));
+        assert_eq!(finish(stream).1, b"ok");
+    }
+
+    #[test]
     fn ranges_follow_the_rules_for_one_range() {
         let part = |first, last| Range::Part { first, last };
         for (range, len, expected) in [
@@ -1535,12 +1633,10 @@ mod tests {
         assert_eq!(ok.headers()["content-type"], "text/plain; charset=utf-8");
         let typed = custom_response(200, [("Content-Type", "a/b")].into_iter(), b"hi").unwrap();
         assert_eq!(typed.headers()["content-type"], "a/b");
-        assert!(matches!(
-            custom_response(204, std::iter::empty(), b"hi")
-                .unwrap()
-                .body(),
-            Body::Empty
-        ));
+        for status in [204, 205, 304] {
+            let response = custom_response(status, std::iter::empty(), b"hi").unwrap();
+            assert!(matches!(response.body(), Body::Empty), "{status}");
+        }
         for status in [0, 99, 100, 101, 1000] {
             assert!(
                 custom_response(status, std::iter::empty(), b"").is_err(),
