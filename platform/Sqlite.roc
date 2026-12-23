@@ -953,6 +953,15 @@ sql_plain = |byte|
 		_ => Plain
 	}
 
+## Whether the next byte is neither in quotes nor in a comment, unless it makes
+## the byte before it the beginning of one.
+is_code : SqlState -> Bool
+is_code = |state|
+	match state {
+		Plain | Dash | Slash => True
+		_ => False
+	}
+
 ## Join a literal's segments with numbered parameter markers, refusing a
 ## literal in which an interpolation would not be a parameter.
 sql_from_segments : List(Str) -> Try(Str, Str)
@@ -963,23 +972,21 @@ sql_from_segments = |segments| {
 	last = segments.len() - 1
 	for segment in segments {
 		for byte in segment.to_utf8() {
-			if $state == Plain and byte == '?' {
-				return Err("a `?` marker cannot be mixed with interpolated parameters; interpolate the value, or use Query.new")
+			# A marker of the literal's own would share the number of an
+			# interpolated one, and so its value.
+			if is_code($state) and (byte == '?' or byte == ':' or byte == '@') {
+				return Err("a `?`, `:name` or `@name` marker cannot be mixed with interpolated parameters; interpolate the value, or use Query.new")
 			}
 			$state = sql_step($state, byte)
 		}
 		$sql = $sql.concat(segment)
 		if $next_param <= last {
-			match $state {
-				Plain | Dash | Slash => {
-					$sql = $sql.concat("?${$next_param.to_str()}")
-					$state = Plain
-					$next_param = $next_param + 1
-				}
-				_ => {
-					return Err("an interpolation inside a quoted SQL string or a comment is not a parameter; remove the quotes")
-				}
+			if !is_code($state) {
+				return Err("an interpolation inside a quoted SQL string or a comment is not a parameter; remove the quotes")
 			}
+			$sql = $sql.concat("?${$next_param.to_str()}")
+			$state = Plain
+			$next_param = $next_param + 1
 		}
 	}
 	Ok($sql)
@@ -998,6 +1005,9 @@ expect sql_from_segments(["a /* * ", " */"]).is_err()
 expect sql_from_segments(["a `", "`"]).is_err()
 expect sql_from_segments(["a [", "]"]).is_err()
 expect sql_from_segments(["a = ? AND b = ", ""]).is_err()
+expect sql_from_segments(["a = -? AND b = ", ""]).is_err()
+expect sql_from_segments(["a = :a AND b = ", ""]).is_err()
+expect sql_from_segments(["a = @a AND b = ", ""]).is_err()
 expect sql_from_segments(["a = '?' AND b = ", ""]) == Ok("a = '?' AND b = ?1")
 
 expect resolve([Name("b"), Index(0), Name("a")], ["a", "b"]) == Ok([1, 0, 0])
