@@ -50,6 +50,9 @@ VALGRIND_ARGS = (
     "--errors-for-leak-kinds=all",
     "--track-origins=yes",
     "--realloc-zero-bytes-frees=no",
+    # Valgrind runs one thread at a time. By default a thread that never blocks
+    # can keep the host's network thread from running for many seconds.
+    "--fair-sched=yes",
     f"--suppressions={ROOT / 'ci' / 'valgrind.supp'}",
 )
 
