@@ -7,8 +7,8 @@ on:
         description: "threaded-cli version, for example 0.1.0 or 0.1.0-rc1 (the tag becomes threaded-cli-0.1.0)"
         required: true
         type: string
-  # Disabled in this fork: ci.yml covers pull requests. Uncomment to dry-run releases on them.
-  # pull_request:
+  # A dry run: everything but publishing.
+  pull_request:
 
 # Do not add permissions here! Configure them at the job level!
 permissions: {}
@@ -98,11 +98,9 @@ jobs:
         shell: pwsh
         run: python scripts/build.py
 
-      # Disabled in this fork for release speed (2 min); bundle.py still checks the inventory.
-      # Uncomment to re-enable.
-      # - name: Verify Windows runtime ABI and redistribution evidence
-      #   shell: pwsh
-      #   run: python -m unittest scripts/test_windows_runtime.py
+      - name: Verify Windows runtime ABI and redistribution evidence
+        shell: pwsh
+        run: python -m unittest scripts/test_windows_runtime.py
 
       - name: Upload Windows host
         uses: actions/upload-artifact@v7
@@ -112,17 +110,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Upstream builds these and the macOS hosts, tests and bundles on one macOS runner
-  # after the Windows job. This fork's releases leave macOS out, because its runners have
-  # long queues. To include it again, uncomment the entry below and remove
-  # `--omit-targets x64mac,arm64mac` from the bundle and smoke check commands.
   build-unix-hosts:
     name: Build ${{ matrix.name }} hosts
     needs: [rust-version, release-info]
     strategy:
       matrix:
         include:
-          # - {name: macOS, os: macos-15, targets: x64mac arm64mac, rust_targets: "x86_64-apple-darwin,aarch64-apple-darwin"}
+          - {name: macOS, os: macos-15, targets: x64mac arm64mac, rust_targets: "x86_64-apple-darwin,aarch64-apple-darwin"}
           - {name: Linux x64, os: ubuntu-24.04, targets: x64musl, rust_targets: x86_64-unknown-linux-musl}
           - {name: Linux arm64, os: ubuntu-24.04-arm, targets: arm64musl, rust_targets: aarch64-unknown-linux-musl}
     runs-on: ${{ matrix.os }}
@@ -190,6 +184,12 @@ jobs:
           nightly-tag: nightly-2026-12-16-0107675
           cache: 'false'
 
+      # The full suite below compiles the host's unit tests.
+      - name: Install Zig
+        uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
+        with:
+          version: 0.17.0
+
       - name: Install Rust
         run: |
           rustup toolchain install "${{ needs.rust-version.outputs.version }}" --profile minimal
@@ -201,7 +201,7 @@ jobs:
           name: windows-x64-host
           path: platform/targets/x64win
 
-      - name: Download Linux hosts
+      - name: Download Linux and macOS hosts
         uses: actions/download-artifact@v8
         with:
           pattern: unix-hosts-*
@@ -214,12 +214,10 @@ jobs:
           RELEASE_VERSION: ${{ needs.release-info.outputs.release_version }}
         run: python3 scripts/check_release_version.py "$RELEASE_VERSION" --update
 
-      # Disabled in this fork for release speed (4 min): run ./scripts/test.py locally
-      # before a release. To re-enable, uncomment and install Zig above.
-      # - name: Validate package
-      #   env:
-      #     NO_BUILD: "1"
-      #   run: ./scripts/test.py
+      - name: Validate package
+        env:
+          NO_BUILD: "1"
+        run: ./scripts/test.py
 
       # The releases of this repository without the prefix are not of this platform.
       - name: Resolve previous release
@@ -255,17 +253,14 @@ jobs:
         run: python3 scripts/third_party_notices.py --check
 
       - name: Bundle platform
-        run: ./scripts/bundle.py --output-dir dist --omit-targets x64mac,arm64mac
+        run: ./scripts/bundle.py --output-dir dist
 
       - name: Prepare release bundle metadata
         id: bundles
         uses: roc-lang/release-package/actions/prepare-bundles@af2f0cd8662874b825ff3917f4286e793ba18c55
         with:
           bundle_glob: dist/*.tar.zst
-          # Reduced in this fork to one Linux smoke check. To test everywhere again, restore
-          # this list and the lines commented out in test-bundles.
-          # test_os_json: '["macos-15","macos-15-intel","ubuntu-22.04","windows-2025"]'
-          test_os_json: '["ubuntu-22.04"]'
+          test_os_json: '["macos-15","macos-15-intel","ubuntu-22.04","ubuntu-24.04-arm","windows-2025"]'
 
       - name: Upload release bundles
         uses: actions/upload-artifact@v7
@@ -307,12 +302,11 @@ jobs:
           nightly-tag: nightly-2026-12-16-0107675
           cache: 'false'
 
-      # Only the full suite below needs Rust.
-      # - name: Install Rust
-      #   shell: bash
-      #   run: |
-      #     rustup toolchain install "${{ needs.rust-version.outputs.version }}" --profile minimal
-      #     rustup default "${{ needs.rust-version.outputs.version }}"
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install "${{ needs.rust-version.outputs.version }}" --profile minimal
+          rustup default "${{ needs.rust-version.outputs.version }}"
 
       - name: Download release bundles
         uses: actions/download-artifact@v8
@@ -324,8 +318,7 @@ jobs:
         if: matrix.os != 'windows-2025'
         uses: roc-lang/release-package/actions/test-bundle@af2f0cd8662874b825ff3917f4286e793ba18c55
         with:
-          # test_bundle_command: ./scripts/test.py --bundle-path
-          test_bundle_command: ./scripts/test.py --smoke --omit-targets x64mac,arm64mac --bundle-path
+          test_bundle_command: ./scripts/test.py --bundle-path
           bundle_path: .release/test-bundles/${{ matrix.artifact_file }}
           bundle_name: ${{ matrix.bundle_name }}
           release_version: ${{ needs.build.outputs.release_version }}

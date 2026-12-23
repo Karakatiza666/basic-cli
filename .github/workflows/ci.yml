@@ -2,18 +2,12 @@ name: CI
 
 on:
   pull_request:
-  # This fork runs only `validate sources` on Linux, to keep runners free for releases.
-  # Everything marked `if: inputs.full` runs when dispatched with `full`; delete those
-  # lines to run it always, as upstream does. See "Bringing back the full CI" in CONTRIBUTING.md.
   workflow_dispatch:
-    inputs:
-      full:
-        description: "Run every check on every OS (upstream's full CI)"
-        default: false
-        type: boolean
-  # schedule:
-  #   # Run daily at 11 AM UTC, after the nightlies are typically published.
-  #   - cron: '0 11 * * *'
+  schedule:
+    # Run daily at 11 AM UTC, after the nightlies are typically published. GitHub runs
+    # schedules only from the default branch, so this does nothing on `threaded-cli`
+    # while `main`, which tracks upstream, is the default branch: dispatch it instead.
+    - cron: '0 11 * * *'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -38,7 +32,6 @@ jobs:
   # The host has substantial per-OS code, so lint and test it on each one.
   rust:
     name: Rust format, lint, and test (${{ matrix.os }})
-    if: inputs.full
     needs: rust-version
     strategy:
       fail-fast: false
@@ -92,13 +85,11 @@ jobs:
       - name: Format, check, and test examples
         run: ./scripts/test.py --operation validate
       - name: Check musl allocator syscall churn
-        if: inputs.full
         run: |
           sudo apt-get update
           sudo apt-get install --yes strace
           python3 scripts/test_musl_allocator.py
       - name: Check native resource ownership with glibc and Valgrind
-        if: inputs.full
         run: |
           sudo apt-get update
           sudo apt-get install --yes valgrind
@@ -106,7 +97,6 @@ jobs:
 
   nix:
     name: Nix release consumer (${{ matrix.os }})
-    if: inputs.full
     strategy:
       fail-fast: false
       matrix:
@@ -121,7 +111,6 @@ jobs:
 
   validate-windows:
     name: validate sources (windows)
-    if: inputs.full
     needs: rust-version
     runs-on: windows-2025
     steps:
@@ -149,7 +138,6 @@ jobs:
 
   build-examples:
     name: build examples (${{ matrix.target }})
-    if: inputs.full
     needs: [rust-version, validate]
     permissions:
       contents: read
@@ -205,10 +193,21 @@ jobs:
           name: basic-cli-example-binaries-${{ matrix.target }}
           path: dist/example-binaries/${{ matrix.target }}
           if-no-files-found: error
+      # Finds compilers and hosts that do not count references atomically. It takes
+      # luck to hit such a race, so this repeats what `run examples` does 3 times.
+      - name: Count references in many threads
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          mkdir -p target/stress
+          for opt in dev size speed; do
+            echo "=== --opt=$opt"
+            roc build tests/tasks-stress.roc --opt=$opt --target="${{ matrix.target }}" --no-cache --output="target/stress/$opt.exe"
+            time "./target/stress/$opt.exe" 15
+          done
 
   run-examples:
     name: run examples (${{ matrix.target }})
-    if: inputs.full
     needs: [rust-version, build-examples]
     strategy:
       fail-fast: false

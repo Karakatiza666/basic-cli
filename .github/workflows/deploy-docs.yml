@@ -1,5 +1,7 @@
 name: Deploy docs to Pages
 
+# This is upstream's, and publishes the docs of `main`. It never starts by itself on
+# `threaded-cli`, whose releases have their docs attached instead.
 on:
   push:
     branches:

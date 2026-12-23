@@ -1,15 +1,14 @@
 name: Linker inputs
 on:
   workflow_dispatch:
-  # Disabled in this fork, which uses upstream's published inputs. Uncomment to re-enable.
-  # pull_request:
-  #   paths:
-  #     - '.github/workflows/linker-inputs.yml'
-  #     - 'native/linker-inputs/**'
-  #     - 'native/windows/**'
-  #     - 'scripts/linker_inputs.py'
-  #     - 'scripts/windows_runtime.py'
-  #     - 'scripts/test_linker_inputs.py'
+  pull_request:
+    paths:
+      - '.github/workflows/linker-inputs.yml'
+      - 'native/linker-inputs/**'
+      - 'native/windows/**'
+      - 'scripts/linker_inputs.py'
+      - 'scripts/windows_runtime.py'
+      - 'scripts/test_linker_inputs.py'
 permissions: {}
 jobs:
   build:
@@ -45,7 +44,8 @@ jobs:
       group: linker-inputs-publication
       cancel-in-progress: false
     needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    # Not the default branch, which tracks upstream.
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'threaded-cli'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

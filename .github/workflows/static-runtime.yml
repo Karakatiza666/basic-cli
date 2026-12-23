@@ -1,7 +1,6 @@
 name: Static runtime validation
 on:
-  # Disabled in this fork; run it by hand. Uncomment to run on pull requests.
-  # pull_request:
+  pull_request:
   workflow_dispatch:
 permissions: {}
 jobs:
