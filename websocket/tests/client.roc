@@ -15,7 +15,8 @@ main! = |args|
 	match args.map(OsStr.display) {
 		["echo", url] => echo!(WebSocket.connect!(url, { protocols: ["v1"], headers: [("X-Test", "a b")] })?)
 		["echo-tls", url, pem] => echo!(WebSocket.connect!(url, { trust: AddPem(Path.utf8(pem).read_bytes!()?) })?)
-		["connect", url] => show!(WebSocket.connect!(url, { connect_timeout: Duration.seconds(2), keep_alive: Every(Duration.millis(300)) }))
+		# Windows needs 2 seconds to give up on the IPv6 address of localhost.
+		["connect", url] => show!(WebSocket.connect!(url, { connect_timeout: Duration.seconds(5), keep_alive: Every(Duration.millis(300)) }))
 		["wrong"] => wrong!()
 		["autobahn", url] => autobahn!(url)
 		_ => Err(UnknownMode)

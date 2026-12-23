@@ -563,7 +563,7 @@ class ClientSide(unittest.TestCase):
         self.addCleanup(done.set)
         started = time.monotonic()
         self.assertIn("TimedOut", self.client("connect", self.serve(lambda *_: done.wait(WAIT))).stdout)
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 9)
 
     def test_wrong_arguments(self):
         refused = "TcpErr("
