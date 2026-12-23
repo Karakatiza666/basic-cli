@@ -19,8 +19,6 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "x64mac": "x86_64-apple-darwin",
-    "arm64mac": "aarch64-apple-darwin",
     "x64musl": "x86_64-unknown-linux-musl",
     "arm64musl": "aarch64-unknown-linux-musl",
 }

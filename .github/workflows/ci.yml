@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -145,12 +145,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x64mac
-            os: macos-26-intel
-            rust_target: x86_64-apple-darwin
-          - target: arm64mac
-            os: macos-26
-            rust_target: aarch64-apple-darwin
           - target: x64musl
             os: ubuntu-24.04
             rust_target: x86_64-unknown-linux-musl
@@ -213,12 +207,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x64mac
-            os: macos-26-intel
-            valgrind: false
-          - target: arm64mac
-            os: macos-26
-            valgrind: false
           - target: x64musl
             os: ubuntu-24.04
             valgrind: true

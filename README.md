@@ -42,7 +42,7 @@ Development and releases are on the `threaded-cli` branch. `main` tracks upstrea
 
 ## Supported targets
 
-Releases have a host for each of these targets, and CI runs the tests on all of them:
+Releases have a host for each of these targets, and CI runs the tests on all of them. Those for macOS come with 0.1.1:
 
 | Roc target | Operating system | Architecture |
 | --- | --- | --- |
