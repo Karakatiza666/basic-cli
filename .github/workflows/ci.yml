@@ -5,12 +5,13 @@ on:
   workflow_dispatch:
   schedule:
     # Run daily at 11 AM UTC, after the nightlies are typically published. GitHub runs
-    # schedules only from the default branch, so this does nothing on `threaded-cli`
-    # while `main`, which tracks upstream, is the default branch: dispatch it instead.
+    # schedules only from the default branch, `threaded-cli`.
     - cron: '0 11 * * *'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Only a newer push to a pull request replaces a run. The daily run must not cancel one
+  # that a release waits for.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 # Do not add permissions here! Configure them at the job level!

@@ -44,7 +44,7 @@ jobs:
       group: linker-inputs-publication
       cancel-in-progress: false
     needs: build
-    # Not the default branch, which tracks upstream.
+    # Not main, which tracks upstream.
     if: github.event_name == 'workflow_dispatch' && github.ref_name == 'threaded-cli'
     runs-on: ubuntu-24.04
     permissions:

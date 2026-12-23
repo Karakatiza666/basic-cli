@@ -59,7 +59,7 @@ CI pins a specific nightly so the compiler and committed host ABI glue stay in s
 
 ## Verification
 
-Pull requests run every check on every OS, on any target branch. The same runs once a day, but GitHub starts schedules only from the default branch, which here is `main`. To check another branch, dispatch it:
+Pull requests run every check on every OS, on any target branch. The same runs once a day on the default branch, `threaded-cli`. To check another branch, or without waiting, dispatch it:
 
 ```sh
 gh workflow run ci.yml -R <owner>/basic-cli --ref <branch>
@@ -231,7 +231,7 @@ The release only publishes after the full CI has passed on the same commit; the 
    python3 scripts/update_nix_release.py --version X.Y.Z --url <bundle URL>
    ```
 
-The steps of upstream that open follow-up PRs and publish GitHub Pages only run on the default branch, so they do not run here.
+The steps of upstream that open follow-up PRs and publish GitHub Pages only run on `main`, which this fork never releases, so they do not run here.
 
 The `Release` workflow builds the hosts of all five targets, runs the full suite on Linux before it bundles them, and runs it again with the bundle on macOS (ARM64 and x64), Linux (x64 and ARM64) and Windows. It publishes only if all of this passes. A pull request runs the same without publishing.
 
