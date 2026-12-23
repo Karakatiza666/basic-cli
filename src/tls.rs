@@ -311,15 +311,23 @@ fn or_bundled(certificates: Vec<CertificateDer<'static>>) -> RootCertStore {
 #[cfg(windows)]
 fn store_roots() -> Result<RootCertStore, TlsFailure> {
     use schannel::cert_context::ValidUses;
-    use schannel::cert_store::CertStore;
+    use schannel::cert_store::CertStoreBuilder;
     const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
+
+    // Otherwise Windows opens a store for writing too, which it refuses for that
+    // of the machine unless the program runs as an administrator.
+    let mut stores = CertStoreBuilder::new();
+    stores.read_only();
 
     let mut distrusted = Vec::new();
     // Microsoft does not say whether the user's store includes the machine's, as it does for the
     // roots.
-    for open in [CertStore::open_current_user, CertStore::open_local_machine] {
+    for store in [
+        stores.open_current_user("Disallowed"),
+        stores.open_local_machine("Disallowed"),
+    ] {
         // Without this list a root that somebody has distrusted would be used, so nothing is.
-        let store = open("Disallowed").map_err(|error| {
+        let store = store.map_err(|error| {
             TlsFailure::other(format!(
                 "the certificates that Windows distrusts cannot be read: {error}"
             ))
@@ -329,7 +337,7 @@ fn store_roots() -> Result<RootCertStore, TlsFailure> {
 
     let mut usable = Vec::new();
     // The user's store includes the machine's. One that cannot be opened counts as empty.
-    if let Ok(store) = CertStore::open_current_user("ROOT") {
+    if let Ok(store) = stores.open_current_user("ROOT") {
         for found in store.certs() {
             match found.valid_uses() {
                 Ok(ValidUses::Oids(uses)) if !uses.iter().any(|one| one == SERVER_AUTH) => {
