@@ -1120,7 +1120,7 @@
       ]
     },
     {
-      "path": "tests/tasks.roc",
+      "path": "tests/tasks-api.roc",
       "cases": [
         {
           "name": "results-stopping-and-shared-values",
