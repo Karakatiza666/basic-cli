@@ -4,7 +4,6 @@ import InternalHttp
 import IOErr
 import Path
 import Resource
-import Stderr
 import Url
 import http.Method
 import http.Request
@@ -163,7 +162,8 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 	##
 	## If `handler!` returns `Err`, the client gets a bare `500`, the error is
 	## written to stderr with the request's method and path, and serving
-	## continues. A handler that crashes ends the program.
+	## continues. Control characters in that line are escaped, since an error may
+	## quote the client. A handler that crashes ends the program.
 	##
 	## The request's URI is the path and query, such as `/search?q=roc`; read
 	## them with [HttpServer.path] and [HttpServer.query_pairs]. Header names
@@ -177,17 +177,11 @@ HttpServer :: { host : Resource.HttpServer, port : U16 }.{
 					return Err(Interrupted)
 				}
 			}
-			outcome = match handler!(request) {
-				Ok(reply) => Host.http_server_reply!(server.host, to_host_reply(reply))
-				Err(err) => {
-					_ = Host.http_server_reply!(server.host, Fail)
-					Err(Str.inspect(err))
-				}
+			host_reply = match handler!(request) {
+				Ok(reply) => to_host_reply(reply)
+				Err(err) => Fail(Str.inspect(err))
 			}
-			match outcome {
-				Ok({}) => {}
-				Err(problem) => Stderr.line!("${request.method_str()} ${path(request)} failed: ${problem}") ?? {}
-			}
+			Host.http_server_reply!(server.host, host_reply)
 		}
 	}
 

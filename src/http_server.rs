@@ -40,6 +40,8 @@ const MAX_CONNECTIONS: u64 = 512;
 /// little more passes if it arrives complete in one read. The number of fields
 /// has hyper's own limit, 100.
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+/// How long a caught signal lets an error message wait for a blocked stderr.
+const LOG_GRACE: Duration = Duration::from_secs(1);
 /// How long resolving and binding the address may take.
 const BIND_TIMEOUT_NANOS: u64 = 10_000_000_000;
 /// How long responses being sent may take to finish once the server stops.
@@ -199,8 +201,9 @@ impl Drop for Place<'_> {
 pub(crate) struct Server {
     port: u16,
     queue: Arc<Queue>,
-    /// Where the answer to the request that `next` returned last goes.
-    current: Option<oneshot::Sender<Reply>>,
+    /// The request that `next` returned last: where its answer goes, and its
+    /// method and path for an error message.
+    current: Option<(oneshot::Sender<Reply>, String)>,
     /// Dropping it tells every task to stop.
     stop: Option<watch::Sender<()>>,
     /// Ends once every task of this server has.
@@ -238,16 +241,46 @@ impl Server {
                 exchange = self.queue.pop() => Some(exchange),
             }
         })?;
-        self.current = Some(reply);
+        let path = request.target.split('?').next().unwrap_or_default();
+        self.current = Some((reply, format!("{} {path}", request.method)));
         Some(request)
     }
 
+    /// Answer the request that `next` returned last.
     fn reply(&mut self, reply: Reply) {
-        if let Some(current) = self.current.take() {
+        if let Some((sender, _)) = self.current.take() {
             // An error means the client has gone.
-            let _ = current.send(reply);
+            let _ = sender.send(reply);
         }
     }
+
+    /// Answer it with a bare `500`, and describe the problem on stderr.
+    fn fail(&mut self, problem: &str) {
+        let Some((sender, request)) = self.current.take() else {
+            return;
+        };
+        let _ = sender.send(Reply::Respond(plain(StatusCode::INTERNAL_SERVER_ERROR)));
+        // Nowhere is left to report that stderr does not work.
+        let _ = crate::native_stdio::line_despite_signal(
+            crate::native_stdio::Stream::Stderr,
+            printable(&format!("{request} failed: {problem}")).as_bytes(),
+            LOG_GRACE,
+        );
+    }
+}
+
+/// Keep text from a client, which an error can quote, from starting a new line
+/// or controlling the terminal.
+fn printable(text: &str) -> String {
+    let mut printable = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control() {
+            printable.extend(character.escape_default());
+        } else {
+            printable.push(character);
+        }
+    }
+    printable
 }
 
 impl Drop for Server {
@@ -947,18 +980,14 @@ pub extern "C" fn hosted_http_server_next(handle: *mut u64) -> HostHttpServerNex
     }
 }
 
-/// Convert a reply made in Roc. The `Reply` is sent either way: if the one asked
-/// for is unusable it is a bare `500`, and the `Err` says why.
-fn convert_reply(
-    reply: FailOrRespondOrServeDir,
-    roc_host: &RocHost,
-) -> (Reply, Result<(), String>) {
-    let converted = match reply.tag {
+/// Convert a reply made in Roc. If it is unusable, the `Err` says why.
+fn convert_reply(reply: FailOrRespondOrServeDir, roc_host: &RocHost) -> Result<Reply, String> {
+    match reply.tag {
         FailOrRespondOrServeDirTag::Fail => {
-            return (
-                Reply::Respond(plain(StatusCode::INTERNAL_SERVER_ERROR)),
-                Ok(()),
-            )
+            let error = ManuallyDrop::into_inner(unsafe { reply.payload.fail });
+            let problem = error.as_str().to_owned();
+            unsafe { error.decref(roc_host) };
+            Err(problem)
         }
         FailOrRespondOrServeDirTag::Respond => {
             let response: RocResponse = ManuallyDrop::into_inner(unsafe { reply.payload.respond });
@@ -977,37 +1006,18 @@ fn convert_reply(
                 .map(Reply::ServeDir)
                 .map_err(|error| error.to_string())
         }
-    };
-    match converted {
-        Ok(reply) => (reply, Ok(())),
-        Err(problem) => (
-            Reply::Respond(plain(StatusCode::INTERNAL_SERVER_ERROR)),
-            Err(problem),
-        ),
     }
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_http_server_reply(
-    handle: *mut u64,
-    reply: FailOrRespondOrServeDir,
-) -> HostHttpServerReplyResult {
+pub extern "C" fn hosted_http_server_reply(handle: *mut u64, reply: FailOrRespondOrServeDir) {
     let roc_host = roc_host();
-    let (reply, outcome) = convert_reply(reply, roc_host);
-    unsafe { resources::resource_ref::<Server>(handle) }.reply(reply);
-    resources::release(handle, roc_host);
-    match outcome {
-        Ok(()) => HostHttpServerReplyResult {
-            tag: HostHttpServerReplyResultTag::Ok,
-            payload: HostHttpServerReplyResultPayload { ok: [] },
-        },
-        Err(problem) => HostHttpServerReplyResult {
-            tag: HostHttpServerReplyResultTag::Err,
-            payload: HostHttpServerReplyResultPayload {
-                err: ManuallyDrop::new(RocStr::from_str(&problem, roc_host)),
-            },
-        },
+    let server = unsafe { resources::resource_ref::<Server>(handle) };
+    match convert_reply(reply, roc_host) {
+        Ok(reply) => server.reply(reply),
+        Err(problem) => server.fail(&problem),
     }
+    resources::release(handle, roc_host);
 }
 
 #[cfg(test)]
@@ -1594,6 +1604,15 @@ mod tests {
         assert_eq!(next(&mut server).target, "/old");
         server.reply(text("ok"));
         assert_eq!(finish(stream).1, b"ok");
+    }
+
+    #[test]
+    fn errors_cannot_control_the_terminal() {
+        assert_eq!(printable("caf\u{e9} \"a\" \\"), "caf\u{e9} \"a\" \\");
+        assert_eq!(
+            printable("a\r\nb\t\u{1b}[31m\u{7f}\u{9b}2J"),
+            "a\\r\\nb\\t\\u{1b}[31m\\u{7f}\\u{9b}2J"
+        );
     }
 
     #[test]

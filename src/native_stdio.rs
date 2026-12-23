@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 #[path = "native_stdio/unix.rs"]
@@ -155,9 +155,14 @@ impl Request {
         matches!(self.state.lock().unwrap().phase, Phase::Done)
     }
 
-    fn wait(&self) -> io::Result<Response> {
+    /// Wait for the result, for no longer than `patience` once a caught signal
+    /// is pending.
+    fn wait(&self, patience: Duration) -> io::Result<Response> {
+        let mut pending_since = None;
         loop {
-            if crate::signals::is_pending() {
+            if crate::signals::is_pending()
+                && pending_since.get_or_insert_with(Instant::now).elapsed() >= patience
+            {
                 self.cancel();
             }
             let mut state = self.state.lock().unwrap();
@@ -350,6 +355,14 @@ fn submit(operation: Operation, stream: Option<Stream>) -> io::Result<Response> 
     if crate::signals::is_pending() {
         return Err(interrupted());
     }
+    submit_despite_signal(operation, stream, Duration::ZERO)
+}
+
+fn submit_despite_signal(
+    operation: Operation,
+    stream: Option<Stream>,
+    patience: Duration,
+) -> io::Result<Response> {
     let backend = backend()?;
     let sender = match stream {
         None => &backend.input,
@@ -360,16 +373,23 @@ fn submit(operation: Operation, stream: Option<Stream>) -> io::Result<Response> 
     sender
         .send(request.clone())
         .map_err(|_| io::Error::other("native I/O worker stopped"))?;
-    request.wait()
+    request.wait(patience)
+}
+
+fn with_newline(bytes: &[u8]) -> Operation {
+    let mut bytes = bytes.to_vec();
+    bytes.push(b'\n');
+    Operation::Write(bytes)
 }
 
 pub fn line(stream: Stream, bytes: &[u8]) -> io::Result<()> {
-    if crate::signals::is_pending() {
-        return Err(interrupted());
-    }
-    let mut bytes = bytes.to_vec();
-    bytes.push(b'\n');
-    submit(Operation::Write(bytes), Some(stream)).map(|_| ())
+    submit(with_newline(bytes), Some(stream)).map(|_| ())
+}
+
+/// Write a line that a pending signal must not suppress. If the stream is
+/// blocked, the signal still ends the wait, after `patience`.
+pub fn line_despite_signal(stream: Stream, bytes: &[u8], patience: Duration) -> io::Result<()> {
+    submit_despite_signal(with_newline(bytes), Some(stream), patience).map(|_| ())
 }
 
 pub fn write(stream: Stream, bytes: &[u8]) -> io::Result<()> {
@@ -432,9 +452,25 @@ mod tests {
         assert!(request.done());
         assert!(request.state.lock().unwrap().operation.is_none());
         assert_eq!(
-            request.wait().err().unwrap().kind(),
+            request.wait(Duration::ZERO).err().unwrap().kind(),
             io::ErrorKind::Interrupted
         );
+    }
+
+    #[test]
+    fn a_pending_signal_leaves_time_for_an_important_line() {
+        crate::signals::set_test_pending(true);
+        let important = line_despite_signal(Stream::Stderr, b"important", Duration::from_secs(5));
+        let ordinary = line(Stream::Stderr, b"ordinary");
+        // A blocked stream does not hold up the signal for longer than that.
+        let blocked = Request::new(Operation::Write(vec![1]));
+        let started = Instant::now();
+        let gave_up = blocked.wait(Duration::from_millis(50));
+        crate::signals::set_test_pending(false);
+        assert!(important.is_ok());
+        assert_eq!(ordinary.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(gave_up.err().unwrap().kind(), io::ErrorKind::Interrupted);
+        assert!(started.elapsed() >= Duration::from_millis(50));
     }
 
     #[test]
@@ -488,7 +524,7 @@ mod tests {
                 }
             });
             assert_eq!(
-                request.wait().err().unwrap().kind(),
+                request.wait(Duration::ZERO).err().unwrap().kind(),
                 io::ErrorKind::Interrupted
             );
             eprintln!("native cancellation acknowledged");
