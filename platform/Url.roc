@@ -468,13 +468,14 @@ parse_port = |raw, scheme|
 			}
 	}
 
+# Saturates at `U64.highest`, which is out of range for every caller.
 parse_decimal : Str -> Try(U64, [NotDecimal])
 parse_decimal = |raw| {
 	bytes = Str.to_utf8(raw)
 	if List.is_empty(bytes) or Bool.not(List.all(bytes, is_digit)) {
 		Err(NotDecimal)
 	} else {
-		Ok(List.fold(bytes, 0, |acc, byte| acc * 10 + U8.to_u64(byte - 48)))
+		Ok(List.fold(bytes, 0, |acc, byte| acc.times_saturated(10).plus_saturated(U8.to_u64(byte - 48))))
 	}
 }
 
@@ -1120,6 +1121,8 @@ expect
 
 expect Url.parse("https://example.com:") == Err(InvalidPort(""))
 
+expect Url.parse("http://h:99999999999999999999999/") == Err(PortOutOfRange(U64.highest))
+expect Url.parse("http://99999999999999999999999.1.1.1/") == Err(InvalidIpv4("99999999999999999999999.1.1.1"))
 expect Url.parse("https://example.com:65536") == Err(PortOutOfRange(65536))
 
 expect Url.parse("https://example_com") == Err(InvalidHost("example_com"))
