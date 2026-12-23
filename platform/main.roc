@@ -11,7 +11,7 @@ platform ""
 		## error to stderr) on any other `Err`.
 		main! : List(OsStr) => Try({}, [Exit(I32), Interrupted, ..])
 	}
-	exposes [Cmd, Duration, Env, File, Http, IOErr, Locale, Monotonic, OsStr, Path, Random, Signal, Sleep, Sqlite, Stderr, Stdin, Stdout, System, Tcp, Tls, Tty, UnixSocket, Url, Utc, Wait]
+	exposes [Cmd, Duration, Env, File, Http, HttpServer, IOErr, Locale, Monotonic, OsStr, Path, Random, Signal, Sleep, Sqlite, Stderr, Stdin, Stdout, System, Tcp, Tls, Tty, UnixSocket, Url, Utc, Wait]
 	packages {
 		# HTTP data types (Method, Request, Response) come from the shared
 		# roc-lang/http package so apps and other packages using it see the same
@@ -74,6 +74,9 @@ platform ""
 		"hosted_file_writer_write_utf8": Host.file_writer_write_utf8!,
 		"hosted_http_pending_result": Host.http_pending_result!,
 		"hosted_http_read_body": Host.http_read_body!,
+		"hosted_http_server_listen": Host.http_server_listen!,
+		"hosted_http_server_next": Host.http_server_next!,
+		"hosted_http_server_reply": Host.http_server_reply!,
 		"hosted_http_start": Host.http_start!,
 		"hosted_locale_all": Host.locale_all!,
 		"hosted_locale_get": Host.locale_get!,
@@ -150,6 +153,7 @@ import Env
 import File
 import Host
 import Http
+import HttpServer
 import IOErr
 import InternalSqlite
 import Locale

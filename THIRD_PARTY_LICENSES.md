@@ -623,6 +623,7 @@ for dual-licensed packages each offered license is included.
 | http-body | 1.0.1 | MIT | all |
 | http-body-util | 0.1.3 | MIT | all |
 | httparse | 1.10.1 | MIT OR Apache-2.0 | all |
+| httpdate | 1.0.3 | MIT OR Apache-2.0 | all |
 | hyper | 1.6.0 | MIT | all |
 | hyper-rustls | 0.27.6 | Apache-2.0 OR ISC OR MIT | all |
 | hyper-util | 0.1.12 | MIT | all |
@@ -688,7 +689,7 @@ for dual-licensed packages each offered license is included.
 
 ### License texts
 
-Applies to: bitflags 2.13.0 (`LICENSE-APACHE`), cfg-if 1.0.3 (`LICENSE-APACHE`), equivalent 1.0.2 (`LICENSE-APACHE`), errno 0.3.14 (`LICENSE-APACHE`), fastrand 2.5.0 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), hashbrown 0.17.1 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), hyper-rustls 0.27.6 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), linux-raw-sys 0.11.0 (`LICENSE-APACHE`), once_cell 1.21.3 (`LICENSE-APACHE`), ring 0.17.14 (`src/polyfill/once_cell/LICENSE-APACHE`), rustix 1.1.2 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), signal-hook-registry 1.4.6 (`LICENSE-APACHE`), smallvec 1.15.1 (`LICENSE-APACHE`), socket2 0.5.10 (`LICENSE-APACHE`), sys-locale 0.3.2 (`LICENSE-APACHE`), tempfile 3.23.0 (`LICENSE-APACHE`), zeroize 1.8.2 (`LICENSE-APACHE`).
+Applies to: bitflags 2.13.0 (`LICENSE-APACHE`), cfg-if 1.0.3 (`LICENSE-APACHE`), equivalent 1.0.2 (`LICENSE-APACHE`), errno 0.3.14 (`LICENSE-APACHE`), fastrand 2.5.0 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), hashbrown 0.17.1 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), httpdate 1.0.3 (`LICENSE-APACHE`), hyper-rustls 0.27.6 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), linux-raw-sys 0.11.0 (`LICENSE-APACHE`), once_cell 1.21.3 (`LICENSE-APACHE`), ring 0.17.14 (`src/polyfill/once_cell/LICENSE-APACHE`), rustix 1.1.2 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), signal-hook-registry 1.4.6 (`LICENSE-APACHE`), smallvec 1.15.1 (`LICENSE-APACHE`), socket2 0.5.10 (`LICENSE-APACHE`), sys-locale 0.3.2 (`LICENSE-APACHE`), tempfile 3.23.0 (`LICENSE-APACHE`), zeroize 1.8.2 (`LICENSE-APACHE`).
 
 ```text
                               Apache License
@@ -1938,6 +1939,30 @@ Applies to: httparse 1.10.1 (`LICENSE-MIT`).
 
 ```text
 Copyright (c) 2015-2025 Sean McArthur
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+Applies to: httpdate 1.0.3 (`LICENSE-MIT`).
+
+```text
+Copyright (c) 2016 Pyfisch
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

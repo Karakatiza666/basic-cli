@@ -213,4 +213,14 @@ Host :: [].{
 	ReadGoal : [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]
 	WaitFor : [HttpPending(Resource.HttpPending), HttpBody(Resource.HttpResponse), Always, At(U64), TcpAccept(Resource.TcpListener), TcpRead(Resource.TcpConnection, ReadGoal), UnixAccept(Resource.UnixSocketListener), UnixRead(Resource.UnixSocketConnection, ReadGoal)]
 	wait_any! : List(WaitFor) => Try(U64, [Interrupted, NoSources])
+
+	# The HTTP server behind `HttpServer`. `http_server_next!` waits for the next
+	# complete request, and `http_server_reply!` answers the request it returned
+	# last. `Fail` and a reply that cannot be sent as given are answered with a
+	# bare 500 and described on stderr.
+	HttpServerRequest : { method : Str, uri : Str, headers : List(InternalHttp.HostHeaderTuple), body : List(U8) }
+	HttpServerReply : [Respond(InternalHttp.ResponseToHost), ServeDir(NativePath), Fail(Str)]
+	http_server_listen! : Str, U16, U64, U64 => Try({ server : Resource.HttpServer, port : U16 }, [HttpServerErr(IOErr)])
+	http_server_next! : Resource.HttpServer => Try(HttpServerRequest, [Interrupted])
+	http_server_reply! : Resource.HttpServer, HttpServerReply => {}
 }

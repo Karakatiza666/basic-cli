@@ -709,6 +709,11 @@ impl ListeningSocket {
         })
     }
 
+    /// The socket, for an owner that waits for clients itself.
+    pub(crate) fn into_inner(self) -> socket2::Socket {
+        self.socket
+    }
+
     pub(crate) fn local_addr(&self) -> io::Result<socket2::SockAddr> {
         self.socket.local_addr()
     }

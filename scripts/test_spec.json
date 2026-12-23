@@ -389,6 +389,74 @@
       ]
     },
     {
+      "path": "examples/http-server.roc",
+      "cases": [
+        {
+          "name": "api-and-files",
+          "client": "http-server-example",
+          "timeout": 30,
+          "live_handles": 0,
+          "exit_code": 130,
+          "stdout_contains": ["Listening on http://127.0.0.1:8000/\nshouting hey\n"]
+        }
+      ]
+    },
+    {
+      "path": "examples/file-server.roc",
+      "cases": [
+        {
+          "name": "serves-a-directory",
+          "client": "file-server-example",
+          "timeout": 30,
+          "exit_code": 130,
+          "stdout_contains": [" on http://127.0.0.1:8000/\n"]
+        }
+      ]
+    },
+    {
+      "path": "tests/http-server-api.roc",
+      "cases": [
+        {
+          "name": "clients",
+          "client": "everything",
+          "timeout": 60,
+          "live_handles": 0,
+          "stdout_contains": [
+            "inspect hides the handle: True\nsecond listen: Err(HttpServerErr(AddrInUse)), equal: True\n",
+            "interrupted: [Interrupt]\n"
+          ],
+          "stderr_contains": [
+            "GET /api/fail failed: BrokenOnPurpose(42)\n",
+            "GET /api/bad-header failed: the response has the invalid header",
+            "GET /api/bad-status failed: the response has the invalid status 101\n",
+            "POST /api/reject failed: Rejected(\"a\\nGET / failed: forged\\u{1b}[2J\")\n",
+            "GET /api/sleep failed: Interrupted\n"
+          ]
+        },
+        {
+          "name": "few-descriptors",
+          "client": "few-descriptors",
+          "timeout": 60,
+          "live_handles": 0,
+          "platforms": {
+            "windows": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "interrupted-without-clients",
+          "args": ["wait"],
+          "pty": true,
+          "await_raw_mode": true,
+          "send_signal": "SIGINT",
+          "exit_code": 0,
+          "live_handles": 0,
+          "contains": ["stopped: Err(Interrupted) [Interrupt]"]
+        }
+      ]
+    },
+    {
       "path": "examples/http-progress.roc",
       "cases": [
         {

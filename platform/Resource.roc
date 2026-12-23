@@ -16,6 +16,7 @@ Resource :: [].{
 	FileWriter : Handle([FileWriterKind])
 	HttpPending : Handle([HttpPendingKind])
 	HttpResponse : Handle([HttpResponseKind])
+	HttpServer : Handle([HttpServerKind])
 	SqliteDb : Handle([SqliteDbKind])
 	SqliteRows : Handle([SqliteRowsKind])
 	TcpConnection : Handle([TcpConnectionKind])

@@ -95,6 +95,7 @@ resource_kinds! {
     FileWriter => crate::file_writer::FileWriter,
     HttpPending => crate::http::Exchange,
     HttpResponse => crate::http::StreamingBody,
+    HttpServer => crate::http_server::Server,
     SqliteDb => crate::sqlite::SqliteDb,
     SqliteRows => crate::sqlite::SqliteRows,
     TcpConnection => crate::tcp::Connection,

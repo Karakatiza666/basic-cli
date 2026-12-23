@@ -1581,6 +1581,93 @@ const _: () = assert!(core::mem::size_of::<AnonStructFbfd794cf1e73391>() == 16, 
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<AnonStructFbfd794cf1e73391>() == 8, "AnonStructFbfd794cf1e73391 alignment mismatch");
 
+/// Element type for __AnonStruct_4334ec99fe859d8b
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct4334ec99fe859d8b {
+    pub server: *mut u64,
+    pub port: u16,
+}
+
+/// Element type for __AnonStruct_4334ec99fe859d8b
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStruct4334ec99fe859d8b {
+    pub server: *mut u64,
+    pub port: u16,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStruct4334ec99fe859d8b>() == 16, "AnonStruct4334ec99fe859d8b size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStruct4334ec99fe859d8b>() == 8, "AnonStruct4334ec99fe859d8b alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStruct4334ec99fe859d8b>() == 8, "AnonStruct4334ec99fe859d8b size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStruct4334ec99fe859d8b>() == 4, "AnonStruct4334ec99fe859d8b alignment mismatch");
+
+/// Element type for __AnonStruct_a99bc4bd822e41
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructA99bc4bd822e41 {
+    pub body: RocListWith<u8, false>,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub method: RocStr,
+    pub uri: RocStr,
+}
+
+/// Element type for __AnonStruct_a99bc4bd822e41
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructA99bc4bd822e41 {
+    pub body: RocListWith<u8, false>,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub method: RocStr,
+    pub uri: RocStr,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStructA99bc4bd822e41>() == 96, "AnonStructA99bc4bd822e41 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStructA99bc4bd822e41>() == 8, "AnonStructA99bc4bd822e41 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStructA99bc4bd822e41>() == 48, "AnonStructA99bc4bd822e41 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStructA99bc4bd822e41>() == 4, "AnonStructA99bc4bd822e41 alignment mismatch");
+
+/// Element type for __AnonStruct_be6bcbc15f8a1360
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructBe6bcbc15f8a1360 {
+    pub body: RocListWith<u8, false>,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub status: u16,
+}
+
+/// Element type for __AnonStruct_be6bcbc15f8a1360
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructBe6bcbc15f8a1360 {
+    pub body: RocListWith<u8, false>,
+    pub headers: RocList<AnonStruct77eaba63dfee299d>,
+    pub status: u16,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStructBe6bcbc15f8a1360>() == 56, "AnonStructBe6bcbc15f8a1360 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStructBe6bcbc15f8a1360>() == 8, "AnonStructBe6bcbc15f8a1360 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStructBe6bcbc15f8a1360>() == 28, "AnonStructBe6bcbc15f8a1360 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStructBe6bcbc15f8a1360>() == 4, "AnonStructBe6bcbc15f8a1360 alignment mismatch");
+
 /// Element type for System.Target
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
@@ -15406,6 +15493,389 @@ const _: () = assert!(core::mem::align_of::<BytesOrExactlyOrUntil>() == 8, "Byte
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::offset_of!(BytesOrExactlyOrUntil, tag) == 16, "BytesOrExactlyOrUntil tag offset mismatch");
 
+/// Tag discriminant for Try.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostHttpServerListenResultTag {
+    Err = 0,
+    Ok = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HostHttpServerListenResultPayload {
+    pub err: core::mem::ManuallyDrop<IOErr>,
+    pub ok: core::mem::ManuallyDrop<AnonStruct4334ec99fe859d8b>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(4))]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerListenResultPayloadAlignment;
+
+/// Tag union: Try
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerListenResult {
+    pub _payload_alignment: [HostHttpServerListenResultPayloadAlignment; 0],
+    pub payload: [u8; 16],
+    pub tag: HostHttpServerListenResultTag,
+}
+
+/// Tag union: Try
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerListenResult {
+    pub payload: HostHttpServerListenResultPayload,
+    pub tag: HostHttpServerListenResultTag,
+}
+
+impl HostHttpServerListenResult {
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Err` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &IOErr {
+        unsafe { &*(self.payload.as_ptr() as *const IOErr) }
+    }
+
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Err` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &IOErr {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<IOErr> as *const IOErr) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> IOErr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const IOErr) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> IOErr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Ok` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStruct4334ec99fe859d8b {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStruct4334ec99fe859d8b) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Ok` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStruct4334ec99fe859d8b {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<AnonStruct4334ec99fe859d8b> as *const AnonStruct4334ec99fe859d8b) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStruct4334ec99fe859d8b {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStruct4334ec99fe859d8b) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerListenResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStruct4334ec99fe859d8b {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<HostHttpServerListenResult>() == 40, "HostHttpServerListenResult size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<HostHttpServerListenResult>() == 8, "HostHttpServerListenResult alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(HostHttpServerListenResult, tag) == 32, "HostHttpServerListenResult tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<HostHttpServerListenResult>() == 20, "HostHttpServerListenResult size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<HostHttpServerListenResult>() == 4, "HostHttpServerListenResult alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(HostHttpServerListenResult, tag) == 16, "HostHttpServerListenResult tag offset mismatch");
+
+/// Tag discriminant for Try.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostHttpServerNextResultTag {
+    Err = 0,
+    Ok = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HostHttpServerNextResultPayload {
+    pub err: [u8; 0],
+    pub ok: core::mem::ManuallyDrop<AnonStructA99bc4bd822e41>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(4))]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerNextResultPayloadAlignment;
+
+/// Tag union: Try
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerNextResult {
+    pub _payload_alignment: [HostHttpServerNextResultPayloadAlignment; 0],
+    pub payload: [u8; 48],
+    pub tag: HostHttpServerNextResultTag,
+}
+
+/// Tag union: Try
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerNextResult {
+    pub payload: HostHttpServerNextResultPayload,
+    pub tag: HostHttpServerNextResultTag,
+}
+
+impl HostHttpServerNextResult {
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerNextResultTag::Ok` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructA99bc4bd822e41 {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStructA99bc4bd822e41) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerNextResultTag::Ok` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &AnonStructA99bc4bd822e41 {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<AnonStructA99bc4bd822e41> as *const AnonStructA99bc4bd822e41) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerNextResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructA99bc4bd822e41 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStructA99bc4bd822e41) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostHttpServerNextResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> AnonStructA99bc4bd822e41 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<HostHttpServerNextResult>() == 104, "HostHttpServerNextResult size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<HostHttpServerNextResult>() == 8, "HostHttpServerNextResult alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(HostHttpServerNextResult, tag) == 96, "HostHttpServerNextResult tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<HostHttpServerNextResult>() == 52, "HostHttpServerNextResult size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<HostHttpServerNextResult>() == 4, "HostHttpServerNextResult alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(HostHttpServerNextResult, tag) == 48, "HostHttpServerNextResult tag offset mismatch");
+
+/// Tag discriminant for FailOrRespondOrServeDir.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailOrRespondOrServeDirTag {
+    Fail = 0,
+    Respond = 1,
+    ServeDir = 2,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union FailOrRespondOrServeDirPayload {
+    pub fail: core::mem::ManuallyDrop<RocStr>,
+    pub respond: core::mem::ManuallyDrop<AnonStructBe6bcbc15f8a1360>,
+    pub serve_dir: core::mem::ManuallyDrop<UnixBytesOrUtf8OrWindowsU16s>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(4))]
+#[derive(Clone, Copy)]
+pub struct FailOrRespondOrServeDirPayloadAlignment;
+
+/// Tag union: FailOrRespondOrServeDir
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FailOrRespondOrServeDir {
+    pub _payload_alignment: [FailOrRespondOrServeDirPayloadAlignment; 0],
+    pub payload: [u8; 28],
+    pub tag: FailOrRespondOrServeDirTag,
+}
+
+/// Tag union: FailOrRespondOrServeDir
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FailOrRespondOrServeDir {
+    pub payload: FailOrRespondOrServeDirPayload,
+    pub tag: FailOrRespondOrServeDirTag,
+}
+
+impl FailOrRespondOrServeDir {
+    /// Borrow the `Fail` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Fail` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_fail_unchecked(&self) -> &RocStr {
+        unsafe { &*(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Borrow the `Fail` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Fail` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_fail_unchecked(&self) -> &RocStr {
+        unsafe { &*(&self.payload.fail as *const core::mem::ManuallyDrop<RocStr> as *const RocStr) }
+    }
+
+    /// Move the `Fail` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Fail`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_fail_unchecked(&mut self) -> RocStr {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const RocStr) }
+    }
+
+    /// Move the `Fail` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Fail`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_fail_unchecked(&mut self) -> RocStr {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.fail) }
+    }
+
+    /// Borrow the `Respond` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Respond` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_respond_unchecked(&self) -> &AnonStructBe6bcbc15f8a1360 {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStructBe6bcbc15f8a1360) }
+    }
+
+    /// Borrow the `Respond` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Respond` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_respond_unchecked(&self) -> &AnonStructBe6bcbc15f8a1360 {
+        unsafe { &*(&self.payload.respond as *const core::mem::ManuallyDrop<AnonStructBe6bcbc15f8a1360> as *const AnonStructBe6bcbc15f8a1360) }
+    }
+
+    /// Move the `Respond` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Respond`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_respond_unchecked(&mut self) -> AnonStructBe6bcbc15f8a1360 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStructBe6bcbc15f8a1360) }
+    }
+
+    /// Move the `Respond` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::Respond`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_respond_unchecked(&mut self) -> AnonStructBe6bcbc15f8a1360 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.respond) }
+    }
+
+    /// Borrow the `ServeDir` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::ServeDir` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_serve_dir_unchecked(&self) -> &UnixBytesOrUtf8OrWindowsU16s {
+        unsafe { &*(self.payload.as_ptr() as *const UnixBytesOrUtf8OrWindowsU16s) }
+    }
+
+    /// Borrow the `ServeDir` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::ServeDir` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_serve_dir_unchecked(&self) -> &UnixBytesOrUtf8OrWindowsU16s {
+        unsafe { &*(&self.payload.serve_dir as *const core::mem::ManuallyDrop<UnixBytesOrUtf8OrWindowsU16s> as *const UnixBytesOrUtf8OrWindowsU16s) }
+    }
+
+    /// Move the `ServeDir` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::ServeDir`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_serve_dir_unchecked(&mut self) -> UnixBytesOrUtf8OrWindowsU16s {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const UnixBytesOrUtf8OrWindowsU16s) }
+    }
+
+    /// Move the `ServeDir` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `FailOrRespondOrServeDirTag::ServeDir`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_serve_dir_unchecked(&mut self) -> UnixBytesOrUtf8OrWindowsU16s {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.serve_dir) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<FailOrRespondOrServeDir>() == 64, "FailOrRespondOrServeDir size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<FailOrRespondOrServeDir>() == 8, "FailOrRespondOrServeDir alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(FailOrRespondOrServeDir, tag) == 56, "FailOrRespondOrServeDir tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<FailOrRespondOrServeDir>() == 32, "FailOrRespondOrServeDir size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<FailOrRespondOrServeDir>() == 4, "FailOrRespondOrServeDir alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(FailOrRespondOrServeDir, tag) == 28, "FailOrRespondOrServeDir tag offset mismatch");
+
 /// Tag union: Arm64OrX64
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16410,6 +16880,37 @@ pub struct HostHttpReadBodyArgs {
     pub arg1: ChunkOrToEnd,
 }
 
+/// Arguments for Host.http_server_listen!
+/// Roc signature: Str, U16, U64, U64 => Try({ port : U16, server : Resource.Handle([HttpServerKind]) }, [HttpServerErr(IOErr)])
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerListenArgs {
+    pub arg0: RocStr,
+    pub arg1: u16,
+    pub arg2: u64,
+    pub arg3: u64,
+}
+
+/// Arguments for Host.http_server_next!
+/// Roc signature: Resource.Handle([HttpServerKind]) => Try({ body : List(U8), headers : List((Str, Str)), method : Str, uri : Str }, [Interrupted])
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerNextArgs {
+    pub arg0: *mut u64,
+}
+
+/// Arguments for Host.http_server_reply!
+/// Roc signature: Resource.Handle([HttpServerKind]), [Fail(Str), Respond({ body : List(U8), headers : List((Str, Str)), status : U16 }), ServeDir([UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))])] => {}
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostHttpServerReplyArgs {
+    pub arg0: *mut u64,
+    pub arg1: FailOrRespondOrServeDir,
+}
+
 /// Arguments for Host.http_start!
 /// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str }, { body : [Collect, Stream], idle_timeout : [After(U64), NoTimeout], max_redirects : U64, queue : Bool, trust : [AddPem(List(U8)), DangerAcceptInvalidCerts, Default] } => Try(Resource.Handle([HttpPendingKind]), [HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])])
 /// Refcounted fields are owned by the hosted function.
@@ -17138,6 +17639,14 @@ pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrInvalidRedirectUrl = Creden
 pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrInvalidRedirectUrlPayload = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemePayload;
 pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrInvalidRedirectUrlTag = CredentialsNotAllowedOrEmptyHostOrInternationalHostUnsupportedOrInvalidCharacterOrInvalidHostOrInvalidIpv4OrInvalidIpv6OrInvalidPercentEncodingOrInvalidPortOrMissingAuthorityOrMissingSchemeOrPortOutOfRangeOrUnsupportedSchemeTag;
 pub type EndOfBodyOrHttpErrOrReadLimitExceededHttpErrTlsErr = AnonStruct72e076c125c9a394;
+pub type HostHttpServerListenOk = AnonStruct4334ec99fe859d8b;
+pub type HostHttpServerNextOk = AnonStructA99bc4bd822e41;
+pub type HostHttpServerNextOkHeaders = AnonStruct77eaba63dfee299d;
+pub type FailOrRespondOrServeDirRespond = AnonStructBe6bcbc15f8a1360;
+pub type FailOrRespondOrServeDirServeDir = UnixBytesOrUtf8OrWindowsU16s;
+pub type FailOrRespondOrServeDirServeDirPayload = UnixBytesOrUtf8OrWindowsU16sPayload;
+pub type FailOrRespondOrServeDirServeDirTag = UnixBytesOrUtf8OrWindowsU16sTag;
+pub type FailOrRespondOrServeDirRespondHeaders = AnonStruct77eaba63dfee299d;
 pub type HostHttpStartArg0 = AnonStruct8bbc5017d7a8cb36;
 pub type HostHttpStartArg0Headers = AnonStruct77eaba63dfee299d;
 pub type HostHttpStartArg1 = AnonStruct992060ef3ef34d95;
@@ -23607,6 +24116,250 @@ unsafe impl RocRelease<AnonStructFbfd794cf1e73391> for AnonStructFbfd794cf1e7339
     }
 }
 
+impl HostHttpServerListenResult {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            HostHttpServerListenResultTag::Err => {
+                let payload = unsafe { value.take_payload_err_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            HostHttpServerListenResultTag::Ok => {
+                let payload = unsafe { value.take_payload_ok_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostHttpServerListenResultTag::Err => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            HostHttpServerListenResultTag::Ok => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct HostHttpServerListenResultRelease;
+
+unsafe impl RocRelease<HostHttpServerListenResult> for HostHttpServerListenResultRelease {
+    unsafe fn release(value: HostHttpServerListenResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStruct4334ec99fe859d8b {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { decref_box_with(value.server as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { incref_box(value.server as RocBox, amount); }
+    }
+}
+
+pub struct AnonStruct4334ec99fe859d8bRelease;
+
+unsafe impl RocRelease<AnonStruct4334ec99fe859d8b> for AnonStruct4334ec99fe859d8bRelease {
+    unsafe fn release(value: AnonStruct4334ec99fe859d8b, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl HostHttpServerNextResult {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            HostHttpServerNextResultTag::Err => {},
+            HostHttpServerNextResultTag::Ok => {
+                let payload = unsafe { value.take_payload_ok_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostHttpServerNextResultTag::Err => {},
+            HostHttpServerNextResultTag::Ok => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_ok_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct HostHttpServerNextResultRelease;
+
+unsafe impl RocRelease<HostHttpServerNextResult> for HostHttpServerNextResultRelease {
+    unsafe fn release(value: HostHttpServerNextResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStructA99bc4bd822e41 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value.body.decref(roc_host); }
+        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
+        unsafe { value.method.decref(roc_host); }
+        unsafe { value.uri.decref(roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value.body.incref(amount); }
+        unsafe { value.headers.incref(amount); }
+        unsafe { value.method.incref(amount); }
+        unsafe { value.uri.incref(amount); }
+    }
+}
+
+pub struct AnonStructA99bc4bd822e41Release;
+
+unsafe impl RocRelease<AnonStructA99bc4bd822e41> for AnonStructA99bc4bd822e41Release {
+    unsafe fn release(value: AnonStructA99bc4bd822e41, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl FailOrRespondOrServeDir {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            FailOrRespondOrServeDirTag::Fail => {
+                let payload = unsafe { value.take_payload_fail_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            FailOrRespondOrServeDirTag::Respond => {
+                let payload = unsafe { value.take_payload_respond_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            FailOrRespondOrServeDirTag::ServeDir => {
+                let payload = unsafe { value.take_payload_serve_dir_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            FailOrRespondOrServeDirTag::Fail => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_fail_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            FailOrRespondOrServeDirTag::Respond => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_respond_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            FailOrRespondOrServeDirTag::ServeDir => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_serve_dir_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct FailOrRespondOrServeDirRelease;
+
+unsafe impl RocRelease<FailOrRespondOrServeDir> for FailOrRespondOrServeDirRelease {
+    unsafe fn release(value: FailOrRespondOrServeDir, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStructBe6bcbc15f8a1360 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        unsafe { value.body.decref(roc_host); }
+        unsafe { decref_list_of_anon_struct77eaba63dfee299d(value.headers, roc_host); }
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        unsafe { value.body.incref(amount); }
+        unsafe { value.headers.incref(amount); }
+    }
+}
+
+pub struct AnonStructBe6bcbc15f8a1360Release;
+
+unsafe impl RocRelease<AnonStructBe6bcbc15f8a1360> for AnonStructBe6bcbc15f8a1360Release {
+    unsafe fn release(value: AnonStructBe6bcbc15f8a1360, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
 impl SystemTarget {
     /// Recursively decrement Roc-owned fields.
     ///
@@ -24449,6 +25202,30 @@ unsafe extern "C" {
     ///     unsafe { arg1.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn hosted_http_read_body(arg0: *mut u64, arg1: ChunkOrToEnd) -> HostHttpReadBodyResult;
+
+    /// Hosted symbol for Host.http_server_listen!
+    /// Roc signature: Str, U16, U64, U64 => Try({ port : U16, server : Resource.Handle([HttpServerKind]) }, [HttpServerErr(IOErr)])
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn hosted_http_server_listen(arg0: RocStr, arg1: u16, arg2: u64, arg3: u64) -> HostHttpServerListenResult;
+
+    /// Hosted symbol for Host.http_server_next!
+    /// Roc signature: Resource.Handle([HttpServerKind]) => Try({ body : List(U8), headers : List((Str, Str)), method : Str, uri : Str }, [Interrupted])
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_box_with(arg0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn hosted_http_server_next(arg0: *mut u64) -> HostHttpServerNextResult;
+
+    /// Hosted symbol for Host.http_server_reply!
+    /// Roc signature: Resource.Handle([HttpServerKind]), [Fail(Str), Respond({ body : List(U8), headers : List((Str, Str)), status : U16 }), ServeDir([UnixBytes(List(U8)), Utf8(Str), WindowsU16s(List(U16))])] => {}
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_box_with(arg0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    pub fn hosted_http_server_reply(arg0: *mut u64, arg1: FailOrRespondOrServeDir);
 
     /// Hosted symbol for Host.http_start!
     /// Roc signature: { body : List(U8), headers : List((Str, Str)), method : U8, method_ext : Str, timeout_ms : U64, uri : Str }, { body : [Collect, Stream], idle_timeout : [After(U64), NoTimeout], max_redirects : U64, queue : Bool, trust : [AddPem(List(U8)), DangerAcceptInvalidCerts, Default] } => Try(Resource.Handle([HttpPendingKind]), [HttpErr([AmbiguousRedirectLocation, BadBody, BadPem(Str), InsecureRedirect, Interrupted, InvalidRedirectUrl([CredentialsNotAllowed, EmptyHost, InternationalHostUnsupported, InvalidCharacter(U8), InvalidHost(Str), InvalidIpv4(Str), InvalidIpv6(Str), InvalidPercentEncoding(U64), InvalidPort(Str), MissingAuthority, MissingScheme, PortOutOfRange(U64), UnsupportedScheme(Str)]), NetworkError, Other(List(U8)), RedirectLimitExceeded(U64), Timeout, TlsErr({ detail : Str, host : Str, reason : Tls.Reason })])])

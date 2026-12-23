@@ -22,6 +22,7 @@ mod filesystem;
 mod http;
 mod http_pool;
 mod http_redirect;
+mod http_server;
 mod http_url;
 mod listener;
 mod native_stdio;
@@ -41,6 +42,7 @@ mod wait;
 mod roc_platform_abi;
 mod sqlite;
 mod stack_overflow;
+mod static_files;
 mod tcp;
 mod tls;
 mod tty;
@@ -968,7 +970,7 @@ fn unsupported_native_variant(expected: &str, got: &str) -> io::Error {
     )
 }
 
-fn path_from_native(
+pub(crate) fn path_from_native(
     path: UnixBytesOrUtf8OrWindowsU16s,
     roc_host: &RocHost,
 ) -> io::Result<std::path::PathBuf> {

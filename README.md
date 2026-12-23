@@ -7,7 +7,7 @@
 
 A Roc [platform](https://github.com/roc-lang/roc/wiki/Roc-concepts-explained#platform) for command-line programs.
 
-`basic-cli` provides filesystem, process, terminal, networking (HTTP with concurrent requests and connection reuse, TCP/TLS, Unix sockets), SQLite, environment, random, locale, and clock effects for native CLI apps.
+`basic-cli` provides filesystem, process, terminal, networking (HTTP server, HTTP client with concurrent requests and connection reuse, TCP/TLS, Unix sockets), SQLite, environment, random, locale, and clock effects for native CLI apps.
 
 ## Supported targets
 
@@ -37,7 +37,14 @@ Use Roc **`nightly-2026-11-13-03dce41`** or later.
 
 To run examples against a local checkout, build the platform first and point the header to `"../platform/main.roc"`; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-HTTP examples use Roc's builtin `Json` parser and encoder directly through `Http.get!` and `Http.send_json!`.
+Serving a directory over HTTP takes two calls, and a handler can answer any request in Roc instead (see [`file-server.roc`](examples/file-server.roc) and [`http-server.roc`](examples/http-server.roc)):
+
+```roc
+server = HttpServer.listen!("127.0.0.1", 8000, {})?
+server.serve!(|_request| Ok(ServeDir("public")))
+```
+
+HTTP client examples use Roc's builtin `Json` parser and encoder directly through `Http.get!` and `Http.send_json!`.
 
 ## Documentation
 

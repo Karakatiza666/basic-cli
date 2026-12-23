@@ -25,6 +25,13 @@ InternalHttp :: [].{
 		timeout_ms : U64,
 	}
 
+	# A complete response, as `HttpServer` sends it.
+	ResponseToHost : {
+		status : U16,
+		headers : List(HostHeaderTuple),
+		body : List(U8),
+	}
+
 	# What the host returns once the response to a started request is there: its
 	# status and headers, and the body, which stays in the host behind `body`.
 	StreamingResponseFromHost : {
