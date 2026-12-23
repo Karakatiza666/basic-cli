@@ -56,11 +56,38 @@ CI pins a specific nightly so the compiler and committed host ABI glue stay in s
 
 ## Verification
 
-To keep releases fast, CI in this fork runs only the `validate sources` job, on Linux: it builds the host, runs its unit tests, and formats, checks and tests the Roc apps without running them. **Run the full suite locally before a release**: the Rust host checks and `./scripts/test.py` below. For the other systems, dispatch the full CI, which is where the checks that this guide calls full CI run:
+To keep releases fast, CI in this fork runs only the `validate sources` job, on Linux: it builds the host, runs its unit tests, and formats, checks and tests the Roc apps without running them. **Run the full suite locally before a release**: the Rust host checks and `./scripts/test.py` below. For the other systems, dispatch the full CI, which is where the checks that this guide calls full CI run (see [Bringing back the full CI](#bringing-back-the-full-ci)).
+
+### Bringing back the full CI
+
+**For one run**, on any branch that has these workflows. This runs every check of `ci.yml` on every OS and changes nothing:
 
 ```sh
-gh workflow run ci.yml --ref <branch> -f full=true
+gh workflow run ci.yml -R <owner>/basic-cli --ref <branch> -f full=true
 ```
+
+**For good, all of it.** The tag `0.30.0-net.1` has the workflows from before they were trimmed, the same as upstream's at that time. Restoring them also brings back the tests and the macOS hosts of releases:
+
+```sh
+git fetch origin tag 0.30.0-net.1
+git checkout 0.30.0-net.1 -- .github/workflows
+```
+
+Check `git diff --staged` before committing: this also undoes any later change to the workflows, such as a newer Roc nightly. `scripts/` needs no change, because `--omit-targets` and `--smoke` do nothing unless they are passed. Then update this section, the paragraph above it, the `Release` paragraphs [below](#release-tooling-and-workflow) and "Supported targets" in `README.md`. Pushing workflow files needs a token with the `workflow` scope: `gh auth refresh -h github.com -s workflow`.
+
+**For good, in part.** Each disabled piece is still in its file, commented out or conditional:
+
+| To bring back | File | Change |
+| --- | --- | --- |
+| A full CI job or step on every run | `ci.yml` | Delete its `if: inputs.full`. `run-examples` needs `build-examples` as well. |
+| The daily run | `ci.yml` | Uncomment `schedule`. It runs from the default branch, and only the jobs without `if: inputs.full`. |
+| Pull request runs of the other workflows | `linker-inputs.yml`, `static-runtime.yml`, `release.yml` | Uncomment `pull_request`. |
+| macOS in releases | `release.yml` | Uncomment the macOS entry of `build-unix-hosts`, and remove `--omit-targets x64mac,arm64mac` in both places. |
+| The Windows runtime check in releases | `release.yml` | Uncomment `Verify Windows runtime ABI and redistribution evidence`. |
+| The full suite before bundling | `release.yml` | Uncomment `Validate package`, and add the `Install Zig` step of `build-unix-hosts` to `build`. |
+| Tests of the bundle on every OS | `release.yml` | Restore the commented `test_os_json` and `test_bundle_command`, and uncomment `Install Rust` in `test-bundles`. Leave the macOS runners out of `test_os_json` while releases have no macOS hosts. |
+
+The macOS jobs can wait a long time for a runner. A job that GitHub cancels with "not acquired by Runner" did not fail: rerun it with `gh run rerun <run> --failed`.
 
 ### Rust host checks
 
@@ -209,7 +236,7 @@ python3 -m unittest scripts/test_check_release_version.py scripts/test_check_rel
 
 Stable releases must be dispatched from the default branch. To publish a branch candidate, dispatch the `Release` workflow on that branch with an `X.Y.Z-rcN` version (or `X.Y.Z-net.N` for a release of this fork). Branch candidates run the same build and bundle check, publish a GitHub prerelease with `docs.tar.gz`, and skip default-branch follow-up PRs and GitHub Pages publication. Commit the matching Cargo version on the candidate branch before dispatching so the release tag points to versioned sources.
 
-The `Release` workflow tests the bundle only with `./scripts/test.py --smoke --bundle-path <bundle>` on Linux, which links a few apps for every target in the bundle and runs the Linux x64 ones. The upstream steps that ran the full suite are commented out in `release.yml`. Releases of this fork leave out macOS, so apps that use a release URL cannot be built for it: on a Mac, build the platform from source. `release.yml` says how to include it again.
+The `Release` workflow tests the bundle only with `./scripts/test.py --smoke --bundle-path <bundle>` on Linux, which links a few apps for every target in the bundle and runs the Linux x64 ones. The upstream steps that ran the full suite are commented out in `release.yml` (see [Bringing back the full CI](#bringing-back-the-full-ci)). Releases of this fork leave out macOS, so apps that use a release URL cannot be built for it: on a Mac, build the platform from source. `release.yml` says how to include it again.
 
 The `Release` workflow runs `scripts/check_version_bump.py` with a 120-second timeout on `roc bump` and saves its output in `.release/bump-output.txt`. It currently runs with `--mode warn` so comparison errors and timeouts warn without blocking publication. That mode was originally kept because `roc bump` cannot extract a public API mentioning an unexposed type, and `0.25.0`'s `Sqlite` row decoders took the unexposed `Host.SqliteStmt`; switch to `--mode require` once verified against post-0.25 predecessors.
 

@@ -4,7 +4,7 @@ on:
   pull_request:
   # This fork runs only `validate sources` on Linux, to keep runners free for releases.
   # Everything marked `if: inputs.full` runs when dispatched with `full`; delete those
-  # lines to run it always, as upstream does.
+  # lines to run it always, as upstream does. See "Bringing back the full CI" in CONTRIBUTING.md.
   workflow_dispatch:
     inputs:
       full:
