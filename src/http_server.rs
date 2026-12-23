@@ -999,10 +999,6 @@ impl hyper::rt::Write for ClientIo {
         cx: &mut Context<'_>,
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
-        // Windows takes a buffer of any size at once, however slowly the client
-        // reads. Nothing would then limit the memory, or the time it takes.
-        #[cfg(windows)]
-        let buffer = &buffer[..buffer.len().min(1 << 18)];
         let progress = self
             .client
             .poll_write(cx, |stream| stream.try_write(buffer));
@@ -1047,10 +1043,29 @@ impl hyper::rt::Write for ClientIo {
         cx: &mut Context<'_>,
         buffers: &[io::IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
+        // Windows takes any amount at once, however slowly the client reads. Then
+        // nothing would limit the memory for it, or the time.
+        #[cfg(windows)]
+        let buffers = &start_of(buffers, SEND_BUFFER);
         let write = |stream: &TcpStream| stream.try_write_vectored(buffers);
         let progress = self.client.poll_write(cx, write);
         self.bounded(cx, progress)
     }
+}
+
+/// The first `limit` bytes.
+#[cfg(any(windows, test))]
+fn start_of<'a>(buffers: &'a [io::IoSlice<'_>], mut limit: usize) -> Vec<io::IoSlice<'a>> {
+    let mut start = Vec::new();
+    for buffer in buffers {
+        let length = buffer.len().min(limit);
+        start.push(io::IoSlice::new(&buffer[..length]));
+        limit -= length;
+        if limit == 0 {
+            break;
+        }
+    }
+    start
 }
 
 /// A request is being answered. Dropped with its future or with the body of the
@@ -2423,6 +2438,18 @@ mod tests {
         assert_eq!(finish(another).1, b"another");
         exchange.answer(text("busy"));
         assert_eq!(finish(busy).1, b"busy");
+    }
+
+    #[test]
+    fn the_start_of_buffers_ends_at_the_limit() {
+        let buffers = [&b"head"[..], b"", b"body"].map(io::IoSlice::new);
+        let start = |limit| {
+            let start = start_of(&buffers, limit);
+            start.iter().map(|part| part.to_vec()).collect::<Vec<_>>()
+        };
+        assert_eq!(start(3), [b"hea"]);
+        assert_eq!(start(6).concat(), b"headbo");
+        assert_eq!(start(100).concat(), b"headbody");
     }
 
     #[test]
