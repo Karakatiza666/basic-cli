@@ -8,12 +8,13 @@
 use crate::roc_platform_abi::*;
 use crate::static_files::{self, Lookup};
 use crate::{resources, roc_host, roc_u8_list_from_slice};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use core::mem::ManuallyDrop;
 use http_body_util::BodyExt;
 use hyper::header::{self, HeaderName, HeaderValue};
 use hyper::{Method, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::fs::File;
 use std::future::Future;
@@ -21,11 +22,11 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::task::{ready, Context, Poll};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::{JoinHandle, JoinSet};
 
 type ListenOk = AnonStruct4334ec99fe859d8b;
@@ -33,7 +34,8 @@ type RocRequest = AnonStructA99bc4bd822e41;
 type RocResponse = AnonStructBe6bcbc15f8a1360;
 type RocHeader = HostHttpSendRequestArg0Headers;
 
-const MAX_CONNECTIONS: usize = 512;
+/// The most connections open at once, where descriptors allow.
+const MAX_CONNECTIONS: u64 = 512;
 /// Where hyper stops reading an incomplete head, request line included. A
 /// little more passes if it arrives complete in one read. The number of fields
 /// has hyper's own limit, 100.
@@ -45,6 +47,10 @@ const STOP_GRACE: Duration = Duration::from_secs(1);
 /// How long to wait for the client to close after a response that ended the
 /// connection.
 const LINGER: Duration = Duration::from_secs(1);
+/// How much the system may buffer for one client. `ClientIo` sees progress only
+/// when a good part of this has drained, so with the megabytes some systems
+/// grow it to, a slow but steady client would look stalled.
+const SEND_BUFFER: usize = 128 * 1024;
 /// How much of a file is read, and held for a slow client, at a time.
 const FILE_CHUNK: u64 = 128 * 1024;
 
@@ -75,6 +81,32 @@ fn runtime() -> io::Result<&'static tokio::runtime::Handle> {
 struct Limits {
     client_timeout: Duration,
     max_body_bytes: u64,
+    connections: usize,
+}
+
+/// How many connections to accept when the process may have `descriptors` open.
+/// A connection sending a file has two. So the server takes at most half of
+/// them and leaves the rest to the program, which may be an HTTP client too.
+fn connections_for(descriptors: u64) -> usize {
+    (descriptors.saturating_sub(64) / 4).clamp(1, MAX_CONNECTIONS) as usize
+}
+
+#[cfg(unix)]
+fn max_descriptors() -> u64 {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
+        0 => limit.rlim_cur,
+        _ => 256,
+    }
+}
+
+/// Windows has no such limit for sockets and file handles.
+#[cfg(windows)]
+fn max_descriptors() -> u64 {
+    u64::MAX
 }
 
 /// A request that has arrived in full.
@@ -93,12 +125,80 @@ enum Reply {
 }
 
 /// A request and where its answer goes. Dropping it unanswered is a `503`.
-type Exchange = (Request, oneshot::Sender<Reply>);
+struct Exchange {
+    request: Request,
+    reply: oneshot::Sender<Reply>,
+}
+
+/// Complete requests waiting for Roc. A connection has at most one, and its
+/// `Place` takes it out again if the connection ends first, so the queue and
+/// the bodies in it are bounded by the connections that are open.
+#[derive(Default)]
+struct Queue {
+    waiting: Mutex<Waiting>,
+    arrived: Notify,
+}
+
+#[derive(Default)]
+struct Waiting {
+    exchanges: VecDeque<(u64, Exchange)>,
+    next_id: u64,
+    closed: bool,
+}
+
+/// A connection's place in the queue, given up when this is dropped.
+struct Place<'a> {
+    queue: &'a Queue,
+    id: u64,
+}
+
+impl Queue {
+    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn push(&self, exchange: Exchange) -> Place<'_> {
+        let mut waiting = self.waiting();
+        let id = waiting.next_id;
+        waiting.next_id += 1;
+        if !waiting.closed {
+            waiting.exchanges.push_back((id, exchange));
+        }
+        drop(waiting);
+        self.arrived.notify_one();
+        Place { queue: self, id }
+    }
+
+    /// Only one task may wait at a time.
+    async fn pop(&self) -> Exchange {
+        loop {
+            let first = self.waiting().exchanges.pop_front();
+            if let Some((_, exchange)) = first {
+                return exchange;
+            }
+            self.arrived.notified().await;
+        }
+    }
+
+    /// Leave every waiting and later request unanswered.
+    fn close(&self) {
+        let mut waiting = self.waiting();
+        waiting.closed = true;
+        waiting.exchanges.clear();
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let mut waiting = self.queue.waiting();
+        waiting.exchanges.retain(|(id, _)| *id != self.id);
+    }
+}
 
 /// The resource behind a `Resource.HttpServer` handle.
 pub(crate) struct Server {
     port: u16,
-    exchanges: mpsc::UnboundedReceiver<Exchange>,
+    queue: Arc<Queue>,
     /// Where the answer to the request that `next` returned last goes.
     current: Option<oneshot::Sender<Reply>>,
     /// Dropping it tells every task to stop.
@@ -116,11 +216,11 @@ impl Server {
             let _context = runtime.enter();
             TcpListener::from_std(listener)?
         };
-        let (queue, exchanges) = mpsc::unbounded_channel();
+        let queue = Arc::new(Queue::default());
         let (stop, stopped) = watch::channel(());
         Ok(Self {
             port,
-            exchanges,
+            queue: queue.clone(),
             current: None,
             stop: Some(stop),
             acceptor: Some(runtime.spawn(accept(listener, queue, limits, stopped))),
@@ -131,18 +231,11 @@ impl Server {
     fn next(&mut self) -> Option<Request> {
         self.current = None;
         let runtime = runtime().expect("the runtime started with the server");
-        let exchanges = &mut self.exchanges;
-        let (request, reply) = runtime.block_on(async {
-            loop {
-                let exchange = tokio::select! {
-                    biased;
-                    _ = crate::signals::cancelled() => return None,
-                    exchange = exchanges.recv() => exchange?,
-                };
-                // Its client may have given up while it was queued.
-                if !exchange.1.is_closed() {
-                    return Some(exchange);
-                }
+        let Exchange { request, reply } = runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = crate::signals::cancelled() => None,
+                exchange = self.queue.pop() => Some(exchange),
             }
         })?;
         self.current = Some(reply);
@@ -161,8 +254,7 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.stop = None;
         self.current = None;
-        self.exchanges.close();
-        while self.exchanges.try_recv().is_ok() {}
+        self.queue.close();
         // Afterwards the port is free and nothing is written any more. The
         // acceptor bounds this wait by `STOP_GRACE`.
         if let (Some(acceptor), Ok(runtime)) = (self.acceptor.take(), runtime()) {
@@ -173,7 +265,7 @@ impl Drop for Server {
 
 async fn accept(
     listener: TcpListener,
-    queue: mpsc::UnboundedSender<Exchange>,
+    queue: Arc<Queue>,
     limits: Limits,
     mut stopped: watch::Receiver<()>,
 ) {
@@ -183,7 +275,7 @@ async fn accept(
             biased;
             _ = stopped.changed() => break,
             Some(_) = connections.join_next() => {}
-            accepted = listener.accept(), if connections.len() < MAX_CONNECTIONS => match accepted {
+            accepted = listener.accept(), if connections.len() < limits.connections => match accepted {
                 Ok((stream, _)) => {
                     connections.spawn(serve(stream, queue.clone(), limits, stopped.clone()));
                 }
@@ -204,11 +296,12 @@ async fn accept(
 /// Run one connection until either side closes it or the server stops.
 async fn serve(
     stream: TcpStream,
-    queue: mpsc::UnboundedSender<Exchange>,
+    queue: Arc<Queue>,
     limits: Limits,
     mut stopped: watch::Receiver<()>,
 ) {
     let _ = stream.set_nodelay(true);
+    let _ = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER);
     let used = Arc::new(AtomicBool::new(false));
     let service = hyper::service::service_fn({
         let used = used.clone();
@@ -340,7 +433,7 @@ impl hyper::rt::Write for ClientIo {
 /// Answer one request: read it, pass it to Roc, and carry out the reply.
 async fn answer(
     request: hyper::Request<hyper::body::Incoming>,
-    queue: &mpsc::UnboundedSender<Exchange>,
+    queue: &Queue,
     limits: Limits,
 ) -> Response {
     let (parts, body) = request.into_parts();
@@ -371,8 +464,13 @@ async fn answer(
     };
 
     let (sender, reply) = oneshot::channel();
-    let _ = queue.send((request, sender));
-    match reply.await {
+    let place = queue.push(Exchange {
+        request,
+        reply: sender,
+    });
+    let reply = reply.await;
+    drop(place);
+    match reply {
         Ok(Reply::Respond(response)) => response,
         Ok(Reply::ServeDir(directory)) => {
             serve_dir(directory, &parts.method, target, &parts.headers).await
@@ -382,21 +480,33 @@ async fn answer(
     }
 }
 
-async fn read_body(body: hyper::body::Incoming, limits: Limits) -> Result<Bytes, StatusCode> {
+async fn read_body(
+    mut body: impl hyper::body::Body<Data = Bytes> + Unpin,
+    limits: Limits,
+) -> Result<Bytes, StatusCode> {
     // A declared length needs no reading to be too large.
-    if hyper::body::Body::size_hint(&body).lower() > limits.max_body_bytes {
+    if body.size_hint().lower() > limits.max_body_bytes {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let max = usize::try_from(limits.max_body_bytes).unwrap_or(usize::MAX);
-    let read = http_body_util::Limited::new(body, max).collect();
-    match tokio::time::timeout(limits.client_timeout, read).await {
-        Ok(Ok(body)) => Ok(body.to_bytes()),
-        Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => {
-            Err(StatusCode::PAYLOAD_TOO_LARGE)
+    // One buffer, because keeping the frames would cost far more than their
+    // contents when a client sends them a byte at a time.
+    let read = async {
+        let mut bytes = BytesMut::new();
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|_| StatusCode::BAD_REQUEST)?;
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+            if (bytes.len() + data.len()) as u64 > limits.max_body_bytes {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            bytes.extend_from_slice(&data);
         }
-        Ok(Err(_)) => Err(StatusCode::BAD_REQUEST),
-        Err(_) => Err(StatusCode::REQUEST_TIMEOUT),
-    }
+        Ok(bytes.freeze())
+    };
+    tokio::time::timeout(limits.client_timeout, read)
+        .await
+        .unwrap_or(Err(StatusCode::REQUEST_TIMEOUT))
 }
 
 /// Give every spelling of a path one form, so that a handler can compare it:
@@ -724,6 +834,7 @@ pub extern "C" fn hosted_http_server_listen(
         client_timeout: Duration::from_nanos(client_timeout_nanos)
             .min(Duration::from_secs(365 * 24 * 60 * 60)),
         max_body_bytes,
+        connections: connections_for(max_descriptors()),
     };
     let listening = Server::listen(name, port, limits).and_then(|server| {
         let port = server.port;
@@ -850,6 +961,7 @@ mod tests {
     const LIMITS: Limits = Limits {
         client_timeout: Duration::from_secs(30),
         max_body_bytes: 1000,
+        connections: 512,
     };
     /// Far above any expected wait and far below `LIMITS.client_timeout`.
     const SOON: Duration = Duration::from_secs(5);
@@ -890,6 +1002,14 @@ mod tests {
             .unwrap_or_else(|| panic!("no response head in {bytes:?}"));
         let body = bytes.split_off(split + 4);
         (String::from_utf8(bytes).unwrap(), body)
+    }
+
+    fn eventually(condition: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !condition() {
+            assert!(started.elapsed() < SOON, "still waiting");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn text(body: &str) -> Reply {
@@ -1273,6 +1393,109 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn requests_of_departed_clients_do_not_pile_up() {
+        let mut server = start(LIMITS);
+        let waiting = |server: &Server| server.queue.waiting().exchanges.len();
+        let post = format!(
+            "POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1000\r\n\r\n{}",
+            "x".repeat(1000)
+        );
+        let uploads: Vec<_> = (0..20).map(|_| send(&server, &post)).collect();
+        eventually(|| waiting(&server) == 20);
+        drop(uploads);
+        eventually(|| waiting(&server) == 0);
+        // The queue still works.
+        let stream = get(&server, "/", "");
+        assert_eq!(next(&mut server).target, "/");
+        server.reply(text("ok"));
+        assert_eq!(finish(stream).1, b"ok");
+    }
+
+    #[test]
+    fn a_body_in_small_frames_is_held_as_one() {
+        /// One byte in memory that knows how many like it exist.
+        struct Byte {
+            _alive: Arc<()>,
+        }
+        impl AsRef<[u8]> for Byte {
+            fn as_ref(&self) -> &[u8] {
+                b"x"
+            }
+        }
+        struct Frames {
+            left: usize,
+            alive: Arc<()>,
+        }
+        impl hyper::body::Body for Frames {
+            type Data = Bytes;
+            type Error = Infallible;
+            fn poll_frame(
+                mut self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+            ) -> Poll<Option<Result<hyper::body::Frame<Bytes>, Infallible>>> {
+                // The body's own and at most the frame before this one.
+                assert!(Arc::strong_count(&self.alive) <= 2, "frames are kept");
+                if self.left == 0 {
+                    return Poll::Ready(None);
+                }
+                self.left -= 1;
+                let byte = Bytes::from_owner(Byte {
+                    _alive: self.alive.clone(),
+                });
+                Poll::Ready(Some(Ok(hyper::body::Frame::data(byte))))
+            }
+        }
+        let read = |left| {
+            let alive = Arc::new(());
+            runtime()
+                .unwrap()
+                .block_on(read_body(Frames { left, alive }, LIMITS))
+        };
+        assert_eq!(read(1000).unwrap(), "x".repeat(1000));
+        assert_eq!(read(1001), Err(StatusCode::PAYLOAD_TOO_LARGE));
+    }
+
+    #[test]
+    fn a_slow_but_steady_client_is_not_cut_off() {
+        let directory = tempfile::tempdir().unwrap();
+        let big = File::create(directory.path().join("big")).unwrap();
+        big.set_len(BIG).unwrap();
+        let mut server = start(Limits {
+            client_timeout: Duration::from_millis(500),
+            ..LIMITS
+        });
+        let mut stream = get(&server, "/big", "");
+        next(&mut server);
+        server.reply(Reply::ServeDir(directory.path().into()));
+        // 800 KB/s for four times the timeout. A buffer that grows to several
+        // megabytes takes longer than the timeout to show progress at this
+        // rate, and a small one does not.
+        let mut buffer = vec![0; 40_000];
+        for _ in 0..40 {
+            stream.read_exact(&mut buffer).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // What had been buffered hides a cut until the rest is read.
+        let mut rest = Vec::new();
+        let _ = stream.read_to_end(&mut rest);
+        assert!(
+            rest.len() as u64 > BIG - 40 * 40_000,
+            "cut off: {}",
+            rest.len()
+        );
+    }
+
+    #[test]
+    fn connections_leave_descriptors_for_the_program() {
+        for (descriptors, expected) in
+            [(0, 1), (256, 48), (1024, 240), (4096, 512), (u64::MAX, 512)]
+        {
+            assert_eq!(connections_for(descriptors), expected, "{descriptors}");
+        }
+        assert!(max_descriptors() > 0);
     }
 
     #[test]
