@@ -937,6 +937,24 @@
       ]
     },
     {
+      "path": "tests/wait.roc",
+      "cases": [
+        {
+          "name": "every-source-kind",
+          "helper": "tls",
+          "temp_cwd": true,
+          "timeout": 60,
+          "live_handles": 0,
+          "args": [
+            "{root}/tests/tls/localhost-cert.pem"
+          ],
+          "stdout_contains": [
+            "times: ok\ntcp: ok\nunix: ok\ntls: ok\n"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests/http-redirects.roc",
       "cases": [
         {
@@ -1177,6 +1195,18 @@
           "name": "aliases-and-early-returns",
           "live_handles": 0,
           "stdout_contains": ["Resource aliases and early returns cleaned up"]
+        }
+      ]
+    },
+    {
+      "path": "tests/resource-lifetimes/wait-sources.roc",
+      "cases": [
+        {
+          "name": "sources-own-their-handles",
+          "live_handles": 0,
+          "stdout_contains": [
+            "wait sources passed"
+          ]
         }
       ]
     },
