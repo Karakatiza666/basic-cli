@@ -80,10 +80,13 @@ def main() -> None:
         )
         print("+", *command, flush=True)
         result = subprocess.run(
-            command, cwd=work, text=True, check=True, stderr=subprocess.PIPE,
+            command, cwd=work, text=True, stderr=subprocess.PIPE,
             env={**os.environ, "BASIC_CLI_LIVE_HANDLES": "1"},
         )
         print(result.stderr, end="", flush=True)
+        if result.returncode != 0:
+            print(log.read_text(), end="", flush=True)
+            raise SystemExit(f"{name}: exit code {result.returncode} under Valgrind")
         # Child processes inherit the variable and may report too.
         reports = re.findall(r"^live handles: (\d+)$", result.stderr, re.MULTILINE)
         if not reports or any(count != "0" for count in reports):

@@ -65,6 +65,8 @@ accept_options = { accept_timeout: After(long), io_timeout: long }
 body_source! = |request, listener| {
 	pending = Http.start_streaming!(request, {})
 	conn = listener.accept!(accept_options)?
+	# An answer that overtakes the request would be an error for the client.
+	while conn.read_line!()? != "" {}
 	conn.write_utf8!("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart")?
 	Ok((pending.response!()?.when_ready("a part of the body"), conn))
 }
