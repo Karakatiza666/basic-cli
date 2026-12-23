@@ -399,3 +399,25 @@ release notes of each [release](https://github.com/Karakatiza666/basic-cli/relea
 ROC=/path/to/roc scripts/bundle.sh websocket-0.0.7-net.1  # dist/<hash>.tar.zst and its release URL
 ROC=/path/to/roc scripts/test_bundle.sh   # checks the examples against the bundle
 ```
+
+### CI and releases of this fork
+
+Nothing runs automatically on this branch: run the checks above before a release, then publish by hand (`bundle.sh` needs `zstd`).
+
+```sh
+ROC=/path/to/roc scripts/bundle.sh websocket-X.Y.Z-net.N
+gh release create websocket-X.Y.Z-net.N dist/*.tar.zst -R Karakatiza666/basic-cli \
+  --target "$(git rev-parse HEAD)" --prerelease --latest=false
+```
+
+`--prerelease --latest=false` keeps basic-cli's own release workflow from taking it for a version of basic-cli.
+
+To bring the CI back:
+
+- `.github/workflows/tests.yaml`: uncomment `push` and `pull_request`, with `branches: [websocket]` in place of `[main]`.
+- `.github/workflows/release.yml`: uncomment `push`, and change the tag patterns and the check in "Check the tag" to
+  `websocket-X.Y.Z-net.N`. Plain `X.Y.Z` tags belong to basic-cli. Give `gh release create` the option `--latest=false`,
+  and `--prerelease` for every tag.
+
+`tests.yaml` cannot be started by hand, because GitHub only offers workflows whose file is also on the default branch. Do not
+start `release.yml` by hand on this branch: the name is that of basic-cli's own release workflow, and this one needs a tag.
