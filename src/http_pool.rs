@@ -199,6 +199,8 @@ impl Pool {
             authority: authority.clone(),
         };
         let host = authority.parse()?;
+        // Room for `Host` and what hyper adds. A map that cannot grow panics.
+        request.headers_mut().try_reserve(4)?;
         request
             .headers_mut()
             .entry(hyper::header::HOST)
@@ -935,6 +937,25 @@ mod tests {
             assert_eq!(send(pool, server.request(method, "/bodiless")).unwrap(), "");
             assert_eq!(send(pool, server.request("GET", "/")).unwrap(), "ok");
             assert_eq!(server.connections(), 2);
+        }
+    }
+
+    #[test]
+    fn too_many_headers_are_an_error() {
+        let server = Server::http(|_, stream| ok(stream));
+        // A map holds 24,576 names, and `Host` and `Content-Length` are still to come.
+        for count in 24_570..=24_576 {
+            let mut request = server.request("POST", "/");
+            *request.body_mut() = Full::from("body");
+            for number in 0..count {
+                let name = format!("x-{number}").parse::<hyper::header::HeaderName>();
+                request
+                    .headers_mut()
+                    .try_append(name.unwrap(), "1".parse().unwrap())
+                    .unwrap();
+            }
+            let sent = send(Pool::leaked(8), request);
+            assert!(count < 24_576 || sent.is_err());
         }
     }
 

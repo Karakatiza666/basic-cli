@@ -51,13 +51,15 @@ pub(crate) fn follow(
     }
     let cross_origin = !from.same_origin(&to);
     // Rebuilt rather than removed from, which would reorder what is left.
-    let mut headers = HeaderMap::with_capacity(request.headers().len());
+    let mut headers = HeaderMap::new();
     for (name, value) in request.headers() {
         let secret = [AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION].contains(name);
         let describes_body =
             name.as_str().starts_with("content-") || matches!(name.as_str(), "digest" | "expect");
         if !(cross_origin && secret || becomes_get && describes_body) {
-            headers.append(name, value.clone());
+            headers
+                .try_append(name, value.clone())
+                .map_err(|error| Failure::Other(error.to_string()))?;
         }
     }
     *request.headers_mut() = headers;
@@ -66,4 +68,24 @@ pub(crate) fn follow(
         .parse()
         .map_err(|error: hyper::http::uri::InvalidUri| Failure::Other(error.to_string()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_redirect_keeps_as_many_headers_as_the_request_had() {
+        let mut request = hyper::Request::get("http://h.example/")
+            .body(Full::default())
+            .unwrap();
+        for number in 0..30_000 {
+            let value = HeaderValue::from(number);
+            request.headers_mut().append("x-many", value);
+        }
+        let location = HeaderValue::from_static("/next");
+        follow(&mut request, StatusCode::FOUND, &location).unwrap();
+        assert_eq!(request.uri(), "http://h.example/next");
+        assert_eq!(request.headers().len(), 30_000);
+    }
 }
