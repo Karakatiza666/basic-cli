@@ -1,7 +1,7 @@
 {
   "version": "0.1.0",
   "compiler": "nightly-2026-12-16-0107675",
-  "url": "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
+  "url": "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
   "hash": "sha256-doPbehtFavkvzQaaYcLDEonygISvefpU4sA4XzYROXw=",
   "dependencies": {
     "http": {

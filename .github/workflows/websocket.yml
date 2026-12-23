@@ -52,6 +52,9 @@ jobs:
           roc test package/WebSocket.roc
           mkdir dist
           roc bundle package/main.roc --output-dir dist
+          # The prefix keeps this package apart from the platform, which has none (Talon needs it).
+          bundle=$(basename dist/*.tar.zst)
+          mv "dist/$bundle" "dist/websocket-$bundle"
           roc docs package/main.roc --output=websocket-docs
           tar -czf dist/websocket-docs.tar.gz websocket-docs
       - uses: actions/upload-artifact@v7

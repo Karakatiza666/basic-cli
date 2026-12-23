@@ -1,5 +1,5 @@
 ## Serve a directory of static files over HTTP.
-app [main!] { pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst" }
+app [main!] { pf: platform "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst" }
 
 import pf.HttpServer
 import pf.OsStr

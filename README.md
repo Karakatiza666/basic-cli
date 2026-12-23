@@ -61,7 +61,7 @@ To build the platform host from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 The [examples](examples/) directory has runnable programs covering tasks, HTTP servers and clients, files, commands, URLs, SQLite, TCP/TLS, terminal raw mode, and standard I/O. Their headers name the latest release:
 
 ```roc
-app [main!] { pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst" }
+app [main!] { pf: platform "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst" }
 ```
 
 Use Roc **`nightly-2026-12-16-0107675`** or later. Older compilers do not count references safely across threads.

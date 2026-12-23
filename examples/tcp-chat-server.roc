@@ -2,7 +2,7 @@
 ##
 ## Start it, then connect from two other terminals with `nc 127.0.0.1 8086`. The
 ## first line a client sends is its name. The server ends when everybody has left.
-app [main!] { pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst" }
+app [main!] { pf: platform "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst" }
 
 import pf.Duration
 import pf.OsStr

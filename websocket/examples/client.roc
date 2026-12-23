@@ -2,7 +2,7 @@
 ##
 ## With the chat server: `client ws://127.0.0.1:8000/chat`
 app [main!] {
-	pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
+	pf: platform "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
 	websocket: "../package/main.roc",
 }
 

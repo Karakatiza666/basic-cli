@@ -4,8 +4,8 @@ WebSocket clients and servers for [threaded-cli](../README.md), as a Roc package
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
-	websocket: "https://github.com/Karakatiza666/basic-cli/releases/download/websocket-0.1.0/EWRPqLRQBZ7qdAdUjQeRMJ3dYFk2cZbizJjPuY6g5k7Y.tar.zst",
+	pf: platform "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
+	websocket: "https://github.com/Karakatiza666/threaded-cli/releases/download/websocket-0.1.0/websocket-4S43hDmeNh2iwHuoUovYHazxGRsgoHFT4Wyn4YkW8o3G.tar.zst",
 }
 ```
 
@@ -101,7 +101,7 @@ The workflow [WebSocket package](../.github/workflows/websocket.yml) runs all of
 2. Dispatch the workflow on the branch `threaded-cli`. The tag becomes `websocket-X.Y.Z`:
 
    ```sh
-   gh workflow run websocket.yml -R <owner>/basic-cli --ref threaded-cli -f release_version=X.Y.Z
+   gh workflow run websocket.yml -R <owner>/threaded-cli --ref threaded-cli -f release_version=X.Y.Z
    ```
 
 3. Put the URL of the new bundle in this file.
