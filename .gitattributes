@@ -4,3 +4,5 @@ docs/**/*.js linguist-generated=true
 docs/**/*.txt linguist-generated=true
 # tests/redirect-urls.roc splits its cases on "\n", so Git must not check them out with CRLF on Windows
 tests/redirect-urls.txt text eol=lf
+# src/tls.rs and tests/tls-roots.roc compare them byte by byte with what the host made of them
+tests/tls/*.pem text eol=lf
