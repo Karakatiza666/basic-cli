@@ -113,9 +113,11 @@ times! = || {
 tcp! : () => Try({}, _)
 tcp! = || {
 	listener = Tcp.listen!("127.0.0.1", 0, long)?
-	port = listener.local_port!()?.to_str()
-	exchange!(listener, ["tcp", port])?
+	port = listener.local_port!()?
+	exchange!(listener, ["tcp", port.to_str()])?
 	listener.close!()?
+	# The waits have registered the listener, and still closing it frees the port.
+	Tcp.listen!("127.0.0.1", port, long)?.close!()?
 	check(Wait.first!([listener.when_ready(Closed), Wait.after!(long, Late)]) == Ok(Closed), "a closed listener")
 }
 

@@ -156,6 +156,8 @@ pub(crate) fn connect(
 /// How much one socket read may add to a connection's buffer. Also the upper
 /// bound of a `Tcp.Connection.chunks` item, which asks for this many bytes.
 pub(crate) const READ_CHUNK: usize = 64 * 1024;
+/// The most reads one poll of a wait makes from one connection.
+const CHUNKS_PER_POLL: usize = 8;
 
 pub(crate) fn timed_out() -> io::Error {
     io::Error::new(io::ErrorKind::TimedOut, "TCP operation timed out")
@@ -420,15 +422,25 @@ impl BufferedSocket {
     /// Bytes are buffered until they satisfy the goal, so data that does not,
     /// such as half a line or a TLS record without plaintext, is not ready.
     /// Never more than one chunk is buffered beyond the goal.
+    ///
+    /// A goal can be far away and the peer as fast as we are, so after a few
+    /// chunks this lets the caller look at its other sources and comes back.
     pub(crate) fn poll_ready(&mut self, goal: Goal, cx: &mut Context<'_>) -> Poll<()> {
-        while !self.is_ready(goal) {
+        for _ in 0..CHUNKS_PER_POLL {
+            if self.is_ready(goal) {
+                return Poll::Ready(());
+            }
             match ready!(self.poll_fill(cx)) {
                 Ok(0) => self.ended = true,
                 Ok(_) => {}
                 Err(error) => self.failed = Some(error),
             }
         }
-        Poll::Ready(())
+        if self.is_ready(goal) {
+            return Poll::Ready(());
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
     }
 
     /// Whether a read with this goal is decided by what is already here.
@@ -970,6 +982,28 @@ mod tests {
             // It never had to wait, so it was never registered.
             assert!(connection.registration.is_none());
             drop(peer);
+        });
+    }
+
+    #[test]
+    fn a_poll_reads_a_bounded_amount_and_comes_back_for_more() {
+        with_each_kind(|| {
+            let (mut connection, mut peer) = pair();
+            // As much as the sockets hold, which is more than one poll reads
+            // on Linux at least.
+            peer.set_nonblocking(true).unwrap();
+            let mut sent = 0;
+            while let Ok(count) = peer.write(&[7; READ_CHUNK]) {
+                sent += count;
+            }
+            #[cfg(target_os = "linux")]
+            assert!(sent > 2 * CHUNKS_PER_POLL * READ_CHUNK, "{sent}");
+            assert!(!is_ready_at_once(&mut connection, Goal::Exactly(1 << 30)));
+            let taken = connection.available().len();
+            assert!(taken <= CHUNKS_PER_POLL * READ_CHUNK, "{taken}");
+            // Nothing else arrives, so only its own wake continues this.
+            assert!(is_ready(&mut connection, Goal::Exactly(sent as u64)));
+            assert_eq!(connection.available().len(), sent);
         });
     }
 
