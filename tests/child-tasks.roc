@@ -298,7 +298,8 @@ echo! = || {
 	for! line in Stdin.lines() {
 		Stdout.line!("got ${line?}")?
 	}
-	Ok({})
+	# `wait!` closes the input, but only `stop!` may end this.
+	Duration.seconds(60).sleep!()
 }
 
 # Shows for a minute that it is alive.
