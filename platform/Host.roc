@@ -194,4 +194,14 @@ Host :: [].{
 	# and the handshake. `TlsErr` is a failed handshake, `BadPem` unusable trust
 	# roots, found before any network activity.
 	tcp_connect_tls! : Str, U16, U64, Tls.Trust => Try(Resource.TcpConnection, [TcpErr(IOErr), TlsErr(Tls.Err), BadPem(Str)])
+
+	# The HTTP server behind `HttpServer`. `http_server_next!` waits for the next
+	# complete request, and `http_server_reply!` answers the request it returned
+	# last. A reply that cannot be sent as given is answered with a bare 500, as
+	# `Fail` is, and described by the `Err`.
+	HttpServerRequest : { method : Str, uri : Str, headers : List(InternalHttp.HostHeaderTuple), body : List(U8) }
+	HttpServerReply : [Respond(InternalHttp.ResponseToAndFromHost), ServeDir(NativePath), Fail]
+	http_server_listen! : Str, U16, U64, U64 => Try({ server : Resource.HttpServer, port : U16 }, [HttpServerErr(IOErr)])
+	http_server_next! : Resource.HttpServer => Try(HttpServerRequest, [Interrupted])
+	http_server_reply! : Resource.HttpServer, HttpServerReply => Try({}, Str)
 }

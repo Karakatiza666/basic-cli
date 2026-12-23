@@ -94,6 +94,7 @@ resource_kinds! {
     FileReader => std::io::BufReader<std::fs::File>,
     FileWriter => crate::file_writer::FileWriter,
     HttpResponse => crate::http::StreamingBody,
+    HttpServer => crate::http_server::Server,
     SqliteDb => crate::sqlite::SqliteDb,
     SqliteRows => crate::sqlite::SqliteRows,
     TcpConnection => crate::tcp::Connection,

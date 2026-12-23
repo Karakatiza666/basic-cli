@@ -53,6 +53,17 @@ fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
     Err(error)
 }
 
+/// Bind like `Tcp.listen!`, for a server that does its own accepting. The
+/// socket is non-blocking.
+pub(crate) fn bind(
+    host: String,
+    port: u16,
+    timeout_nanos: u64,
+) -> io::Result<std::net::TcpListener> {
+    let socket = listen(host, port, timeout_nanos)?.socket;
+    Ok(socket.expect("just bound").into())
+}
+
 #[cfg(windows)]
 fn exclusive_address(socket: &socket2::Socket) -> io::Result<()> {
     use std::os::windows::io::AsRawSocket;
