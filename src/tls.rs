@@ -248,28 +248,52 @@ fn system_roots() -> Result<Arc<RootCertStore>, TlsFailure> {
         let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
         let roots = match chosen_roots(set("SSL_CERT_FILE"), set("SSL_CERT_DIR"))? {
             Some(chosen) => chosen,
-            None => or_bundled(store_certificates()),
+            None => store_roots()?,
         };
         Ok(Arc::new(roots))
     });
     ROOTS.clone()
 }
 
-/// The certificates of the operating system's store.
-fn store_certificates() -> Vec<CertificateDer<'static>> {
+/// The roots of the operating system's store.
+#[cfg(not(windows))]
+fn store_roots() -> Result<RootCertStore, TlsFailure> {
     // The keychains would need Apple's frameworks, which Roc does not link. This file is part of
     // macOS and has the same roots, but none that somebody has added to a keychain.
     #[cfg(target_os = "macos")]
-    let found =
-        rustls_native_certs::load_certs_from_paths(Some(Path::new("/etc/ssl/cert.pem")), None);
+    let (file, directories) = (Some("/etc/ssl/cert.pem".into()), Vec::new());
+    // Not `load_native_certs`, which looks at the variables again, and takes an empty one for a
+    // path.
     #[cfg(not(target_os = "macos"))]
-    let found = rustls_native_certs::load_native_certs();
-    // What cannot be read counts as not there: nobody chose it for this program.
-    found.certs
+    let (file, directories) = {
+        let found = openssl_probe::probe();
+        (found.cert_file, found.cert_dir)
+    };
+    Ok(or_bundled(certificates_in(file, directories)))
+}
+
+/// The certificates of a store that consists of files. What cannot be read counts as not there:
+/// nobody chose it for this program.
+#[cfg(any(not(windows), test))]
+fn certificates_in(
+    file: Option<std::path::PathBuf>,
+    directories: Vec<std::path::PathBuf>,
+) -> Vec<CertificateDer<'static>> {
+    use rustls_native_certs::load_certs_from_paths;
+    let mut certificates = load_certs_from_paths(file.as_deref(), None).certs;
+    for directory in directories {
+        certificates.extend(load_certs_from_paths(None, Some(&directory)).certs);
+    }
+    // The directory often has the certificates of the file again.
+    certificates.sort_unstable_by(|a, b| a.as_ref().cmp(b.as_ref()));
+    certificates.dedup();
+    certificates
 }
 
 /// The certificates that can be used, or the bundled roots if there is none, as in a container
-/// without a store.
+/// without a store. They are never added to a store that has some: a root that is missing there may
+/// have been removed on purpose.
+#[cfg(any(not(windows), test))]
 fn or_bundled(certificates: Vec<CertificateDer<'static>>) -> RootCertStore {
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(certificates);
@@ -277,6 +301,84 @@ fn or_bundled(certificates: Vec<CertificateDer<'static>>) -> RootCertStore {
         return bundled_roots();
     }
     roots
+}
+
+/// The roots of the Windows store, and the bundled ones: Windows adds most public roots to its store
+/// only when its own TLS first meets them, so on a new computer the store alone is not enough.
+///
+/// rustls-native-certs reads this store too, but panics at a certificate whose uses are malformed.
+#[cfg(windows)]
+fn store_roots() -> Result<RootCertStore, TlsFailure> {
+    use schannel::cert_context::ValidUses;
+    use schannel::cert_store::CertStore;
+    const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
+
+    let mut distrusted = Vec::new();
+    // Microsoft does not say whether the user's store includes the machine's, as it does for the
+    // roots.
+    for open in [CertStore::open_current_user, CertStore::open_local_machine] {
+        // Without this list a root that somebody has distrusted would be used, so nothing is.
+        let store = open("Disallowed").map_err(|error| {
+            TlsFailure::other(format!(
+                "the certificates that Windows distrusts cannot be read: {error}"
+            ))
+        })?;
+        distrusted.extend(store.certs().map(|found| owned(&found)));
+    }
+
+    let mut usable = Vec::new();
+    // The user's store includes the machine's. One that cannot be opened counts as empty.
+    if let Ok(store) = CertStore::open_current_user("ROOT") {
+        for found in store.certs() {
+            match found.valid_uses() {
+                Ok(ValidUses::Oids(uses)) if !uses.iter().any(|one| one == SERVER_AUTH) => {
+                    // Not for servers: somebody may have switched that off, so the bundled copy
+                    // must not bring it back.
+                    distrusted.push(owned(&found));
+                }
+                Ok(_) if found.is_time_valid().unwrap_or(false) => usable.push(owned(&found)),
+                // Expired, or its uses are malformed.
+                _ => {}
+            }
+        }
+    }
+    Ok(with_bundled(usable, distrusted))
+}
+
+#[cfg(windows)]
+fn owned(found: &schannel::cert_context::CertContext) -> CertificateDer<'static> {
+    CertificateDer::from(found.to_der().to_vec())
+}
+
+/// The roots of a store and the bundled ones, without those that are distrusted.
+///
+/// The subject and the public key tell whether two roots are the same, as the bundled ones are not
+/// whole certificates, and one root can have several.
+#[cfg(any(windows, test))]
+fn with_bundled(
+    store: Vec<CertificateDer<'static>>,
+    distrusted: Vec<CertificateDer<'static>>,
+) -> RootCertStore {
+    use rustls::pki_types::TrustAnchor;
+    let parse = |certificates| {
+        let mut parsed = RootCertStore::empty();
+        parsed.add_parsable_certificates(certificates);
+        parsed.roots
+    };
+    let is_in = |roots: &[TrustAnchor], root: &TrustAnchor| {
+        roots.iter().any(|one| {
+            one.subject == root.subject
+                && one.subject_public_key_info == root.subject_public_key_info
+        })
+    };
+    let distrusted = parse(distrusted);
+    let mut roots = parse(store);
+    // The store's own copy may be limited to some names, which the bundled one would undo.
+    let mut bundled = bundled_roots().roots;
+    bundled.retain(|root| !is_in(&roots, root));
+    roots.extend(bundled);
+    roots.retain(|root| !is_in(&distrusted, root));
+    RootCertStore { roots }
 }
 
 /// The roots that the user chose with `SSL_CERT_FILE` and `SSL_CERT_DIR`, or `None` if neither is
@@ -896,6 +998,136 @@ mod tests {
             named(count(None, Some(unusable)), "SSL_CERT_DIR: ");
             named(count(Some(&good), Some(unusable)), "SSL_CERT_DIR: ");
         }
+    }
+
+    /// A certificate for a root of which only the anchor is known. Nothing checks its signature.
+    fn certificate_for(root: &rustls::pki_types::TrustAnchor) -> CertificateDer<'static> {
+        fn value(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
+            let content = parts.concat();
+            let length = u16::try_from(content.len()).unwrap().to_be_bytes();
+            let length = match length {
+                [0, short @ 0..=0x7f] => vec![short],
+                [0, long] => vec![0x81, long],
+                [high, low] => vec![0x82, high, low],
+            };
+            [&[tag], &length[..], &content].concat()
+        }
+        let algorithm = value(0x30, &[]);
+        let to_be_signed = value(
+            0x30,
+            &[
+                // The serial number, then the issuer and the validity, which are skipped.
+                &[2, 1, 1],
+                &algorithm,
+                &value(0x30, &[]),
+                &value(0x30, &[]),
+                &value(0x30, &[&root.subject]),
+                &value(0x30, &[&root.subject_public_key_info]),
+            ],
+        );
+        let signature = value(3, &[&[0]]);
+        CertificateDer::from(value(0x30, &[&to_be_signed, &algorithm, &signature]))
+    }
+
+    fn names(roots: &RootCertStore) -> Vec<Vec<u8>> {
+        let mut names: Vec<_> = roots.roots.iter().map(|r| r.subject.to_vec()).collect();
+        names.sort_unstable();
+        names
+    }
+
+    #[test]
+    fn distrusted_roots_are_neither_taken_from_the_store_nor_bundled() {
+        let bundled = bundled_roots();
+        let private = CertificateDer::from_pem_slice(LOCALHOST_PEM).unwrap();
+        let [first, second, third] = [0, 1, 2].map(|index| certificate_for(&bundled.roots[index]));
+        let broken = CertificateDer::from(vec![1, 2, 3]);
+
+        // A root in both is there once, and one that does not parse changes nothing.
+        let store = vec![private.clone(), first.clone(), broken.clone()];
+        let roots = with_bundled(store.clone(), vec![broken]);
+        assert_eq!(roots.len(), bundled.len() + 1);
+        assert_eq!(names(&with_bundled(vec![], vec![])), names(&bundled));
+
+        // One that is in both, one that is only bundled, and one that is only in the store.
+        let roots = with_bundled(store.clone(), vec![first.clone(), second]);
+        let mut expected = bundled.clone();
+        expected.roots.drain(..2);
+        expected.add(private.clone()).unwrap();
+        assert_eq!(names(&roots), names(&expected));
+        assert_eq!(names(&with_bundled(store, vec![private, first])), {
+            let mut expected = bundled.clone();
+            expected.roots.remove(0);
+            names(&expected)
+        });
+
+        // The same name with another key is another root.
+        let mut renewed = bundled.roots[2].clone();
+        renewed.subject_public_key_info = bundled.roots[3].subject_public_key_info.clone();
+        let roots = with_bundled(vec![], vec![certificate_for(&renewed)]);
+        assert_eq!(roots.len(), bundled.len());
+        assert_eq!(with_bundled(vec![], vec![third]).len(), bundled.len() - 1);
+    }
+
+    #[test]
+    fn a_private_root_in_the_file_of_a_system_joins_the_public_ones() {
+        let base64 = |bytes: &[u8]| -> String {
+            const DIGITS: &[u8] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let group = |three: &[u8]| {
+                let bits = (0..3).fold(0, |bits, i| {
+                    bits << 8 | usize::from(*three.get(i).unwrap_or(&0))
+                });
+                let digit = |i: usize| match i <= three.len() {
+                    true => DIGITS[bits >> (18 - 6 * i) & 63] as char,
+                    false => '=',
+                };
+                (0..4).map(digit).collect::<String>()
+            };
+            let groups: Vec<_> = bytes.chunks(3).map(group).collect();
+            groups.chunks(16).map(|line| line.concat() + "\n").collect()
+        };
+        let public = &bundled_roots().roots[..3];
+        let mut file = String::from("# Made by the system\n");
+        for root in public {
+            let body = base64(&certificate_for(root));
+            file += &format!(
+                "\n# A comment\n-----BEGIN CERTIFICATE-----\n{body}-----END CERTIFICATE-----\n"
+            );
+        }
+        file += std::str::from_utf8(LOCALHOST_PEM).unwrap();
+
+        let directory = tempfile::tempdir().unwrap();
+        let (bundle, links) = (
+            directory.path().join("ca-certificates.crt"),
+            directory.path().join("certs"),
+        );
+        std::fs::write(&bundle, file).unwrap();
+        std::fs::create_dir(&links).unwrap();
+        std::fs::write(links.join("1234abcd.0"), LOCALHOST_PEM).unwrap();
+
+        let private = CertificateDer::from_pem_slice(LOCALHOST_PEM).unwrap();
+        let mut expected = RootCertStore {
+            roots: public.to_vec(),
+        };
+        expected.add(private).unwrap();
+        let found = certificates_in(Some(bundle.clone()), vec![links.clone()]);
+        assert_eq!(names(&or_bundled(found)), names(&expected));
+        // One of them is enough, and only without any the bundled roots are used.
+        let missing = || directory.path().join("missing");
+        let found = certificates_in(Some(missing()), vec![missing(), links.clone()]);
+        assert_eq!(or_bundled(found).len(), 1);
+        std::fs::write(links.join("1234abcd.0"), "no certificate").unwrap();
+        let found = certificates_in(Some(missing()), vec![links]);
+        assert_eq!(or_bundled(found).len(), bundled_roots().len());
+    }
+
+    #[test]
+    fn the_store_of_this_computer_gives_roots() {
+        let roots = store_roots().unwrap();
+        assert!(!roots.is_empty());
+        // Unless somebody has distrusted nearly all of them.
+        #[cfg(windows)]
+        assert!(roots.len() > bundled_roots().len() / 2);
     }
 
     #[test]

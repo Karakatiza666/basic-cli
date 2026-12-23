@@ -244,6 +244,17 @@ impl Failure {
                 kind: io_error.kind(),
                 message: io_error.to_string(),
             },
+            // The server closed the connection in place of an answer. Whether the system calls that a
+            // reset depends on what was still on its way.
+            None if causes(error.as_ref())
+                .filter_map(|cause| cause.downcast_ref::<hyper::Error>())
+                .any(hyper::Error::is_incomplete_message) =>
+            {
+                Failure::Network {
+                    kind: std::io::ErrorKind::ConnectionReset,
+                    message: describe(error.as_ref()),
+                }
+            }
             None => Failure::Other(describe(error.as_ref())),
         }
     }
@@ -2714,6 +2725,32 @@ mod tests {
         });
         assert_eq!(body.read_chunk(), Ok(None));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_server_that_closes_in_place_of_an_answer_resets_the_connection() {
+        // With and without a reset: unread bytes at the close make the system send one.
+        for reads in [true, false] {
+            let (uri, server) = if reads {
+                local_server(drop)
+            } else {
+                let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+                let uri = format!("http://{}/", listener.local_addr().unwrap());
+                let server = thread::spawn(move || {
+                    let (stream, _) = listener.accept().unwrap();
+                    // Once the request is there, and unread.
+                    stream.peek(&mut [0]).unwrap();
+                });
+                (uri, server)
+            };
+            match fetched(start(Pool::leaked(1), &uri, COLLECT)) {
+                Err(Failure::Network { kind, .. }) => {
+                    assert_eq!(kind, std::io::ErrorKind::ConnectionReset);
+                }
+                other => panic!("expected a reset, got {other:?}"),
+            }
+            server.join().unwrap();
+        }
     }
 
     #[derive(Default)]
