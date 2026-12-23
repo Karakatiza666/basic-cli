@@ -216,8 +216,11 @@ python3 -m unittest scripts/test_check_release_version.py scripts/test_check_rel
 Releases are dispatched from the `threaded-cli` branch. The tag is `threaded-cli-X.Y.Z`, because this repository also has upstream's `X.Y.Z` tags:
 
 ```sh
+gh workflow run ci.yml -R <owner>/basic-cli --ref threaded-cli
 gh workflow run release.yml -R <owner>/basic-cli --ref threaded-cli -f release_version=X.Y.Z
 ```
+
+The release only publishes after the full CI has passed on the same commit; the two can run at the same time.
 
 1. Commit the matching version in `Cargo.toml` and `Cargo.lock` (`python3 scripts/check_release_version.py X.Y.Z --update`), the User-Agent in `platform/Http.roc` and `scripts/http_oracle.py`, and the notes in `docs/releases/X.Y.Z.md`. Without notes, GitHub generates them.
 2. Dispatch the workflow. Another branch can only publish `X.Y.Z-rcN`, as a prerelease, and `main` nothing.

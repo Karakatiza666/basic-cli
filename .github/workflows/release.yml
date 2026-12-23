@@ -384,6 +384,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # So that a release can be started together with the full CI. After a failure of the CI that
+  # a rerun solved, rerun the failed jobs of the release too.
+  full-ci:
+    name: Wait for the full CI of this commit
+    needs: release-info
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: read
+    steps:
+      - name: Wait until ci.yml has passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=0
+          while true; do
+            state=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 1 \
+              --json status,conclusion,url --jq '.[] | "\(.status) \(.conclusion) \(.url)"')
+            case "$state" in
+              "completed success "*) echo "$state"; exit 0 ;;
+              "completed "*) echo "The full CI did not pass: $state" >&2; exit 1 ;;
+              "") missing=$((missing + 1)) ;;
+            esac
+            if [ "$missing" -gt 20 ]; then
+              echo "No CI run for $GITHUB_SHA: dispatch ci.yml on this branch" >&2
+              exit 1
+            fi
+            sleep 30
+          done
+
   publish-release:
     name: Publish GitHub release
     needs:
@@ -391,6 +422,7 @@ jobs:
       - build
       - build-docs
       - test-bundles
+      - full-ci
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
