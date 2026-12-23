@@ -902,6 +902,22 @@
       ]
     },
     {
+      "path": "tests/child-tasks.roc",
+      "platforms": { "windows": { "run": false } },
+      "reason": "Runs shell scripts",
+      "cases": [
+        {
+          "name": "several-tasks-and-ways-to-end",
+          "live_handles": 0,
+          "timeout": 60,
+          "temp_cwd": true,
+          "stdout_contains": [
+            "read, write, wait and stop: ok\nignores SIGTERM: ok\nrest of the group: ok\npause_when_full: ok\nwhen_ready: ok\ncanceled run: ok\nsignals: ok\nstopped program: ok\n"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests/read-streams.roc",
       "cases": [
         {
