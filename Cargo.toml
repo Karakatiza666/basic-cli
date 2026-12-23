@@ -24,7 +24,7 @@ socket2 = "=0.5.10"
 libsqlite3-sys = { version = "=0.33.0", features = ["bundled"] }
 
 # HTTP stack (ported from the old roc_http crate). `ring` is the rustls crypto
-# backend, and WebPKI roots keep the static host self-contained for Roc linking.
+# backend. The roots are those of the operating system, or the bundled WebPKI ones.
 hyper = { version = "=1.6.0", default-features = false, features = ["http1", "client", "server"] }
 hyper-util = { version = "=0.1.12", default-features = false, features = ["client", "client-legacy", "http1", "tokio"] }
 hyper-rustls = { version = "=0.27.6", default-features = false, features = ["http1", "tls12", "ring"] }
@@ -34,6 +34,7 @@ bytes = "=1.12.1"
 tower-service = "=0.3.3"
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
 webpki-roots = "=1.0.8"
+rustls-native-certs = "=0.8.5"
 
 # Keep freed small-allocation pages on the statically linked Linux hosts.
 # Generated Roc ABI helpers already allocate through Rust's global allocator.

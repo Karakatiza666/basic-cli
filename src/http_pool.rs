@@ -657,7 +657,7 @@ mod tests {
     use super::testing::*;
     use super::*;
     use crate::runtime;
-    use crate::tls::{client_config, default_config, testing::LOCALHOST_PEM, Trust};
+    use crate::tls::{bundled_config, client_config, testing::LOCALHOST_PEM, Trust};
     use http_body_util::BodyExt;
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -681,7 +681,7 @@ mod tests {
     }
 
     fn send(pool: &'static Pool, request: HyperRequest) -> Result<Bytes, BoxError> {
-        block(exchange(pool, request, default_config(), None))
+        block(exchange(pool, request, bundled_config(), None))
     }
 
     #[test]
@@ -869,7 +869,7 @@ mod tests {
         let started = Instant::now();
         let tasks: Vec<_> = ["GET", "POST", "GET", "POST", "GET"]
             .map(|method| server.request(method, "/"))
-            .map(|request| exchange(pool, request, default_config(), None))
+            .map(|request| exchange(pool, request, bundled_config(), None))
             .map(|sent| runtime::handle().spawn(sent))
             .into();
         for task in tasks {
@@ -887,7 +887,7 @@ mod tests {
         let pool = Pool::leaked(8);
         for _ in 0..10 {
             let tasks: Vec<_> = (0..6)
-                .map(|_| exchange(pool, server.request("GET", "/"), default_config(), None))
+                .map(|_| exchange(pool, server.request("GET", "/"), bundled_config(), None))
                 .map(|sent| runtime::handle().spawn(sent))
                 .collect();
             for task in tasks {
@@ -972,7 +972,7 @@ mod tests {
             send(pool, post).unwrap();
             let get = hyper::Request::get(&uri).body(Full::default()).unwrap();
             let sent = async {
-                let sent = pool.send(get, default_config(), None);
+                let sent = pool.send(get, bundled_config(), None);
                 tokio::time::timeout(Duration::from_secs(5), sent).await
             };
             let (response, _) = block(sent).expect("no answer").unwrap();
@@ -1041,7 +1041,7 @@ mod tests {
                 let request = server.request(method, "/");
                 tasks.push(runtime::handle().spawn(async move {
                     let slot = pool.slot().await;
-                    exchange(pool, request, default_config(), Some(slot)).await
+                    exchange(pool, request, bundled_config(), Some(slot)).await
                 }));
             }
             for task in tasks {
@@ -1080,7 +1080,7 @@ mod tests {
         let pool = Pool::leaked(8);
         let give_up = |server: &Server| {
             block(async {
-                let sent = pool.send(server.request("GET", "/"), default_config(), None);
+                let sent = pool.send(server.request("GET", "/"), bundled_config(), None);
                 let (response, released) = sent.await.unwrap();
                 drop(response);
                 released.await.unwrap();

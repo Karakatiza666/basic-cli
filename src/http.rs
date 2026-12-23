@@ -3,16 +3,20 @@
 //!
 //! Every request is an [`Exchange`]: a task on the network runtime that queues, sends the request on
 //! a pooled connection (`http_pool.rs`), follows redirects (`http_redirect.rs`), applies the
-//! timeouts and, for a whole response, reads the body. It proceeds whatever the Roc thread does.
-//! That thread only starts exchanges and waits for their results. It reads the body of a streamed
-//! response itself, through [`StreamingBody`]; the connection stops reading when nobody asks for
-//! more, so an unread body does not fill memory.
+//! timeouts and, for a whole response, reads the body. It proceeds whatever the Roc threads do.
+//! Those only start exchanges and wait for their results. They read the body of a streamed
+//! response themselves, through [`StreamingBody`]; the connection stops reading when nobody asks
+//! for more, so an unread body does not fill memory.
+//!
+//! Several Roc threads may use one handle. Any number of them can wait for the result of an
+//! exchange, and each gets it. Reads of one body take turns. A call holds a reference to its handle
+//! while it waits, so a release elsewhere takes nothing away from it.
 use core::mem::ManuallyDrop;
 use std::future::{poll_fn, Future};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{ready, Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
@@ -23,7 +27,9 @@ use tokio::task::JoinHandle;
 
 use crate::http_pool::{BoxError, HyperRequest, Pool, ResponseBody, Slot};
 use crate::http_url::ParseErr;
+use crate::park::{Taken, Turn, Wakers};
 use crate::roc_platform_abi::*;
+use crate::tls::Trust;
 use crate::{http_redirect, resources, roc_host, roc_u8_list_from_slice, runtime};
 
 // Host ABI headers are `(Str, Str)` tuples, rendered as a struct with `_0` (name) and `_1`
@@ -93,6 +99,10 @@ fn build_hyper_request(request: &HostHttpStartArg0) -> Result<HyperRequest, Stri
     builder.body(body).map_err(|err| err.to_string())
 }
 
+fn is_https(request: &HyperRequest) -> bool {
+    request.uri().scheme() == Some(&hyper::http::uri::Scheme::HTTPS)
+}
+
 /// The host a request is sent to, as `Tcp.connect_tls!` would be given it: an IPv6 address
 /// without its URI brackets.
 fn request_host(request: &HyperRequest) -> String {
@@ -111,6 +121,12 @@ fn request_host(request: &HyperRequest) -> String {
 pub(crate) enum Failure {
     Interrupted,
     Timeout,
+    /// The server was not reached, or the connection failed. An `io::Error` in parts, which can be
+    /// copied: every call for one result returns the same failure.
+    Network {
+        kind: std::io::ErrorKind,
+        message: String,
+    },
     BadBody,
     Other(String),
     RedirectLimitExceeded(u64),
@@ -123,7 +139,7 @@ pub(crate) enum Failure {
         reason: crate::tls::Reason,
         detail: String,
     },
-    /// Unusable `AddPem` roots, found before anything was sent.
+    /// Unusable roots, found before anything was sent to the hop that needs them.
     BadPem(String),
 }
 
@@ -134,6 +150,15 @@ impl Failure {
         let (tag, payload) = match self {
             Failure::Interrupted => (Tag::Interrupted, Payload { interrupted: [] }),
             Failure::Timeout => (Tag::Timeout, Payload { timeout: [] }),
+            Failure::Network { kind, message } => (
+                Tag::NetworkError,
+                Payload {
+                    network_error: ManuallyDrop::new(crate::tcp::tcp_io_err(
+                        std::io::Error::new(*kind, message.as_str()),
+                        roc_host,
+                    )),
+                },
+            ),
             Failure::BadBody => (Tag::BadBody, Payload { bad_body: [] }),
             Failure::Other(message) => (
                 Tag::Other,
@@ -201,8 +226,24 @@ impl Failure {
 
     /// A request to `host` that got no response.
     fn unanswered(host: &str, error: &BoxError) -> Self {
-        match crate::tls::rustls_error_in(error.as_ref()) {
-            Some(tls) => Failure::tls(host, crate::tls::TlsFailure::from_rustls(tls)),
+        use crate::tls::{causes, rustls_error_in, TlsFailure};
+        if let Some(tls) = rustls_error_in(error.as_ref()) {
+            return Failure::tls(host, TlsFailure::from_rustls(tls));
+        }
+        // The innermost error is the one the system gave.
+        let io_error = causes(error.as_ref())
+            .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+            .last();
+        match io_error {
+            // How tokio-rustls says that the server closed the connection.
+            Some(io_error) if io_error.to_string() == "tls handshake eof" => Failure::tls(
+                host,
+                TlsFailure::other("the server closed the connection during the TLS handshake"),
+            ),
+            Some(io_error) => Failure::Network {
+                kind: io_error.kind(),
+                message: io_error.to_string(),
+            },
             None => Failure::Other(describe(error.as_ref())),
         }
     }
@@ -237,10 +278,27 @@ struct Options {
     queue: bool,
 }
 
+/// Wakes every task that waits for one thing of the network runtime, which itself remembers only
+/// the last one that asked.
+#[derive(Default)]
+struct Everyone(Wakers);
+
+impl Wake for Everyone {
+    fn wake(self: Arc<Self>) {
+        self.0.wake();
+    }
+}
+
+/// The TLS configuration for a request. If it could not be made, that is the failure of the first
+/// hop that needs it.
+type Config = Result<Arc<rustls::ClientConfig>, Failure>;
+
 /// The resource behind a `Resource.HttpPending` handle. Dropping it cancels the request.
 pub struct Exchange {
-    state: State,
-    turn: Arc<Turn>,
+    /// Locked for moments only, never while a call waits.
+    state: Mutex<State>,
+    ended: Arc<Everyone>,
+    place: Arc<Place>,
 }
 
 enum State {
@@ -250,11 +308,10 @@ enum State {
         head: Head,
         body: Bytes,
     },
-    /// A streamed response. Every result hands Roc the same `handle`, made for the first one.
+    /// A streamed response. Every result hands Roc the same body.
     Streamed {
         head: Head,
-        body: Option<StreamingBody>,
-        handle: *mut u64,
+        body: StreamingBody,
     },
     Failed(Failure),
 }
@@ -265,9 +322,9 @@ enum Arrived {
     Streamed(Head, StreamingBody),
 }
 
-/// An exchange's place in the queue, shared by its task and the Roc thread.
+/// An exchange's place in the queue, shared by its task and the Roc threads.
 #[derive(Default)]
-struct Turn {
+struct Place {
     queued: AtomicBool,
     skip: Notify,
 }
@@ -280,62 +337,63 @@ struct Head {
 }
 
 impl Exchange {
-    fn start(
-        pool: &'static Pool,
-        request: HyperRequest,
-        config: Arc<rustls::ClientConfig>,
-        options: Options,
-    ) -> Self {
-        let turn = Arc::new(Turn {
+    fn start(pool: &'static Pool, request: HyperRequest, config: Config, options: Options) -> Self {
+        let place = Arc::new(Place {
             queued: AtomicBool::new(options.queue),
             skip: Notify::new(),
         });
-        let task = run(pool, request, config, options, turn.clone());
+        let task = run(pool, request, config, options, place.clone());
         Self {
-            state: State::Running(runtime::handle().spawn(task)),
-            turn,
+            state: Mutex::new(State::Running(runtime::handle().spawn(task))),
+            ended: Arc::default(),
+            place,
         }
     }
 
     /// An exchange that failed before anything could be sent.
     fn failed(failure: Failure) -> Self {
         Self {
-            state: State::Failed(failure),
-            turn: Arc::default(),
+            state: Mutex::new(State::Failed(failure)),
+            ended: Arc::default(),
+            place: Arc::default(),
         }
     }
 
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Ready once `result` would not wait. Never consumes the outcome.
-    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        if let State::Running(task) = &mut self.state {
-            let ended = ready!(Pin::new(task).poll(cx));
-            // The task is aborted only by `drop`, so a failure to join it is a panic.
-            self.state = match ended.unwrap_or_else(|e| Err(Failure::Other(e.to_string()))) {
-                Ok(Arrived::Whole(head, body)) => State::Whole { head, body },
-                Ok(Arrived::Streamed(head, body)) => State::Streamed {
-                    head,
-                    body: Some(body),
-                    handle: std::ptr::null_mut(),
-                },
-                Err(failure) => State::Failed(failure),
-            };
-        }
-        Poll::Ready(())
+    pub(crate) fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.ended.0.poll(cx, || {
+            let mut state = self.state();
+            if let State::Running(task) = &mut *state {
+                let waker = Waker::from(self.ended.clone());
+                let ended = ready!(Pin::new(task).poll(&mut Context::from_waker(&waker)));
+                // The task is aborted only by `drop`, so a failure to join it is a panic.
+                *state = match ended.unwrap_or_else(|e| Err(Failure::Other(e.to_string()))) {
+                    Ok(Arrived::Whole(head, body)) => State::Whole { head, body },
+                    Ok(Arrived::Streamed(head, body)) => State::Streamed { head, body },
+                    Err(failure) => State::Failed(failure),
+                };
+            }
+            Poll::Ready(())
+        })
     }
 
     /// Whether the request still waits for a slot, so nothing of it has been sent.
     pub(crate) fn is_queued(&self) -> bool {
-        self.turn.queued.load(Ordering::Acquire)
+        self.place.queued.load(Ordering::Acquire)
     }
 
     /// Send the request now, whatever is ahead of it: the app is waiting for it.
     pub(crate) fn skip_queue(&self) {
         // Kept for the task if it does not wait yet, and without effect once it has a slot.
-        self.turn.skip.notify_one();
+        self.place.skip.notify_one();
     }
 
     /// Wait for the outcome. `Interrupted` leaves the exchange as it is.
-    fn wait(&mut self) -> Result<(), Failure> {
+    fn wait(&self) -> Result<(), Failure> {
         self.skip_queue();
         runtime::handle().block_on(await_io(None, poll_fn(|cx| self.poll_ready(cx))))?;
         // An event that came while the ready outcome was being polled still wins over it.
@@ -345,51 +403,31 @@ impl Exchange {
         Ok(())
     }
 
-    /// Wait for the response, and make the handle Roc reads its body through.
-    fn result(&mut self, roc_host: &RocHost) -> Result<HostHttpPendingResultOk, Failure> {
+    /// Wait for the response, and make a handle Roc reads its body through.
+    fn result(&self, roc_host: &RocHost) -> Result<HostHttpPendingResultOk, Failure> {
         self.wait()?;
-        let boxed = |body| {
-            resources::box_resource(body, roc_host)
-                .map_err(|error| Failure::Other(error.to_string()))
-        };
-        match &mut self.state {
+        let state = self.state();
+        let (head, body) = match &*state {
             State::Running(_) => unreachable!("the wait ended without an outcome"),
-            State::Failed(failure) => Err(failure.clone()),
-            State::Whole { head, body } => {
-                let handle = boxed(StreamingBody::whole(body.clone()))?;
-                Ok(head.to_roc(handle, roc_host))
-            }
-            State::Streamed { head, body, handle } => {
-                if let Some(body) = body.take() {
-                    match boxed(body) {
-                        Ok(new) => *handle = new,
-                        Err(failure) => {
-                            self.state = State::Failed(failure.clone());
-                            return Err(failure);
-                        }
-                    }
-                }
-                // A reference for Roc; this resource keeps its own.
-                unsafe { incref_box(handle.cast(), 1) };
-                Ok(head.to_roc(*handle, roc_host))
-            }
-        }
+            State::Failed(failure) => return Err(failure.clone()),
+            State::Whole { head, body } => (head, StreamingBody::whole(body.clone())),
+            State::Streamed { head, body } => (head, body.clone()),
+        };
+        let handle = resources::box_resource(body, roc_host)
+            .map_err(|error| Failure::Other(error.to_string()))?;
+        Ok(head.to_roc(handle, roc_host))
     }
 }
 
 impl Drop for Exchange {
     fn drop(&mut self) {
-        match &self.state {
-            State::Running(task) => task.abort(),
-            State::Streamed { handle, .. } if !handle.is_null() => {
-                resources::release(*handle, &resources::make_host());
-            }
-            _ => {}
+        if let State::Running(task) = &*self.state() {
+            task.abort();
         }
     }
 }
 
-impl Turn {
+impl Place {
     /// Wait for a slot, or go without one when told to skip the queue.
     async fn take(&self, pool: &Pool) -> Option<Slot> {
         let slot = tokio::select! {
@@ -465,12 +503,12 @@ fn build_roc_headers(pairs: &[(String, String)], roc_host: &RocHost) -> RocList<
 async fn run(
     pool: &'static Pool,
     request: HyperRequest,
-    config: Arc<rustls::ClientConfig>,
+    config: Config,
     options: Options,
-    turn: Arc<Turn>,
+    place: Arc<Place>,
 ) -> Result<Arrived, Failure> {
     let slot = if options.queue {
-        turn.take(pool).await
+        place.take(pool).await
     } else {
         None
     };
@@ -495,7 +533,7 @@ async fn run(
 async fn send(
     pool: &'static Pool,
     mut request: HyperRequest,
-    config: Arc<rustls::ClientConfig>,
+    config: Config,
     options: &Options,
     deadline: Option<Instant>,
     slot: Option<Slot>,
@@ -511,7 +549,13 @@ async fn send(
         let host = request_host(&request);
         // Kept only while there are redirects to follow.
         let next = (followed < options.max_redirects).then(|| request.clone());
-        let sent = pool.send(request, config.clone(), slot.clone());
+        let config = match &config {
+            Ok(config) => config.clone(),
+            Err(failure) if is_https(&request) => return Err(failure.clone()),
+            // Without TLS nothing looks at it.
+            Err(_) => crate::tls::bundled_config(),
+        };
+        let sent = pool.send(request, config, slot.clone());
         let (response, released) = within(until, sent)
             .await?
             .map_err(|error| Failure::unanswered(&host, &error))?;
@@ -547,7 +591,7 @@ async fn within<T>(
     }
 }
 
-/// Wait on the Roc thread. Poll cancellation, then the clock, then readiness:
+/// Wait on a Roc thread. Poll cancellation, then the clock, then readiness:
 /// `tokio::time::timeout` polls its inner future first, which would let ready
 /// I/O beat an expired timeout.
 async fn await_io<T>(
@@ -594,18 +638,51 @@ enum BodyState {
 }
 
 /// The resource behind a `Resource.HttpResponse` handle. Every stream and
-/// `read_to_end!` call of one response reads through it, so they share one
-/// cursor. Dropping it gives an unread body up, which closes its connection.
-pub struct StreamingBody {
+/// `read_to_end!` call of one response reads through the same `Reader`, so they
+/// share one cursor. Dropping the last copy gives an unread body up, which closes
+/// its connection.
+#[derive(Clone)]
+pub struct StreamingBody(Arc<Shared>);
+
+struct Shared {
+    /// A read keeps its turn while it waits, so that `read_to_end` gets
+    /// everything up to the end.
+    reader: Turn<Reader>,
+    limits: Limits,
+}
+
+struct Reader {
     state: BodyState,
     /// Bytes that have arrived and not been handed to Roc yet: the tail of a
     /// frame larger than one chunk, or what `read_to_end` had collected when
     /// it stopped at an idle timeout or at its limit.
     pending: Bytes,
+    limits: Limits,
+    /// Whoever waits for the next part: a read, and any number of `wait_any!`.
+    arrived: Arc<Everyone>,
+}
+
+#[derive(Clone, Copy)]
+struct Limits {
     /// The longest single wait for the next part of the body.
     idle_timeout: Option<Duration>,
     /// The `Request` timeout: when the whole exchange has to be over.
     deadline: Option<Instant>,
+}
+
+const _: fn() = || {
+    fn shared_by_tasks<T: Send + Sync>() {}
+    shared_by_tasks::<Exchange>();
+    shared_by_tasks::<StreamingBody>();
+};
+
+impl Limits {
+    /// When a wait for one part has to end that began at `since`.
+    fn until(&self, since: Instant) -> Option<Instant> {
+        wait_budget(self.idle_timeout, self.deadline, since)
+            .unwrap_or(Some(Duration::ZERO))
+            .and_then(|budget| since.checked_add(budget))
+    }
 }
 
 /// The time allowed for one wait: the idle timeout, cut short by the deadline.
@@ -642,66 +719,132 @@ fn declared_content_length(headers: &hyper::HeaderMap) -> Option<u64> {
 
 impl StreamingBody {
     fn open(body: ResponseBody, idle_timeout: Option<Duration>, deadline: Option<Instant>) -> Self {
-        Self {
-            state: BodyState::Open(body),
-            pending: Bytes::new(),
+        let limits = Limits {
             idle_timeout,
             deadline,
-        }
+        };
+        Self::new(BodyState::Open(body), Bytes::new(), limits)
     }
 
     /// A body that has already arrived in full.
     fn whole(bytes: Bytes) -> Self {
-        Self {
-            state: BodyState::Ended,
-            pending: bytes,
+        let limits = Limits {
             idle_timeout: None,
             deadline: None,
-        }
+        };
+        Self::new(BodyState::Ended, bytes, limits)
     }
 
-    /// When the request deadline ends the body, unless it has already ended.
+    fn new(state: BodyState, pending: Bytes, limits: Limits) -> Self {
+        let reader = Turn::new(Reader {
+            state,
+            pending,
+            limits,
+            arrived: Arc::default(),
+        });
+        Self(Arc::new(Shared { reader, limits }))
+    }
+
+    /// When the request deadline ends the body. Once it has ended otherwise,
+    /// it is ready at any time.
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        match self.state {
-            BodyState::Open(_) => self.deadline,
-            _ => None,
-        }
-    }
-
-    fn is_past_deadline(&self) -> bool {
-        self.deadline()
-            .is_some_and(|deadline| deadline <= Instant::now())
+        self.0.limits.deadline
     }
 
     /// Ready once `read_chunk` would not wait. Consumes nothing. The caller
-    /// wakes itself at `deadline`.
-    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        if !self.pending.is_empty() || self.is_past_deadline() {
+    /// wakes itself at `deadline`. While another task reads, that one gets what
+    /// arrives, so this looks again when it is done.
+    pub(crate) fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+        let mut reader = ready!(self.0.reader.poll_take(cx));
+        if !reader.pending.is_empty() || reader.is_past_deadline() {
             return Poll::Ready(());
         }
-        self.poll_more(cx)
+        reader.poll_more(cx)
+    }
+
+    /// Wait for the turn to read. That is part of the wait for the next part of
+    /// the body, which began at `since`.
+    fn take(&self, since: Instant) -> Result<Taken<'_, Reader>, Failure> {
+        let taken = self.0.reader.take(self.0.limits.until(since));
+        taken.map_err(|error| match error.kind() {
+            std::io::ErrorKind::Interrupted => Failure::Interrupted,
+            _ => Failure::Timeout,
+        })
+    }
+
+    /// The next non-empty chunk of at most `MAX_CHUNK_BYTES`, or `None` at the
+    /// end of the body.
+    fn read_chunk(&self) -> Result<Option<Bytes>, Failure> {
+        let mut since = Instant::now();
+        let mut reader = self.take(since)?;
+        loop {
+            reader.check_read()?;
+            if !reader.pending.is_empty() {
+                let len = reader.pending.len().min(MAX_CHUNK_BYTES);
+                return Ok(Some(reader.pending.split_to(len)));
+            }
+            if matches!(reader.state, BodyState::Ended) {
+                return Ok(None);
+            }
+            reader.wait(since)?;
+            since = Instant::now();
+        }
+    }
+
+    /// Everything that has not been read, once the body has ended.
+    ///
+    /// Fails as soon as more than `max` unread bytes have arrived. Whatever
+    /// had been collected when this stops at the limit or at an idle timeout
+    /// stays unread, so a later read continues from the same place.
+    fn read_to_end(&self, max: u64) -> Result<Bytes, ReadToEndErr> {
+        let mut since = Instant::now();
+        let mut reader = self.take(since).map_err(ReadToEndErr::Failed)?;
+        loop {
+            reader.check_read().map_err(ReadToEndErr::Failed)?;
+            if reader.pending.len() as u64 > max {
+                return Err(ReadToEndErr::LimitExceeded);
+            }
+            if matches!(reader.state, BodyState::Ended) {
+                return Ok(std::mem::take(&mut reader.pending));
+            }
+            reader.wait(since).map_err(ReadToEndErr::Failed)?;
+            since = Instant::now();
+        }
+    }
+}
+
+impl Reader {
+    fn is_past_deadline(&self) -> bool {
+        let deadline = self.limits.deadline;
+        matches!(self.state, BodyState::Open(_))
+            && deadline.is_some_and(|deadline| deadline <= Instant::now())
     }
 
     /// Take in the next part of the body: bytes are added to `pending`, and
     /// the end or a failure changes `state`.
     fn poll_more(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        while let BodyState::Open(body) = &mut self.state {
-            match ready!(Pin::new(body).poll_frame(cx)) {
-                Some(Ok(frame)) => match frame.into_data() {
-                    Ok(data) if !data.is_empty() => {
-                        self.append(data);
-                        break;
+        let arrived = self.arrived.clone();
+        let waker = Waker::from(arrived.clone());
+        arrived.0.poll(cx, || {
+            while let BodyState::Open(body) = &mut self.state {
+                let mut everyone = Context::from_waker(&waker);
+                match ready!(Pin::new(body).poll_frame(&mut everyone)) {
+                    Some(Ok(frame)) => match frame.into_data() {
+                        Ok(data) if !data.is_empty() => {
+                            self.append(data);
+                            break;
+                        }
+                        // An empty frame carries nothing, and trailers are not exposed.
+                        _ => {}
+                    },
+                    Some(Err(_)) => {
+                        self.fail(Failure::BadBody);
                     }
-                    // An empty frame carries nothing, and trailers are not exposed.
-                    _ => {}
-                },
-                Some(Err(_)) => {
-                    self.fail(Failure::BadBody);
+                    None => self.state = BodyState::Ended,
                 }
-                None => self.state = BodyState::Ended,
             }
-        }
-        Poll::Ready(())
+            Poll::Ready(())
+        })
     }
 
     fn append(&mut self, data: Bytes) {
@@ -734,51 +877,15 @@ impl StreamingBody {
         Ok(())
     }
 
-    /// Wait for the next part of the body. After `Interrupted`, or `Timeout`
-    /// before the deadline, the body is intact and the wait can be repeated.
-    fn wait(&mut self) -> Result<(), Failure> {
-        let now = Instant::now();
-        let until = wait_budget(self.idle_timeout, self.deadline, now)
-            .unwrap_or(Some(Duration::ZERO))
-            .and_then(|budget| now.checked_add(budget));
+    /// Wait for the next part of the body, since `since`. After `Interrupted`,
+    /// or `Timeout` before the deadline, the body is intact and the wait can be
+    /// repeated.
+    fn wait(&mut self, since: Instant) -> Result<(), Failure> {
+        let until = self.limits.until(since);
         let waited = await_io(until, poll_fn(|cx| self.poll_more(cx)));
         match runtime::handle().block_on(waited) {
             Err(Failure::Timeout) if self.is_past_deadline() => Err(self.fail(Failure::Timeout)),
             waited => waited,
-        }
-    }
-
-    /// The next non-empty chunk of at most `MAX_CHUNK_BYTES`, or `None` at the
-    /// end of the body.
-    fn read_chunk(&mut self) -> Result<Option<Bytes>, Failure> {
-        loop {
-            self.check_read()?;
-            if !self.pending.is_empty() {
-                let len = self.pending.len().min(MAX_CHUNK_BYTES);
-                return Ok(Some(self.pending.split_to(len)));
-            }
-            if matches!(self.state, BodyState::Ended) {
-                return Ok(None);
-            }
-            self.wait()?;
-        }
-    }
-
-    /// Everything that has not been read, once the body has ended.
-    ///
-    /// Fails as soon as more than `max` unread bytes have arrived. Whatever
-    /// had been collected when this stops at the limit or at an idle timeout
-    /// stays unread, so a later read continues from the same place.
-    fn read_to_end(&mut self, max: u64) -> Result<Bytes, ReadToEndErr> {
-        loop {
-            self.check_read().map_err(ReadToEndErr::Failed)?;
-            if self.pending.len() as u64 > max {
-                return Err(ReadToEndErr::LimitExceeded);
-            }
-            if matches!(self.state, BodyState::Ended) {
-                return Ok(std::mem::take(&mut self.pending));
-            }
-            self.wait().map_err(ReadToEndErr::Failed)?;
         }
     }
 }
@@ -799,7 +906,7 @@ fn http_start(
     options: HostHttpStartArg1,
     roc_host: &RocHost,
 ) -> HostHttpStartResult {
-    let trust = crate::tls::Trust::from_roc(options.trust, roc_host);
+    let trust = Trust::from_roc(options.trust, roc_host);
     let options = Options {
         collect: options.body == CollectOrStream::Collect,
         idle_timeout: match options.idle_timeout.tag {
@@ -823,8 +930,7 @@ fn http_start(
         let exchange = hyper_request
             .map_err(Failure::Other)
             .and_then(|request| {
-                let config = crate::tls::client_config(&trust)
-                    .map_err(|failure| Failure::tls(&request_host(&request), failure))?;
+                let config = config_for(&trust, &request, options.max_redirects)?;
                 let pool = crate::http_pool::shared();
                 Ok(Exchange::start(pool, request, config, options))
             })
@@ -848,6 +954,22 @@ fn http_start(
     }
 }
 
+/// The configuration for `trust`. A PEM that is no good fails here, also for
+/// plain HTTP, so that it does not go unnoticed. The roots of the system are not
+/// the app's choice, so they matter, and are read, only where TLS may be used.
+fn config_for(trust: &Trust, request: &HyperRequest, redirects: u64) -> Result<Config, Failure> {
+    let https = is_https(request);
+    if *trust == Trust::System && !https && redirects == 0 {
+        return Ok(Ok(crate::tls::bundled_config()));
+    }
+    let config = crate::tls::client_config(trust)
+        .map_err(|failure| Failure::tls(&request_host(request), failure));
+    match config {
+        Err(failure) if https || *trust != Trust::System => Err(failure),
+        config => Ok(config),
+    }
+}
+
 /// # Safety
 ///
 /// `handle` must be a live handle from `hosted_http_start`.
@@ -862,7 +984,7 @@ pub unsafe extern "C" fn hosted_http_pending_result(
 ///
 /// As `hosted_http_pending_result`.
 unsafe fn http_pending_result(handle: *mut u64, roc_host: &RocHost) -> HostHttpPendingResultResult {
-    let exchange = unsafe { resources::resource_mut::<Exchange>(handle) };
+    let exchange = unsafe { resources::resource_ref::<Exchange>(handle) };
     let result = match exchange.result(roc_host) {
         Ok(response) => HostHttpPendingResultResult {
             payload: HostHttpPendingResultResultPayload {
@@ -918,7 +1040,7 @@ pub unsafe extern "C" fn hosted_http_read_body(
     amount: ChunkOrToEnd,
 ) -> HostHttpReadBodyResult {
     let roc_host = roc_host();
-    let body = unsafe { resources::resource_mut::<StreamingBody>(handle) };
+    let body = unsafe { resources::resource_ref::<StreamingBody>(handle) };
     let result = match amount.tag {
         ChunkOrToEndTag::Chunk => match body.read_chunk() {
             Ok(Some(chunk)) => read_body_ok(&chunk, roc_host),
@@ -1093,15 +1215,17 @@ mod tests {
     }
 
     fn start(pool: &'static Pool, uri: &str, options: Options) -> Exchange {
-        Exchange::start(pool, get(uri), crate::tls::default_config(), options)
+        Exchange::start(pool, get(uri), Ok(crate::tls::bundled_config()), options)
     }
 
     /// Wait for the outcome and take it out of the exchange, as `result` hands it to Roc.
-    fn opened(mut exchange: Exchange) -> Result<(Head, StreamingBody), Failure> {
+    fn opened(exchange: Exchange) -> Result<(Head, StreamingBody), Failure> {
         exchange.wait()?;
-        match std::mem::replace(&mut exchange.state, State::Failed(Failure::Interrupted)) {
+        let taken = State::Failed(Failure::Interrupted);
+        let state = std::mem::replace(&mut *exchange.state(), taken);
+        match state {
             State::Whole { head, body } => Ok((head, StreamingBody::whole(body))),
-            State::Streamed { head, body, .. } => Ok((head, body.expect("not opened before"))),
+            State::Streamed { head, body } => Ok((head, body)),
             State::Failed(failure) => Err(failure),
             State::Running(_) => unreachable!(),
         }
@@ -1109,7 +1233,7 @@ mod tests {
 
     /// The status and body of the outcome.
     fn fetched(exchange: Exchange) -> Result<(u16, Vec<u8>), Failure> {
-        let (head, mut body) = opened(exchange)?;
+        let (head, body) = opened(exchange)?;
         match body.read_to_end(u64::MAX) {
             Ok(bytes) => Ok((head.status, bytes.to_vec())),
             Err(ReadToEndErr::Failed(failure)) => Err(failure),
@@ -1128,6 +1252,10 @@ mod tests {
             ..STREAM
         };
         opened(start(Pool::leaked(8), uri, options))
+    }
+
+    fn reader(body: &StreamingBody) -> Taken<'_, Reader> {
+        body.0.reader.try_take().expect("nobody reads")
     }
 
     /// Makes a caught signal pending for the calling test until dropped.
@@ -1291,8 +1419,8 @@ mod tests {
         let uri = server.uri("/path?query=1");
         for options in entry_points(1) {
             let request = built(7, "", &uri, &[("X-A", "b")]).unwrap();
-            let config = crate::tls::default_config();
-            let sent = Exchange::start(Pool::leaked(1), request, config, options);
+            let config = crate::tls::bundled_config();
+            let sent = Exchange::start(Pool::leaked(1), request, Ok(config), options);
             assert_eq!(fetched(sent), Ok((200, b"ok".to_vec())));
         }
         for seen in server.seen() {
@@ -1327,12 +1455,9 @@ mod tests {
         // Nobody listens there any more.
         for options in entry_points(0) {
             match fetched(start(Pool::leaked(1), &uri, options)) {
-                Err(Failure::Other(message)) => {
-                    assert!(message.contains("tcp connect error"), "{message}");
-                    assert!(
-                        message.contains("os error"),
-                        "the cause is missing: {message}"
-                    );
+                Err(Failure::Network { kind, message }) => {
+                    assert_eq!(kind, std::io::ErrorKind::ConnectionRefused);
+                    assert!(message.contains("os error"), "{message}");
                 }
                 other => panic!("expected a connection error, got {other:?}"),
             }
@@ -1387,13 +1512,13 @@ mod tests {
                 "/a" => answer(stream, 302, "Location: /b\r\n", b""),
                 _ => ok(stream),
             });
-            let mut exchange = start(Pool::leaked(1), &server.uri("/a"), options);
+            let exchange = start(Pool::leaked(1), &server.uri("/a"), options);
             // No hosted call in between: a redirect is followed and the response taken in.
             eventually("both hops", || server.seen().len() == 2);
-            let State::Running(task) = &exchange.state else {
-                panic!("nothing polled it");
-            };
-            eventually("the task ends", || task.is_finished());
+            eventually("the task ends", || match &*exchange.state() {
+                State::Running(task) => task.is_finished(),
+                _ => panic!("nothing polled it"),
+            });
             assert!(poll_once(|cx| exchange.poll_ready(cx)));
             assert_eq!(fetched(exchange), Ok((200, b"ok".to_vec())));
         }
@@ -1402,7 +1527,7 @@ mod tests {
     #[test]
     fn poll_ready_reports_the_outcome_and_consumes_nothing() {
         let (server, release) = holding_server();
-        let mut exchange = start(Pool::leaked(1), &server.uri("/hold"), COLLECT);
+        let exchange = start(Pool::leaked(1), &server.uri("/hold"), COLLECT);
         eventually("the request arrives", || server.seen().len() == 1);
         assert!(!poll_once(|cx| exchange.poll_ready(cx)));
         drop(release);
@@ -1411,7 +1536,7 @@ mod tests {
         assert!(poll_once(|cx| exchange.poll_ready(cx)));
         assert_eq!(fetched(exchange), Ok((200, b"ok".to_vec())));
 
-        let mut failed = start(Pool::leaked(1), "http://127.0.0.1:1/", COLLECT);
+        let failed = start(Pool::leaked(1), "http://127.0.0.1:1/", COLLECT);
         runtime::handle().block_on(poll_fn(|cx| failed.poll_ready(cx)));
         assert!(poll_once(|cx| failed.poll_ready(cx)));
         assert!(poll_once(
@@ -1508,7 +1633,7 @@ mod tests {
         let last = opened(exchanges.pop().unwrap()).unwrap();
         let mut held: Vec<_> = exchanges.into_iter().map(|e| opened(e).unwrap()).collect();
         held.push(last);
-        for (_, body) in &mut held {
+        for (_, body) in &held {
             assert_eq!(body.read_to_end(u64::MAX).unwrap().len(), 8_000_000);
         }
         eventually("every place is free", || pool.free_slots() == 4);
@@ -1599,11 +1724,11 @@ mod tests {
                     timeout: Some(PART * 8 / 5),
                     ..options
                 };
-                let mut sent = start(Pool::leaked(1), &server.uri("/a"), deadline);
+                let sent = start(Pool::leaked(1), &server.uri("/a"), deadline);
                 if slow_parts == ["/a", "/b"] {
                     // The second hop itself is cut short, before there is a body.
                     sent.wait().unwrap();
-                    assert!(matches!(sent.state, State::Failed(Failure::Timeout)));
+                    assert!(matches!(*sent.state(), State::Failed(Failure::Timeout)));
                 }
                 assert_eq!(fetched(sent), Err(Failure::Timeout), "{slow_parts:?}");
             }
@@ -1643,7 +1768,7 @@ mod tests {
     fn a_signal_ends_the_wait_and_not_the_request() {
         for options in entry_points(0) {
             let (server, release) = holding_server();
-            let mut exchange = start(Pool::leaked(1), &server.uri("/hold"), options);
+            let exchange = start(Pool::leaked(1), &server.uri("/hold"), options);
             {
                 let _signal = PendingSignal::new();
                 assert_eq!(exchange.wait(), Err(Failure::Interrupted));
@@ -1671,7 +1796,12 @@ mod tests {
         let mut outcomes = entry_points(max_redirects).map(|options| {
             // A pool each, so that no entry point finds the connections of another.
             let pool = Pool::leaked(1);
-            let outcome = fetched(Exchange::start(pool, request(), config.clone(), options));
+            let outcome = fetched(Exchange::start(
+                pool,
+                request(),
+                Ok(config.clone()),
+                options,
+            ));
             eventually("the place is free", || pool.free_slots() == 1);
             outcome
         });
@@ -1721,7 +1851,7 @@ mod tests {
 
     fn follow_once(server: &Server, method: &str) -> Vec<crate::http_pool::testing::Seen> {
         let before = server.seen().len();
-        let config = crate::tls::default_config();
+        let config = crate::tls::bundled_config();
         let uri = server.uri("/start");
         let followed = follow(1, config, || loaded(method, &uri));
         // A HEAD response has no body.
@@ -1780,7 +1910,7 @@ mod tests {
         });
         let server = redirect_to(307, other.uri("/elsewhere"));
         *home.lock().unwrap() = server.uri("/end");
-        let config = crate::tls::default_config();
+        let config = crate::tls::bundled_config();
         follow(2, config, || loaded("POST", &server.uri("/start"))).unwrap();
 
         let (first, last): (Vec<_>, Vec<_>) = server
@@ -1835,7 +1965,7 @@ mod tests {
                 b"moved",
             )
         });
-        let config = crate::tls::default_config();
+        let config = crate::tls::bundled_config();
         let get = |max| follow(max, config.clone(), || get(&server.uri("/3")));
         // Without redirects the first response is the result, body included.
         assert_eq!(get(0), Ok((302, b"moved".to_vec())));
@@ -1851,7 +1981,7 @@ mod tests {
     #[test]
     fn refused_redirects_send_nothing_more() {
         let refused = |server: Server, max| {
-            let outcome = follow(max, crate::tls::default_config(), || {
+            let outcome = follow(max, crate::tls::bundled_config(), || {
                 get(&server.uri("/start"))
             });
             assert_eq!(server.seen().len(), 4, "it was followed");
@@ -1901,7 +2031,7 @@ mod tests {
             })
         };
         let get = |server: Server| {
-            follow(1, crate::tls::default_config(), || {
+            follow(1, crate::tls::bundled_config(), || {
                 get(&server.uri("/start"))
             })
         };
@@ -1938,7 +2068,7 @@ mod tests {
         for (hop, config, host, reason) in [
             (
                 &hop,
-                crate::tls::default_config(),
+                crate::tls::bundled_config(),
                 "localhost",
                 Reason::UnknownIssuer,
             ),
@@ -1980,7 +2110,7 @@ mod tests {
     }
 
     /// Read chunks to the end of the body, checking the size rule on each.
-    fn drain(body: &mut StreamingBody) -> Vec<u8> {
+    fn drain(body: &StreamingBody) -> Vec<u8> {
         let mut bytes = Vec::new();
         while let Some(chunk) = body.read_chunk().unwrap() {
             assert!(!chunk.is_empty() && chunk.len() <= MAX_CHUNK_BYTES);
@@ -2089,7 +2219,7 @@ mod tests {
             stream.write_all(&sent[10..]).unwrap();
         });
 
-        let (head, mut stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
+        let (head, stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
         // Any status is a response, and its head is here while the body is not.
         assert_eq!(head.status, 404);
         assert_eq!(head.content_length, Some(200_000));
@@ -2101,7 +2231,7 @@ mod tests {
         send_rest_tx.send(()).unwrap();
 
         let mut received = body[..10].to_vec();
-        received.extend(drain(&mut stream));
+        received.extend(drain(&stream));
         assert_eq!(received, body);
         // The end is reported again, by both kinds of read.
         assert_eq!(stream.read_chunk(), Ok(None));
@@ -2121,10 +2251,10 @@ mod tests {
             stream.write_all(&wire).unwrap();
         });
 
-        let (head, mut stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
+        let (head, stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
         assert_eq!(head.status, 200);
         assert_eq!(head.content_length, None);
-        assert_eq!(drain(&mut stream), body);
+        assert_eq!(drain(&stream), body);
         assert_eq!(stream.read_chunk(), Ok(None));
         server.join().unwrap();
     }
@@ -2142,14 +2272,14 @@ mod tests {
             stream.write_all(b"world").unwrap();
         });
 
-        let (_, mut stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
+        let (_, stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
         assert_eq!(&stream.read_chunk().unwrap().unwrap()[..], b"hello");
         let started = Instant::now();
         assert_eq!(stream.read_chunk(), Err(Failure::Timeout));
         assert!(started.elapsed() >= IDLE);
         // Not final: the same wait can be repeated, and times out again.
         assert_eq!(stream.read_chunk(), Err(Failure::Timeout));
-        assert!(matches!(stream.state, BodyState::Open(_)));
+        assert!(matches!(reader(&stream).state, BodyState::Open(_)));
 
         resume_tx.send(()).unwrap();
         assert_eq!(&stream.read_chunk().unwrap().unwrap()[..], b" ");
@@ -2176,7 +2306,7 @@ mod tests {
             stream.write_all(b"time").unwrap();
         });
 
-        let (_, mut stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
+        let (_, stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
         assert_eq!(
             stream.read_to_end(u64::MAX),
             Err(ReadToEndErr::Failed(Failure::Timeout))
@@ -2206,20 +2336,20 @@ mod tests {
             resume_rx.recv().unwrap();
             stream.write_all(b"time").unwrap();
         });
-        let (_, mut stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
+        let (_, stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
         assert_eq!(
             stream.read_to_end(u64::MAX),
             Err(ReadToEndErr::Failed(Failure::Timeout))
         );
-        assert_eq!(&stream.pending[..], b"half");
+        assert_eq!(&reader(&stream).pending[..], b"half");
         let signal = PendingSignal::new();
         assert_eq!(stream.read_chunk(), Err(Failure::Interrupted));
         assert_eq!(
             stream.read_to_end(u64::MAX),
             Err(ReadToEndErr::Failed(Failure::Interrupted))
         );
-        assert_eq!(&stream.pending[..], b"half");
-        assert!(matches!(stream.state, BodyState::Open(_)));
+        assert_eq!(&reader(&stream).pending[..], b"half");
+        assert!(matches!(reader(&stream).state, BodyState::Open(_)));
         drop(signal);
         resume_tx.send(()).unwrap();
         assert_eq!(&stream.read_to_end(u64::MAX).unwrap()[..], b"halftime");
@@ -2235,15 +2365,18 @@ mod tests {
                 .unwrap();
             let _ = resume_rx.recv();
         });
-        let (_, mut stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
+        let (_, stream) = open_stream(&uri, 0, Some(IDLE)).unwrap();
         assert_eq!(
             stream.read_to_end(u64::MAX),
             Err(ReadToEndErr::Failed(Failure::Timeout))
         );
-        assert_eq!(&stream.pending[..], b"half");
-        stream.deadline = Some(Instant::now());
+        assert_eq!(&reader(&stream).pending[..], b"half");
+        reader(&stream).limits.deadline = Some(Instant::now());
         assert_eq!(stream.read_chunk(), Err(Failure::Timeout));
-        assert!(matches!(stream.state, BodyState::Failed(Failure::Timeout)));
+        assert!(matches!(
+            reader(&stream).state,
+            BodyState::Failed(Failure::Timeout)
+        ));
         drop(resume_tx);
         server.join().unwrap();
     }
@@ -2261,7 +2394,7 @@ mod tests {
             stream.write_all(&sent).unwrap();
         });
 
-        let (_, mut stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
+        let (_, stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
         let first = stream.read_chunk().unwrap().unwrap();
         let unread = body.len() - first.len();
 
@@ -2298,13 +2431,16 @@ mod tests {
         });
 
         // No idle timeout: only the deadline can end the wait.
-        let (_, mut stream) = open_stream(&uri, 400, None).unwrap();
+        let (_, stream) = open_stream(&uri, 400, None).unwrap();
         assert_eq!(&stream.read_chunk().unwrap().unwrap()[..], b"hello");
         let started = Instant::now();
         assert_eq!(stream.read_chunk(), Err(Failure::Timeout));
         assert!(started.elapsed() < Duration::from_secs(5));
         // Final: every later read reports it again, without waiting.
-        assert!(matches!(stream.state, BodyState::Failed(Failure::Timeout)));
+        assert!(matches!(
+            reader(&stream).state,
+            BodyState::Failed(Failure::Timeout)
+        ));
         assert_eq!(stream.read_chunk(), Err(Failure::Timeout));
         assert_eq!(
             stream.read_to_end(u64::MAX),
@@ -2322,9 +2458,12 @@ mod tests {
                 .unwrap();
             let _ = release_rx.recv();
         });
-        let (_, mut stream) = open_stream(&uri, 400, Some(Duration::from_secs(60))).unwrap();
+        let (_, stream) = open_stream(&uri, 400, Some(Duration::from_secs(60))).unwrap();
         assert_eq!(stream.read_chunk(), Err(Failure::Timeout));
-        assert!(matches!(stream.state, BodyState::Failed(Failure::Timeout)));
+        assert!(matches!(
+            reader(&stream).state,
+            BodyState::Failed(Failure::Timeout)
+        ));
         drop(release_tx);
         server.join().unwrap();
     }
@@ -2369,7 +2508,7 @@ mod tests {
                 .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
                 .unwrap();
         });
-        let (head, mut stream) = open_stream(&uri, 0, None).unwrap();
+        let (head, stream) = open_stream(&uri, 0, None).unwrap();
         assert_eq!(head.status, 204);
         assert_eq!(head.content_length, None);
         assert_eq!(stream.read_chunk(), Ok(None));
@@ -2383,7 +2522,7 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhi")
                 .unwrap();
         });
-        let (head, mut stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
+        let (head, stream) = open_stream(&uri, 0, Some(Duration::from_secs(5))).unwrap();
         server.join().unwrap();
         assert_eq!(head.content_length, Some(10));
         assert_eq!(&stream.read_chunk().unwrap().unwrap()[..], b"hi");
@@ -2409,7 +2548,7 @@ mod tests {
                 closed_tx.send(peer_closed(&mut stream)).unwrap();
             });
 
-            let (_, mut stream) = open_stream(&uri, 0, None).unwrap();
+            let (_, stream) = open_stream(&uri, 0, None).unwrap();
             assert_eq!(&stream.read_chunk().unwrap().unwrap()[..], b"part");
             if through_handle {
                 let host = crate::resources::make_host();
@@ -2439,20 +2578,20 @@ mod tests {
                 stream.write_all(part).unwrap();
             }
         });
-        let (_, mut body) = open_stream(&uri, 0, None).unwrap();
+        let (_, body) = open_stream(&uri, 0, None).unwrap();
         assert!(!poll_once(|cx| body.poll_ready(cx)));
-        let ready = |body: &mut StreamingBody| {
+        let ready = |body: &StreamingBody| {
             runtime::handle().block_on(poll_fn(|cx| body.poll_ready(cx)));
             // It stays ready, and says so without the network.
             assert!(poll_once(|cx| body.poll_ready(cx)));
         };
         for part in [b"ab", b"cd"] {
             resume_tx.send(()).unwrap();
-            ready(&mut body);
+            ready(&body);
             assert_eq!(body.read_chunk().unwrap().unwrap(), &part[..]);
         }
-        ready(&mut body);
-        assert!(matches!(body.state, BodyState::Ended));
+        ready(&body);
+        assert!(matches!(reader(&body).state, BodyState::Ended));
         assert_eq!(body.read_chunk(), Ok(None));
         server.join().unwrap();
 
@@ -2462,11 +2601,11 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab")
                 .unwrap();
         });
-        let (_, mut body) = open_stream(&uri, 0, None).unwrap();
+        let (_, body) = open_stream(&uri, 0, None).unwrap();
         server.join().unwrap();
-        ready(&mut body);
+        ready(&body);
         assert_eq!(body.read_chunk().unwrap().unwrap(), "ab");
-        ready(&mut body);
+        ready(&body);
         assert_eq!(body.read_chunk(), Err(Failure::BadBody));
 
         // The deadline, for which the waiter needs a timer.
@@ -2477,18 +2616,160 @@ mod tests {
                 .unwrap();
             let _ = release_rx.recv();
         });
-        let (_, mut body) = open_stream(&uri, 300, None).unwrap();
+        let (_, body) = open_stream(&uri, 300, None).unwrap();
         assert!(!poll_once(|cx| body.poll_ready(cx)));
         let deadline = body.deadline().unwrap();
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        ready(&mut body);
+        ready(&body);
         assert_eq!(body.read_chunk(), Err(Failure::Timeout));
-        assert_eq!(body.deadline(), None);
         drop(release_tx);
         server.join().unwrap();
         assert!(poll_once(
             |cx| StreamingBody::whole(Bytes::new()).poll_ready(cx)
         ));
+    }
+
+    // ---- Several tasks -------------------------------------------------------
+
+    /// Wait as `wait_any!` does, but not for ever.
+    fn await_ready(poll: impl Fn(&mut Context<'_>) -> Poll<()>) {
+        let deadline = Some(Instant::now() + Duration::from_secs(10));
+        let ready = crate::park::block_on(deadline, poll_fn(poll));
+        ready.expect("nobody woke this waiter");
+    }
+
+    /// Stop `token` after a moment, from a thread of `scope`.
+    fn stop_soon<'s>(scope: &'s thread::Scope<'s, '_>, token: &Arc<crate::signals::Token>) {
+        let token = token.clone();
+        scope.spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            token.mark();
+            token.wake();
+        });
+    }
+
+    #[test]
+    fn every_task_that_waits_for_a_request_gets_its_outcome() {
+        let (server, release) = holding_server();
+        let exchange = start(Pool::leaked(1), &server.uri("/hold"), COLLECT);
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| await_ready(|cx| exchange.poll_ready(cx)));
+                scope.spawn(|| assert_eq!(exchange.wait(), Ok(())));
+            }
+            // Stopping one of them is nothing to the others.
+            let token = crate::signals::Token::new();
+            stop_soon(scope, &token);
+            let stopped = crate::signals::with_token(token, || exchange.wait());
+            assert_eq!(stopped, Err(Failure::Interrupted));
+            drop(release);
+        });
+        assert_eq!(fetched(exchange), Ok((200, b"ok".to_vec())));
+    }
+
+    #[test]
+    fn tasks_that_read_one_body_share_its_bytes() {
+        let body = pattern(4_000_000);
+        let sent = body.clone();
+        let server = Server::http(move |_, stream| answer(stream, 200, "", &sent));
+        let (_, stream) = open_stream(&server.uri("/"), 0, FIVE_SECONDS).unwrap();
+        let read = thread::scope(|scope| {
+            let readers: Vec<_> = (0..4).map(|_| scope.spawn(|| drain(&stream))).collect();
+            let read = readers
+                .into_iter()
+                .flat_map(|reader| reader.join().unwrap());
+            read.collect::<Vec<_>>()
+        });
+        assert_eq!(read.len(), body.len());
+        let sum = |bytes: &[u8]| bytes.iter().map(|&byte| u64::from(byte)).sum::<u64>();
+        assert_eq!(sum(&read), sum(&body));
+    }
+
+    #[test]
+    fn waiting_for_the_turn_to_read_ends_like_any_wait() {
+        const PARTS: usize = 6;
+        let (uri, server) = local_server(|mut stream| {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {PARTS}\r\n\r\n");
+            stream.write_all(head.as_bytes()).unwrap();
+            for _ in 0..PARTS {
+                thread::sleep(IDLE / 2);
+                stream.write_all(b"x").unwrap();
+            }
+        });
+        let (_, body) = open_stream(&uri, 0, Some(IDLE)).unwrap();
+        thread::scope(|scope| {
+            // It never waits long for one part, so it does not time out.
+            let reading = scope.spawn(|| body.read_to_end(u64::MAX));
+            eventually("it has the turn", || body.0.reader.try_take().is_none());
+            let started = Instant::now();
+            assert_eq!(body.read_chunk(), Err(Failure::Timeout));
+            assert!(started.elapsed() >= IDLE);
+
+            let token = crate::signals::Token::new();
+            stop_soon(scope, &token);
+            let stopped = crate::signals::with_token(token, || body.read_to_end(1));
+            assert_eq!(stopped, Err(ReadToEndErr::Failed(Failure::Interrupted)));
+            assert!(!reading.is_finished());
+            assert_eq!(reading.join().unwrap().unwrap().len(), PARTS);
+        });
+        assert_eq!(body.read_chunk(), Ok(None));
+        server.join().unwrap();
+    }
+
+    #[derive(Default)]
+    struct Count(std::sync::atomic::AtomicUsize);
+    impl Wake for Count {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_wait_for_a_body_outlasts_the_reads_of_other_tasks() {
+        let (resume_tx, resume_rx) = mpsc::channel::<()>();
+        let (uri, server) = local_server(move |mut stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+                .unwrap();
+            while let Ok(()) = resume_rx.recv() {
+                stream.write_all(b"x").unwrap();
+            }
+        });
+        let (_, body) = open_stream(&uri, 0, FIVE_SECONDS).unwrap();
+        let count = Arc::new(Count::default());
+        let waker = Waker::from(count.clone());
+        let is_ready = || {
+            let mut context = Context::from_waker(&waker);
+            body.poll_ready(&mut context).is_ready()
+        };
+        let woken = || count.0.load(Ordering::SeqCst);
+
+        // Another waiter does not take the place of the first.
+        assert!(!is_ready());
+        assert!(!poll_once(|cx| body.poll_ready(cx)));
+        resume_tx.send(()).unwrap();
+        eventually("the first is woken", || woken() == 1);
+        assert!(is_ready());
+        assert_eq!(body.read_chunk().unwrap().unwrap(), "x");
+
+        // Nor does a read, whether it began after the wait or before it.
+        assert!(!is_ready());
+        thread::scope(|scope| {
+            let reading = scope.spawn(|| body.read_chunk());
+            eventually("it has the turn", || body.0.reader.try_take().is_none());
+            let before = woken();
+            assert!(!is_ready());
+            resume_tx.send(()).unwrap();
+            assert_eq!(reading.join().unwrap().unwrap().unwrap(), "x");
+            eventually("the end of the read wakes", || woken() > before);
+        });
+        assert!(!is_ready());
+        let before = woken();
+        resume_tx.send(()).unwrap();
+        eventually("the next part wakes", || woken() > before);
+        assert!(is_ready());
+        drop(resume_tx);
+        server.join().unwrap();
     }
 
     // ---- `wait_any!` ---------------------------------------------------------
@@ -2595,10 +2876,15 @@ mod tests {
         };
         let request = get(&format!("https://{host}:{port}/"));
         let config = client_config(trust).unwrap();
-        let sent = opened(Exchange::start(Pool::leaked(1), request, config, options));
+        let sent = opened(Exchange::start(
+            Pool::leaked(1),
+            request,
+            Ok(config),
+            options,
+        ));
         // A rejected certificate may leave the server without a request to read.
-        let sent = sent.map(|(head, mut body)| {
-            assert_eq!(drain(&mut body), b"ok");
+        let sent = sent.map(|(head, body)| {
+            assert_eq!(drain(&body), b"ok");
             (head, body)
         });
         server.join().unwrap();
@@ -2764,8 +3050,8 @@ mod tests {
         }
     }
 
-    fn body_of(response: &HostHttpPendingResultOk) -> &'static mut StreamingBody {
-        unsafe { resources::resource_mut::<StreamingBody>(response.body) }
+    fn body_of(response: &HostHttpPendingResultOk) -> &'static StreamingBody {
+        unsafe { resources::resource_ref::<StreamingBody>(response.body) }
     }
 
     #[test]
@@ -2806,12 +3092,11 @@ mod tests {
         let handle = started(start);
         let first = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
         let second = hosted_result(handle, &host).unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!(first.body, second.body);
         // Neither the request nor the first copy is what keeps it open.
         resources::release(handle, &host);
         unsafe { first.decref(&host) };
         assert_eq!(body_of(&second).read_chunk().unwrap().unwrap(), "part");
-        assert!(matches!(body_of(&second).state, BodyState::Open(_)));
+        assert!(matches!(reader(body_of(&second)).state, BodyState::Open(_)));
         unsafe { second.decref(&host) };
         server.join().unwrap();
 
@@ -2824,7 +3109,7 @@ mod tests {
         });
         let start = hosted_start(&uri, CollectOrStream::Stream, true, Trust::Bundled, &host);
         let handle = started(start);
-        let exchange = unsafe { resources::resource_mut::<Exchange>(handle) };
+        let exchange = unsafe { resources::resource_ref::<Exchange>(handle) };
         runtime::handle().block_on(poll_fn(|cx| exchange.poll_ready(cx)));
         resources::release(handle, &host);
         server.join().unwrap();

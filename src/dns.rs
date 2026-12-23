@@ -31,7 +31,30 @@ fn start(
 }
 
 fn look_up(host: String, port: u16) -> impl FnOnce() -> Found {
-    move || Ok((host.as_str(), port).to_socket_addrs()?.collect())
+    move || match (host.as_str(), port).to_socket_addrs() {
+        Ok(found) => Ok(found.collect()),
+        Err(error) if says_no_such_name(&error) => Err(io::ErrorKind::NotFound.into()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether a lookup found out that the name does not exist or has no address. Any other failure,
+/// such as a name server that does not answer, says nothing about the name.
+#[cfg(unix)]
+fn says_no_such_name(error: &io::Error) -> bool {
+    // The standard library passes on only the text of `getaddrinfo`'s own codes.
+    let text = error.to_string();
+    [libc::EAI_NONAME, libc::EAI_NODATA].iter().any(|&code| {
+        // SAFETY: it returns a static string for every code.
+        let reason = unsafe { std::ffi::CStr::from_ptr(libc::gai_strerror(code)) };
+        text.ends_with(&*reason.to_string_lossy())
+    })
+}
+
+#[cfg(windows)]
+fn says_no_such_name(error: &io::Error) -> bool {
+    use windows_sys::Win32::Networking::WinSock::{WSAHOST_NOT_FOUND, WSANO_DATA};
+    matches!(error.raw_os_error(), Some(WSAHOST_NOT_FOUND | WSANO_DATA))
 }
 
 fn stopped() -> io::Error {
@@ -135,5 +158,23 @@ mod tests {
         let soon = Deadline::after_nanos(20_000_000_000).unwrap();
         let error = resolve("no such name".into(), 80, soon).unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_missing_name_is_told_from_a_failed_lookup() {
+        let says = |code| {
+            // SAFETY: it returns a static string for every code.
+            let reason = unsafe { std::ffi::CStr::from_ptr(libc::gai_strerror(code)) };
+            // As the standard library builds it.
+            let text = format!(
+                "failed to lookup address information: {}",
+                reason.to_str().unwrap()
+            );
+            says_no_such_name(&io::Error::other(text))
+        };
+        assert!(says(libc::EAI_NONAME) && says(libc::EAI_NODATA));
+        assert!(!says(libc::EAI_AGAIN) && !says(libc::EAI_FAIL));
+        assert!(!says_no_such_name(&io::ErrorKind::ConnectionRefused.into()));
     }
 }

@@ -64,8 +64,10 @@ Http :: [].{
 	## - `InsecureRedirect`: a redirect attempted to downgrade from HTTPS to HTTP.
 	## - `TlsErr(err)`: a failed TLS handshake with the host in `err.host`, which
 	##   may be a redirect hop.
-	## - `BadPem(message)`: unusable `AddPem` trust roots, reported before any
-	##   network activity.
+	## - `BadPem(message)`: trust roots that cannot be used, from `AddPem`,
+	##   `SSL_CERT_FILE` or `SSL_CERT_DIR` (see [Tls.Trust]). It is reported before
+	##   any network activity, or for a redirect from HTTP to HTTPS, before the
+	##   HTTPS request.
 	TransportErr : [Timeout, NetworkError(IOErr), BadBody, Other(List(U8)), RedirectLimitExceeded(U64), InvalidRedirectUrl(Url.ParseErr), AmbiguousRedirectLocation, InsecureRedirect, TlsErr(Tls.Err), BadPem(Str)]
 
 	## Options for [`Http.send!`](#Http.send!) and the buffered request helpers.
@@ -294,10 +296,11 @@ Http :: [].{
 		## Wait for the response. Later calls return the same result; for a
 		## streaming response that is the same body, read through one cursor.
 		## `Interrupted` leaves the request in flight: acknowledge the signal with
-		## `Signal.poll!()` and call this again.
+		## `Signal.poll!()` and call this again. Several tasks can wait for one
+		## request, and each gets the result.
 		response! : Pending(response) => Try(response, [Interrupted, InvalidUrl(Url.ParseErr), HttpErr(TransportErr)])
-		response! = |pending|
-			match pending {
+		response! = |pending| {
+			result = match pending {
 				Failed(err) => Err(err)
 				Sent({ host, finish! }) =>
 					match Host.http_pending_result!(host) {
@@ -305,6 +308,10 @@ Http :: [].{
 						Err(HttpErr(err)) => Err(transport_error(err))
 					}
 			}
+			# The errors in a `Pending` are a closed union. `?` gives the caller an
+			# open one, so that a task can end with this call.
+			Ok(result?)
+		}
 	}
 
 	## The status and headers of a response whose body has not yet been read.
@@ -312,7 +319,8 @@ Http :: [].{
 	## The body arrives as it is read.
 	## [StreamingResponse.chunks] and [`read_to_end!`](#Http.StreamingResponse.read_to_end!)
 	## share one cursor across the response and its copies, so each byte of the
-	## body is returned once.
+	## body is returned once. Reads in several tasks take turns; `idle_timeout`
+	## and the request deadline also limit the wait for a turn.
 	##
 	## An unwanted body does not need to be read. Releasing the last reference to
 	## the response and its streams, and to the [Pending] it came from if there is

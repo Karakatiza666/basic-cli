@@ -10,7 +10,10 @@ Tls :: [].{
 	##   store. If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, that file or
 	##   directory is used in place of the store; one that cannot be read or
 	##   holds no usable certificate fails with `BadPem`. On a system that has no
-	##   store, such as a minimal container, the bundled roots are used.
+	##   store, such as a minimal container, the bundled roots are used. The
+	##   roots are read once, when the program first needs them. On macOS they
+	##   are those in `/etc/ssl/cert.pem`, without certificates that were added
+	##   to a keychain: pass such a one with `AddPem`.
 	## - `Bundled`: certificates that chain to the Mozilla roots in this platform,
 	##   the same on every computer.
 	## - `AddPem(bytes)`: the roots of `System` plus every `CERTIFICATE` section
@@ -73,7 +76,7 @@ Tls :: [].{
 	## }
 	## ```
 	##
-	## Unusable `AddPem` trust roots are a separate error, `BadPem(message)`,
+	## Unusable trust roots (see [Trust]) are a separate error, `BadPem(message)`,
 	## reported before any network activity.
 	Err : { host : Str, reason : Reason, detail : Str }
 }

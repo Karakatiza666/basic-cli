@@ -31,7 +31,7 @@ fn due(source: &Source) -> Option<Instant> {
             .checked_add(Duration::from_nanos(unsafe { *source.payload.at })),
         // The request deadline ends a body also when nothing arrives.
         SourceTag::HttpBody => {
-            unsafe { resource_mut::<StreamingBody>(*source.payload.http_body) }.deadline()
+            unsafe { resource_ref::<StreamingBody>(*source.payload.http_body) }.deadline()
         }
         _ => None,
     }
@@ -55,10 +55,10 @@ fn poll_source(source: &Source, cx: &mut Context<'_>) -> Poll<()> {
                     .poll_readable(cx)
             }
             SourceTag::HttpPending => {
-                resource_mut::<Exchange>(*source.payload.http_pending).poll_ready(cx)
+                resource_ref::<Exchange>(*source.payload.http_pending).poll_ready(cx)
             }
             SourceTag::HttpBody => {
-                resource_mut::<StreamingBody>(*source.payload.http_body).poll_ready(cx)
+                resource_ref::<StreamingBody>(*source.payload.http_body).poll_ready(cx)
             }
             SourceTag::TcpAccept => {
                 resource_mut::<crate::listener::Listener>(*source.payload.tcp_accept).poll_ready(cx)
@@ -100,7 +100,7 @@ fn goal(goal: &BytesOrExactlyOrUntil) -> Goal {
 fn skip_queue(sources: &[Source]) {
     // SAFETY: as in `poll_source`.
     let request =
-        |source: &Source| unsafe { resource_mut::<Exchange>(*source.payload.http_pending) };
+        |source: &Source| unsafe { resource_ref::<Exchange>(*source.payload.http_pending) };
     let mut requests = sources
         .iter()
         .filter(|source| source.tag == SourceTag::HttpPending);

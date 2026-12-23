@@ -406,7 +406,8 @@ Tcp :: [].{
 	## [Connection] holds for its reads and writes.
 	##
 	## A port nobody listens on is `Err(TcpErr(ConnectionRefused))` once the
-	## operating system reports it. Windows retries for about two seconds
+	## operating system reports it, and a name that does not exist is
+	## `Err(TcpErr(NotFound))`. Windows retries for about two seconds
 	## first, so a shorter `connect_timeout` gives `Err(TcpErr(TimedOut))` there.
 	##
 	## ```roc
@@ -439,7 +440,7 @@ Tcp :: [].{
 	## nothing, and the line limit applies.
 	##
 	## A failed handshake returns `TlsErr(err)`: [Tls.Err] holds `host`, a
-	## matchable `reason`, and a diagnostic `detail`. Unusable `AddPem` trust
+	## matchable `reason`, and a diagnostic `detail`. Unusable trust
 	## roots return `BadPem(message)` before any network activity. A TLS failure
 	## later while reading or writing returns `TcpErr(Other(message))`. So does a
 	## peer that closes without TLS `close_notify`, because data may have been

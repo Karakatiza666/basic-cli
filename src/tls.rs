@@ -5,12 +5,17 @@
 //! A session is driven step by step on the connection's non-blocking socket, so the deadline,
 //! signal polling and buffer of `socket.rs` apply unchanged. Plaintext that rustls has already
 //! decrypted is always taken before the socket is waited on.
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{ring, CryptoProvider};
-use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName, UnixTime};
+use rustls::pki_types::{
+    pem::{self, PemObject},
+    CertificateDer, ServerName, UnixTime,
+};
 use rustls::time_provider::{DefaultTimeProvider, TimeProvider};
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore,
@@ -81,7 +86,8 @@ pub(crate) enum TlsFailure {
     /// `TlsErr`: a failed handshake. The host is added where the failure crosses to Roc, since
     /// that is where it is known (an HTTP redirect hop, or the host given to `connect_tls!`).
     Handshake { reason: Reason, detail: String },
-    /// `BadPem`: `AddPem` bytes that hold no usable certificate, found before any I/O.
+    /// `BadPem`: roots that cannot be used, from `AddPem` or `SSL_CERT_FILE` and `SSL_CERT_DIR`,
+    /// found before any network I/O.
     BadPem(String),
 }
 
@@ -153,31 +159,28 @@ impl From<io::Error> for ConnectError {
     }
 }
 
-static DEFAULT: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
-    Arc::new(
-        build_config(&Trust::Bundled, Arc::new(DefaultTimeProvider))
-            .expect("the bundled roots build a configuration"),
-    )
-});
-static ACCEPT_ANY: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
-    Arc::new(
-        build_config(
-            &Trust::DangerAcceptInvalidCerts,
-            Arc::new(DefaultTimeProvider),
-        )
-        .expect("accepting any certificate builds a configuration"),
-    )
-});
+/// The configurations that do not depend on the app's bytes. Making one with the bundled roots or
+/// none cannot fail.
+fn fixed_config(trust: Trust) -> Arc<ClientConfig> {
+    let config = build_config(&trust, Arc::new(DefaultTimeProvider));
+    Arc::new(config.expect("the roots are part of the host"))
+}
+static BUNDLED: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| fixed_config(Trust::Bundled));
+static ACCEPT_ANY: LazyLock<Arc<ClientConfig>> =
+    LazyLock::new(|| fixed_config(Trust::DangerAcceptInvalidCerts));
+static SYSTEM: LazyLock<Result<Arc<ClientConfig>, TlsFailure>> =
+    LazyLock::new(|| build_config(&Trust::System, Arc::new(DefaultTimeProvider)).map(Arc::new));
 /// `AddPem` configurations by their exact bytes, most recently used last.
 static WITH_PEM: Mutex<Vec<(Vec<u8>, Arc<ClientConfig>)>> = Mutex::new(Vec::new());
 const CACHED_PEM_CONFIGS: usize = 8;
 
 /// The configuration for `trust`. Built once per distinct trust and shared, so connections with
-/// the same trust share a session cache and can resume. `AddPem` is parsed here, before any I/O.
+/// the same trust share a session cache and can resume. The roots are looked at here, before any
+/// network I/O.
 pub(crate) fn client_config(trust: &Trust) -> Result<Arc<ClientConfig>, TlsFailure> {
     let pem = match trust {
-        // TODO(tls): the roots of the operating system.
-        Trust::System | Trust::Bundled => return Ok(default_config()),
+        Trust::System => return SYSTEM.clone(),
+        Trust::Bundled => return Ok(bundled_config()),
         Trust::DangerAcceptInvalidCerts => return Ok(ACCEPT_ANY.clone()),
         Trust::AddPem(pem) => pem,
     };
@@ -197,39 +200,32 @@ pub(crate) fn client_config(trust: &Trust) -> Result<Arc<ClientConfig>, TlsFailu
 }
 
 /// `client_config(&Trust::Bundled)`, which cannot fail.
-pub(crate) fn default_config() -> Arc<ClientConfig> {
-    DEFAULT.clone()
+pub(crate) fn bundled_config() -> Arc<ClientConfig> {
+    BUNDLED.clone()
 }
 
 /// The configuration for `trust` with an explicit clock. Production passes `DefaultTimeProvider`;
 /// tests move the clock to reach an expired certificate.
 fn build_config(trust: &Trust, time: Arc<dyn TimeProvider>) -> Result<ClientConfig, TlsFailure> {
-    // The provider and protocol versions of `hyper_rustls`'s `with_webpki_roots()`.
     let provider = Arc::new(ring::default_provider());
     let builder = ClientConfig::builder_with_details(provider.clone(), time)
         .with_safe_default_protocol_versions()
         .map_err(|error| TlsFailure::other(error.to_string()))?;
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let builder = match trust {
-        Trust::System | Trust::Bundled => builder.with_root_certificates(roots),
+        Trust::System => builder.with_root_certificates(system_roots()?),
+        Trust::Bundled => builder.with_root_certificates(bundled_roots()),
         Trust::AddPem(pem) => {
-            let mut added = 0;
-            for certificate in CertificateDer::pem_slice_iter(pem) {
-                let certificate = certificate
-                    .map_err(|error| TlsFailure::BadPem(format!("invalid PEM: {error}")))?;
-                added += 1;
-                roots.add(certificate).map_err(|error| {
-                    TlsFailure::BadPem(format!(
-                        "certificate {added} is not a usable trust anchor: {error}"
-                    ))
-                })?;
+            let added = check_pem(pem);
+            if let Some((number, why)) = added.refused.first() {
+                let message = format!("certificate {number} cannot be used: {why}");
+                return Err(TlsFailure::BadPem(message));
             }
-            if added == 0 {
-                return Err(TlsFailure::BadPem(
-                    "no CERTIFICATE section found".to_string(),
-                ));
+            if added.roots.is_empty() {
+                let message = "no CERTIFICATE section found".to_string();
+                return Err(TlsFailure::BadPem(message));
             }
+            let mut roots = RootCertStore::clone(&*system_roots()?);
+            roots.extend(added.roots.roots);
             builder.with_root_certificates(roots)
         }
         Trust::DangerAcceptInvalidCerts => builder
@@ -238,6 +234,187 @@ fn build_config(trust: &Trust, time: Arc<dyn TimeProvider>) -> Result<ClientConf
     };
     Ok(builder.with_no_client_auth())
 }
+
+// ---- Roots --------------------------------------------------------------------
+
+fn bundled_roots() -> RootCertStore {
+    webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect()
+}
+
+/// The roots of `Trust::System`, read once: at the first connection that needs them.
+fn system_roots() -> Result<Arc<RootCertStore>, TlsFailure> {
+    static ROOTS: LazyLock<Result<Arc<RootCertStore>, TlsFailure>> = LazyLock::new(|| {
+        // As in a shell, an empty value is none.
+        let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+        let roots = match chosen_roots(set("SSL_CERT_FILE"), set("SSL_CERT_DIR"))? {
+            Some(chosen) => chosen,
+            None => or_bundled(store_certificates()),
+        };
+        Ok(Arc::new(roots))
+    });
+    ROOTS.clone()
+}
+
+/// The certificates of the operating system's store.
+fn store_certificates() -> Vec<CertificateDer<'static>> {
+    // The keychains would need Apple's frameworks, which Roc does not link. This file is part of
+    // macOS and has the same roots, but none that somebody has added to a keychain.
+    #[cfg(target_os = "macos")]
+    let found =
+        rustls_native_certs::load_certs_from_paths(Some(Path::new("/etc/ssl/cert.pem")), None);
+    #[cfg(not(target_os = "macos"))]
+    let found = rustls_native_certs::load_native_certs();
+    // What cannot be read counts as not there: nobody chose it for this program.
+    found.certs
+}
+
+/// The certificates that can be used, or the bundled roots if there is none, as in a container
+/// without a store.
+fn or_bundled(certificates: Vec<CertificateDer<'static>>) -> RootCertStore {
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(certificates);
+    if roots.is_empty() {
+        return bundled_roots();
+    }
+    roots
+}
+
+/// The roots that the user chose with `SSL_CERT_FILE` and `SSL_CERT_DIR`, or `None` if neither is
+/// set. Somebody chose them, so one that gives no certificate is an error.
+fn chosen_roots(
+    file: Option<OsString>,
+    directories: Option<OsString>,
+) -> Result<Option<RootCertStore>, TlsFailure> {
+    use rustls_native_certs::load_certs_from_paths;
+    if file.is_none() && directories.is_none() {
+        return Ok(None);
+    }
+    let mut roots = RootCertStore::empty();
+    let mut add = |name: &str, found: Vec<rustls_native_certs::CertificateResult>| {
+        let (mut usable, mut errors) = (0, Vec::new());
+        for found in found {
+            usable += roots.add_parsable_certificates(found.certs).0;
+            errors.extend(found.errors);
+        }
+        match errors.first() {
+            _ if usable > 0 => Ok(()),
+            Some(error) => Err(TlsFailure::BadPem(format!("{name}: {error}"))),
+            None => {
+                let message = format!("{name}: no usable certificate found");
+                Err(TlsFailure::BadPem(message))
+            }
+        }
+    };
+    if let Some(file) = file {
+        let found = load_certs_from_paths(Some(Path::new(&file)), None);
+        add("SSL_CERT_FILE", vec![found])?;
+    }
+    if let Some(directories) = directories {
+        // Like a `PATH`. As in OpenSSL, some of them may be missing.
+        let found = std::env::split_paths(&directories)
+            .filter(|directory| !directory.as_os_str().is_empty())
+            .map(|directory| load_certs_from_paths(None, Some(&directory)));
+        add("SSL_CERT_DIR", found.collect())?;
+    }
+    Ok(Some(roots))
+}
+
+/// The `CERTIFICATE` sections of PEM bytes, for `AddPem` and `Pem.check!`.
+struct PemCheck {
+    /// The text of the sections that can be used, each ending with a newline.
+    usable: Vec<u8>,
+    /// The same as trust roots.
+    roots: RootCertStore,
+    /// The number of each other section, from 1, and why it cannot be used.
+    refused: Vec<(u64, String)>,
+}
+
+fn check_pem(bytes: &[u8]) -> PemCheck {
+    let mut check = PemCheck {
+        usable: Vec::new(),
+        roots: RootCertStore::empty(),
+        refused: Vec::new(),
+    };
+    for (section, number) in certificate_sections(bytes).into_iter().zip(1..) {
+        let root = CertificateDer::from_pem_slice(section).map_err(|error| match error {
+            pem::Error::MissingSectionEnd { .. } => "its END line is missing".to_string(),
+            pem::Error::IllegalSectionStart { .. } => "its BEGIN line is malformed".to_string(),
+            pem::Error::Base64Decode(_) => "it is not valid Base64".to_string(),
+            other => other.to_string(),
+        });
+        let added = root.and_then(|root| {
+            check.roots.add(root).map_err(|error| match error {
+                rustls::Error::InvalidCertificate(CertificateError::Other(why)) => {
+                    format!("it is not a valid X.509 certificate: {why}")
+                }
+                _ => "it is not a valid X.509 certificate".to_string(),
+            })
+        });
+        match added {
+            Ok(()) => {
+                check.usable.extend_from_slice(section.trim_ascii_end());
+                check.usable.push(b'\n');
+            }
+            Err(why) => check.refused.push((number, why)),
+        }
+    }
+    check
+}
+
+/// Each `CERTIFICATE` section, from its BEGIN line to its END line, or to where the next section or
+/// the end of the bytes shows that the END line is missing. The PEM reader of rustls cannot go on
+/// after a section that is wrong.
+fn certificate_sections(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut sections = Vec::new();
+    let mut start = None;
+    let mut position = 0;
+    for line in bytes.split_inclusive(|byte| matches!(byte, b'\n' | b'\r')) {
+        let end = position + line.len();
+        if let Some(label) = line.strip_prefix(b"-----BEGIN ") {
+            if let Some(start) = start.take() {
+                sections.push(&bytes[start..position]);
+            }
+            let dashes = |byte: &u8| *byte == b'-' || byte.is_ascii_whitespace();
+            let length = label.iter().rposition(|byte| !dashes(byte));
+            if length.is_some_and(|last| &label[..=last] == b"CERTIFICATE") {
+                start = Some(position);
+            }
+        } else if line.starts_with(b"-----END CERTIFICATE-----") {
+            if let Some(start) = start.take() {
+                sections.push(&bytes[start..end]);
+            }
+        }
+        position = end;
+    }
+    sections.extend(start.map(|start| &bytes[start..]));
+    sections
+}
+
+#[no_mangle]
+pub extern "C" fn hosted_pem_check(bytes: RocListWith<u8, false>) -> HostPemCheck {
+    let roc_host = crate::roc_host();
+    let check = check_pem(bytes.as_slice());
+    unsafe { bytes.decref(roc_host) };
+    pem_check_to_roc(&check, roc_host)
+}
+
+fn pem_check_to_roc(check: &PemCheck, roc_host: &RocHost) -> HostPemCheck {
+    let refused =
+        unsafe { RocList::<HostPemCheckRefused>::allocate(check.refused.len(), roc_host) };
+    for (index, (number, why)) in check.refused.iter().enumerate() {
+        let entry = HostPemCheckRefused {
+            number: *number,
+            why: RocStr::from_str(why, roc_host),
+        };
+        unsafe { refused.elements.add(index).write(entry) };
+    }
+    HostPemCheck {
+        refused,
+        usable: crate::roc_u8_list_from_slice(&check.usable, roc_host),
+    }
+}
+
+// ---- Sessions -----------------------------------------------------------------
 
 /// The name `host` is verified against: a DNS name (also sent as SNI) or an IP address.
 pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>, TlsFailure> {
@@ -250,21 +427,25 @@ pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>, TlsFailure>
         })
 }
 
-/// The rustls error somewhere in `error`'s chain, looking inside `io::Error` payloads too:
-/// `io::Error::source()` skips its own payload, which is where hyper-rustls puts it.
-pub(crate) fn rustls_error_in<'a>(
-    mut error: &'a (dyn std::error::Error + 'static),
-) -> Option<&'a rustls::Error> {
-    loop {
-        if let Some(found) = error.downcast_ref::<rustls::Error>() {
-            return Some(found);
-        }
+/// `error` and its causes, looking inside `io::Error` payloads too: `io::Error::source()` skips its
+/// own payload, which is where hyper-rustls puts the error of a handshake.
+pub(crate) fn causes<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> impl Iterator<Item = &'a (dyn std::error::Error + 'static)> {
+    std::iter::successors(Some(error), |error| {
         let payload = error
             .downcast_ref::<io::Error>()
             .and_then(io::Error::get_ref)
             .map(|inner| inner as &(dyn std::error::Error + 'static));
-        error = payload.or_else(|| error.source())?;
-    }
+        payload.or_else(|| error.source())
+    })
+}
+
+/// The rustls error somewhere among the causes of `error`.
+pub(crate) fn rustls_error_in<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a rustls::Error> {
+    causes(error).find_map(|cause| cause.downcast_ref())
 }
 
 /// Send what the session owes, as far as the socket takes it now.
@@ -579,11 +760,6 @@ pub(crate) mod testing {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn hosted_pem_check(_bytes: RocListWith<u8, false>) -> HostPemCheck {
-    todo!("Pem.check!")
-}
-
 #[cfg(test)]
 mod tests {
     use super::testing::LOCALHOST_PEM;
@@ -598,7 +774,7 @@ mod tests {
         assert_eq!(bad_pem(b"junk"), "no CERTIFICATE section found");
         assert!(
             bad_pem(b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
-                .starts_with("invalid PEM")
+                .ends_with("it is not valid Base64")
         );
         // A key alone is not a root, and a certificate that does not parse is not an anchor.
         assert_eq!(
@@ -607,9 +783,129 @@ mod tests {
         );
         assert!(
             bad_pem(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
-                .starts_with("certificate 1 is not a usable trust anchor")
+                .starts_with("certificate 1 cannot be used: it is not a valid X.509 certificate")
         );
         assert!(client_config(&Trust::AddPem(LOCALHOST_PEM.to_vec())).is_ok());
+    }
+
+    #[test]
+    fn a_pem_file_is_sorted_into_what_add_pem_takes_and_the_rest() {
+        let good = LOCALHOST_PEM.trim_ascii_end();
+        let key = include_bytes!("../tests/tls/localhost-key.pem");
+        let body = |body: &str| {
+            format!("-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n").into_bytes()
+        };
+        let unfinished = &good[..good.len() - 40];
+        let four_dashes = String::from_utf8(good.to_vec()).unwrap();
+        let four_dashes = four_dashes.replace("CERTIFICATE-----\nMII", "CERTIFICATE----\nMII");
+        assert_ne!(four_dashes.as_bytes(), good);
+        let mut other_kind = b"-----BEGIN CERTIFICATE REQUEST-----\n!!!\n".to_vec();
+        other_kind.extend(b"-----END CERTIFICATE REQUEST-----\n");
+        let file = [
+            b"# A comment, and a key that nobody needs\n",
+            &key[..],
+            b"\n",
+            good,
+            b"\n",
+            &body("!!!"),
+            &body(""),
+            &body("AAAA"),
+            unfinished,
+            b"\n",
+            &other_kind,
+            four_dashes.as_bytes(),
+            b"\r\n",
+            // Without a newline at the end.
+            good,
+        ]
+        .concat();
+        let check = check_pem(&file);
+        assert_eq!(check.usable, [good, b"\n", good, b"\n"].concat());
+        assert_eq!(check.roots.len(), 2);
+        let invalid = "it is not a valid X.509 certificate";
+        let refused: Vec<_> = check.refused.iter().map(|(n, why)| (*n, &**why)).collect();
+        assert_eq!(refused.len(), 5);
+        assert_eq!(refused[0], (2, "it is not valid Base64"));
+        assert!(refused[1].0 == 3 && refused[1].1.starts_with(invalid));
+        assert!(refused[2].0 == 4 && refused[2].1.starts_with(invalid));
+        assert_eq!(refused[3], (5, "its END line is missing"));
+        assert_eq!(refused[4], (6, "its BEGIN line is malformed"));
+
+        // `AddPem` takes the one and refuses the other.
+        assert!(client_config(&Trust::AddPem(check.usable)).is_ok());
+        assert!(client_config(&Trust::AddPem(file)).is_err());
+        // An END line that is missing at the very end, and nothing at all.
+        assert_eq!(check_pem(unfinished).refused.len(), 1);
+        let nothing = check_pem(b"");
+        assert!(nothing.usable.is_empty() && nothing.refused.is_empty());
+        // Line ends of Windows, and of old Macs.
+        for newline in ["\r\n", "\r"] {
+            let text = String::from_utf8(LOCALHOST_PEM.to_vec()).unwrap();
+            let check = check_pem(text.replace('\n', newline).as_bytes());
+            assert_eq!((check.roots.len(), check.refused.len()), (1, 0));
+            assert_eq!(check_pem(&check.usable).roots.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_check_crosses_to_roc() {
+        let host = &crate::resources::make_host();
+        let pem = [LOCALHOST_PEM, b"-----BEGIN CERTIFICATE-----\n"].concat();
+        let check = pem_check_to_roc(&check_pem(&pem), host);
+        assert_eq!(check.usable.as_slice(), LOCALHOST_PEM);
+        let [refused] = check.refused.as_slice() else {
+            panic!("one is refused");
+        };
+        assert_eq!(refused.number, 2);
+        assert_eq!(refused.why.as_str(), "its END line is missing");
+        unsafe { check.decref(host) };
+    }
+
+    #[test]
+    fn a_file_or_directory_that_the_user_chose_has_to_be_usable() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name).into_os_string();
+        let (good, junk) = (path("good.pem"), path("junk.pem"));
+        std::fs::write(&good, LOCALHOST_PEM).unwrap();
+        std::fs::write(&junk, "no certificate").unwrap();
+        let (empty, full, missing) = (path("empty"), path("full"), path("missing"));
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir(&full).unwrap();
+        std::fs::copy(&good, Path::new(&full).join("a.pem")).unwrap();
+        std::fs::copy(&junk, Path::new(&full).join("b.pem")).unwrap();
+
+        let count = |file: Option<&OsString>, directories: Option<&OsString>| {
+            chosen_roots(file.cloned(), directories.cloned()).map(|roots| roots.map(|r| r.len()))
+        };
+        assert_eq!(count(None, None), Ok(None));
+        assert_eq!(count(Some(&good), None), Ok(Some(1)));
+        assert_eq!(count(None, Some(&full)), Ok(Some(1)));
+        assert_eq!(count(Some(&good), Some(&full)), Ok(Some(2)));
+        let several = std::env::join_paths([&missing, &full]).unwrap();
+        assert_eq!(count(None, Some(&several)), Ok(Some(1)));
+
+        let named = |result, name: &str| match result {
+            Err(TlsFailure::BadPem(message)) => assert!(message.starts_with(name), "{message}"),
+            other => panic!("expected BadPem, got {other:?}"),
+        };
+        for unusable in [&junk, &missing] {
+            named(count(Some(unusable), None), "SSL_CERT_FILE: ");
+            named(count(Some(unusable), Some(&full)), "SSL_CERT_FILE: ");
+        }
+        for unusable in [&empty, &missing] {
+            named(count(None, Some(unusable)), "SSL_CERT_DIR: ");
+            named(count(Some(&good), Some(unusable)), "SSL_CERT_DIR: ");
+        }
+    }
+
+    #[test]
+    fn a_store_replaces_the_bundled_roots_and_none_leaves_them() {
+        let certificate = CertificateDer::from_pem_slice(LOCALHOST_PEM).unwrap();
+        let broken = CertificateDer::from(vec![1, 2, 3]);
+        assert_eq!(or_bundled(vec![broken.clone(), certificate]).len(), 1);
+        for nothing in [vec![], vec![broken]] {
+            assert_eq!(or_bundled(nothing).len(), bundled_roots().len());
+        }
     }
 
     #[test]
@@ -722,5 +1018,9 @@ mod tests {
             &config(&Trust::AddPem(repeated))
         ));
         assert!(!Arc::ptr_eq(&config(&pem), &config(&Trust::Bundled)));
+        assert!(Arc::ptr_eq(
+            &config(&Trust::System),
+            &config(&Trust::System)
+        ));
     }
 }
