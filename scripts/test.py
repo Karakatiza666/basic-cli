@@ -92,9 +92,8 @@ def command(*args: str | Path, cwd: Path = ROOT) -> None:
 
 
 def binary_stem(source: Path) -> str:
-    """Name an app's binary; apps in nested directories are prefixed to stay unique."""
-    parts = source.relative_to(ROOT).with_suffix("").parts
-    return "-".join(parts[1:])
+    """Name an app's binary. An example and a test may have the same file name."""
+    return "-".join(source.relative_to(ROOT).with_suffix("").parts)
 
 
 @functools.cache
