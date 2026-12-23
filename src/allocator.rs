@@ -51,24 +51,26 @@ mod tests {
             .unwrap_or(960);
         let iterations = 20_000;
         let mut host = resources::make_host();
-        let input = (host.roc_alloc)(&mut host, input_size, 8);
+        let input = unsafe { (host.roc_alloc)(&mut host, input_size, 8) };
         let mut checksum = 0u64;
         for iteration in 0..iterations {
             let marker = iteration as u8;
-            let first = (host.roc_alloc)(&mut host, black_box(8), 8).cast::<u8>();
+            let first = unsafe { (host.roc_alloc)(&mut host, black_box(8), 8) }.cast::<u8>();
             unsafe { first.as_ptr().write_bytes(marker, 8) };
-            let first = (host.roc_realloc)(&mut host, first.as_ptr().cast(), 608, 8).cast::<u8>();
-            let second = (host.roc_alloc)(&mut host, black_box(608), 8);
+            let first = unsafe { (host.roc_realloc)(&mut host, first.as_ptr().cast(), 608, 8) }
+                .cast::<u8>();
+            let second = unsafe { (host.roc_alloc)(&mut host, black_box(608), 8) };
             unsafe { first.as_ptr().add(607).write(marker) };
-            let first = (host.roc_realloc)(&mut host, first.as_ptr().cast(), 1328, 8).cast::<u8>();
-            let small = (host.roc_alloc)(&mut host, black_box(32), 8);
+            let first = unsafe { (host.roc_realloc)(&mut host, first.as_ptr().cast(), 1328, 8) }
+                .cast::<u8>();
+            let small = unsafe { (host.roc_alloc)(&mut host, black_box(32), 8) };
             assert_eq!(unsafe { black_box(first).as_ptr().read() }, marker);
             checksum += u64::from(unsafe { first.as_ptr().add(607).read() });
-            (host.roc_dealloc)(&mut host, small.as_ptr(), 8);
-            (host.roc_dealloc)(&mut host, second.as_ptr(), 8);
-            (host.roc_dealloc)(&mut host, first.as_ptr().cast(), 8);
+            unsafe { (host.roc_dealloc)(&mut host, small.as_ptr(), 8) };
+            unsafe { (host.roc_dealloc)(&mut host, second.as_ptr(), 8) };
+            unsafe { (host.roc_dealloc)(&mut host, first.as_ptr().cast(), 8) };
         }
-        (host.roc_dealloc)(&mut host, input.as_ptr(), 8);
+        unsafe { (host.roc_dealloc)(&mut host, input.as_ptr(), 8) };
         println!("allocator churn complete: input_size={input_size} iterations={iterations} checksum={checksum}");
     }
 }
