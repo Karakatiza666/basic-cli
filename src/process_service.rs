@@ -134,6 +134,11 @@ const DRAIN: Duration = Duration::from_secs(1);
 /// gives an ordinary user. Nobody may ever read it, so a paused reader cannot
 /// wait for room then.
 const DRAIN_BYTES: usize = 1024 * 1024;
+/// How long a killed child may take to end. One that waits for a device that
+/// does not answer takes longer, and nothing can end it.
+const KILL_PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+type StoredError = (io::ErrorKind, String);
 
 #[derive(Default)]
 struct State {
@@ -150,24 +155,29 @@ struct State {
     next_read: u64,
     /// Transfers between the child's pipes and the host that still run.
     transfers: usize,
-    /// The child has ended, and no more of its output will come.
+    /// No more output will come and the result is known. The child has ended, or
+    /// it could not be killed and nobody waits for it any more.
     done: bool,
     /// The process is reaped. Only the leader of a group stays unreaped after
     /// `done`, which keeps the number of its group from being used again.
     reaped: bool,
     stop: Option<Stop>,
-    error: Option<(io::ErrorKind, String)>,
+    error: Option<StoredError>,
     /// The error is from reaping the process, not from one of its pipes.
     reap_failed: bool,
+    /// What the system said to the last kill.
+    sent: Option<Result<(), StoredError>>,
+    /// Why the child still runs after a `stop` or `close`.
+    not_ended: Option<StoredError>,
 
     // What the supervisor has been asked for.
-    /// Kill the child now, unless it is done.
+    /// Kill the child now, unless it has ended.
     kill: bool,
     /// Ask it to end, and kill it at this time.
     stop_by: Option<Instant>,
     /// Kill what is left of its group, also when it is done.
     sweep: bool,
-    /// The last handle is gone.
+    /// The last handle is gone, or the program ends.
     dropped: bool,
     /// `close` was called.
     closed: bool,
@@ -179,6 +189,10 @@ struct State {
     draining: bool,
 }
 impl State {
+    fn ask_to_kill(&mut self) {
+        self.kill = true;
+        self.sent = None;
+    }
     /// What a read gets that has `ahead` others before it; `None` if it has to
     /// wait.
     fn next_event(&mut self, ahead: usize) -> Option<Result<Option<Event>, ChildError>> {
@@ -267,7 +281,7 @@ fn registry() -> MutexGuard<'static, Registry> {
     REGISTRY.get_or_init(Mutex::default).lock().unwrap()
 }
 /// Terminate and reap children before the host exits normally. Tasks may still
-/// run, and start no more.
+/// run, and start no more. A child that cannot be killed is left behind.
 pub fn shutdown() {
     let children: Vec<_> = {
         let mut registry = registry();
@@ -275,7 +289,10 @@ pub fn shutdown() {
         registry.children.iter().filter_map(Weak::upgrade).collect()
     };
     for child in &children {
-        child.ask(|state| state.kill = true);
+        child.ask(|state| {
+            state.dropped = true;
+            state.ask_to_kill();
+        });
     }
     for child in children {
         child.wait_always(|state| state.done.then_some(()));
@@ -321,7 +338,7 @@ fn output_stdio(mode: OutputMode) -> Stdio {
         OutputMode::Capture | OutputMode::Tee | OutputMode::Pipe => Stdio::piped(),
     }
 }
-fn stored_error(error: &(io::ErrorKind, String)) -> io::Error {
+fn stored_error(error: &StoredError) -> io::Error {
     io::Error::new(error.0, error.1.clone())
 }
 fn wait_timed_out(what: &str) -> Error {
@@ -379,7 +396,9 @@ impl Child {
     pub fn wait_foreground(&self) -> Result<Output, ChildError> {
         match self.wait() {
             Err(ChildError::Cmd(Error::Interrupted)) => {
-                self.close()?;
+                // Why the caller stops matters more than a child that cannot
+                // be ended.
+                let _ = self.close();
                 Err(Error::Interrupted.into())
             }
             result => result,
@@ -404,15 +423,20 @@ impl Child {
             poll(ready.then_some(()))
         })
     }
+    /// Waits for the system's answer, which comes at once, not for the end.
     pub fn kill(&self) -> Result<(), ChildError> {
         self.check_open()?;
-        self.shared.forwarding.cancel();
-        self.shared.ask(|state| state.kill = true);
-        Ok(())
+        self.shared.ask(State::ask_to_kill);
+        let sent = self.shared.wait_always(|state| match state.reaped {
+            true => Some(Ok(())),
+            false => state.sent.clone(),
+        });
+        Ok(sent.map_err(|error| Error::Io(stored_error(&error)))?)
     }
     /// Close stdin, ask the child to end, and kill it after `grace`. Returns
     /// when it has ended and been reaped, also if the caller has to stop
-    /// meanwhile. What it had written stays readable.
+    /// meanwhile, or fails if it cannot be killed. What it had written stays
+    /// readable.
     pub fn stop(&self, grace: Duration) -> Result<(), ChildError> {
         self.check_open()?;
         let now = Instant::now();
@@ -424,35 +448,32 @@ impl Child {
             // Several calls: the earliest time counts.
             state.stop_by = Some(state.stop_by.map_or(by, |former| former.min(by)));
             state.sweep = true;
+            state.not_ended = None;
         });
         Ok(self.wait_reaped()?)
     }
-    /// Kill and reap the child. Only a failure to reap it is an error: a pipe
-    /// that broke because the child was killed is not.
+    /// Kill and reap the child. Only a failure to do so is an error: a pipe that
+    /// broke because the child was killed is not.
     pub fn close(&self) -> Result<(), Error> {
         self.shared.forwarding.cancel();
-        let mut first = false;
         self.shared.ask(|state| {
-            first = !state.closed;
             state.closed = true;
             // At once, so that a write does not see the pipe break first.
             state.input_cut = true;
-            state.kill = true;
             state.sweep = true;
+            state.not_ended = None;
+            state.ask_to_kill();
         });
-        let reaped = self.wait_reaped();
-        if first {
-            reaped
-        } else {
-            Ok(())
-        }
+        self.wait_reaped()
     }
     fn wait_reaped(&self) -> Result<(), Error> {
         self.shared.wait_always(|state| {
-            state.reaped.then(|| match &state.error {
-                Some(error) if state.reap_failed => Err(Error::Io(stored_error(error))),
-                _ => Ok(()),
-            })
+            let error = match state.reaped {
+                true if state.reap_failed => state.error.as_ref(),
+                true => return Some(Ok(())),
+                false => state.not_ended.as_ref(),
+            };
+            error.map(|error| Err(Error::Io(stored_error(error))))
         })
     }
     /// Does not wait: writes of other threads that have begun are completed
@@ -561,7 +582,7 @@ impl Drop for Child {
     fn drop(&mut self) {
         self.shared.forwarding.cancel();
         self.shared.ask(|state| {
-            state.kill = true;
+            state.ask_to_kill();
             state.dropped = true;
         });
     }
@@ -577,18 +598,22 @@ fn result(state: &State) -> Result<Output, Error> {
         (Some(Stop::TimedOut), _) => Err(Error::TimedOut(partial())),
         (Some(Stop::OutputLimit), _) => Err(Error::OutputLimitExceeded(partial())),
         (None, Some(error)) => Err(Error::Io(stored_error(error))),
-        (None, None) => Ok(Output {
-            status: state.status.expect("a child that is done has one"),
-            stdout: state.stdout.clone(),
-            stderr: state.stderr.clone(),
-        }),
+        (None, None) => match state.status {
+            Some(status) => Ok(Output {
+                status,
+                stdout: state.stdout.clone(),
+                stderr: state.stderr.clone(),
+            }),
+            // Only while the program ends.
+            None => Err(Error::Io(io::Error::other("Child could not be killed"))),
+        },
     }
 }
 /// Kill the command because of `reason`. The first one is reported.
 fn stop(shared: &Shared, reason: Stop) {
     shared.ask(|state| {
         state.stop.get_or_insert(reason);
-        state.kill = true;
+        state.ask_to_kill();
     });
 }
 /// Counts in `State::transfers` as long as it lives, so also until an aborted
@@ -617,7 +642,7 @@ fn transfer(
                 state
                     .error
                     .get_or_insert_with(|| (error.kind(), error.to_string()));
-                state.kill = true;
+                state.ask_to_kill();
             });
         }
     })
@@ -733,7 +758,7 @@ struct Process {
 #[cfg(unix)]
 struct Group {
     id: libc::pid_t,
-    outcome: Option<Result<Status, (io::ErrorKind, String)>>,
+    outcome: Option<Result<Status, StoredError>>,
     ended: tokio::sync::oneshot::Receiver<io::Result<Status>>,
 }
 impl Process {
@@ -794,30 +819,41 @@ impl Process {
         }
         Ok(Status::Exited(status.code().unwrap_or(-1)))
     }
-    /// Ask it to end. Windows has no way to do that.
+    /// Ask it to end. Windows has no way to do that. If this is refused, so is
+    /// the kill that follows.
     fn terminate(&mut self) {
         #[cfg(unix)]
-        {
-            let target = match &self.group {
-                Some(group) => Some(-group.id),
-                // `None` once it is reaped.
-                None => self.child.id().map(|pid| pid as libc::pid_t),
-            };
-            if let Some(target) = target {
-                let _ = signal(target, libc::SIGTERM);
-            }
-        }
+        let _ = self.signal(libc::SIGTERM);
         #[cfg(windows)]
-        self.kill();
+        let _ = self.kill();
     }
-    /// Kill it if it still runs, and what is left of its group.
-    fn kill(&mut self) {
+    /// Kill it if it still runs, and what is left of its group. Fails if the
+    /// system refuses that, as for a program that runs as another user.
+    fn kill(&mut self) -> io::Result<()> {
         #[cfg(unix)]
-        if let Some(group) = &self.group {
-            let _ = signal(-group.id, libc::SIGKILL);
-            return;
+        return self.signal(libc::SIGKILL);
+        #[cfg(windows)]
+        self.child.start_kill()
+    }
+    #[cfg(unix)]
+    fn signal(&self, number: libc::c_int) -> io::Result<()> {
+        let leader = match &self.group {
+            Some(group) => {
+                // This succeeds if any member gets the signal, so it does not
+                // tell about the leader.
+                let _ = signal(-group.id, number);
+                group.id
+            }
+            None => match self.child.id() {
+                Some(pid) => pid as libc::pid_t,
+                // It is reaped.
+                None => return Ok(()),
+            },
+        };
+        match signal(leader, number) {
+            Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Ok(()),
+            result => result,
         }
-        let _ = self.child.start_kill();
     }
     async fn reap(mut self) {
         // `ended` had the status, and any error.
@@ -826,6 +862,10 @@ impl Process {
 }
 #[cfg(unix)]
 fn signal(target: libc::pid_t, signal: libc::c_int) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(pretended) = tests::pretended(target) {
+        return pretended;
+    }
     match unsafe { libc::kill(target, signal) } {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
@@ -1026,13 +1066,18 @@ async fn supervise(
     deadline: Option<tokio::time::Instant>,
 ) {
     enum Next {
-        /// By itself, or as `stop` asked.
         Ended(io::Result<Status>),
         Stop,
         Kill,
+        Expired,
+        GraceOver,
     }
     let transferred = || shared.when_asked(|state| (state.transfers == 0).then_some(()));
-    let kill_asked = || shared.when_asked(|state| state.kill.then_some(()));
+    let end_transfers = || {
+        for transfer in transfers.iter().chain(&writer) {
+            transfer.abort();
+        }
+    };
     let expiry = async {
         match deadline {
             // The timer rounds up to its next tick, so a deadline that
@@ -1042,71 +1087,105 @@ async fn supervise(
             Some(deadline) => tokio::time::sleep_until(deadline).await,
             None => std::future::pending::<()>().await,
         }
-        stop(&shared, Stop::TimedOut);
     };
     tokio::pin!(expiry);
-    // Polled in this order, so a deadline that has already passed (a zero
-    // timeout) stops the command even if it would also have finished.
-    let mut next = tokio::select! {
-        biased;
-        next = shared.when_asked(|state| match state.kill {
-            true => Some(Next::Kill),
-            false => state.stop_by.map(|_| Next::Stop),
-        }) => next,
-        _ = &mut expiry => Next::Kill,
-        ended = async {
-            let status = process.ended().await?;
-            transferred().await;
-            Ok(status)
-        } => Next::Ended(ended),
-    };
-    // A program may leave a daemon behind on purpose, so its own end does not
-    // touch the rest of its group. `stop` and `close` do.
-    let mut sweep = !matches!(next, Next::Ended(Ok(_)));
-    if let Next::Stop = next {
-        shared.change(|state| state.input_cut = true);
-        // It may end without reading all of its input, which is no error now.
-        if let Some(writer) = &writer {
-            writer.abort();
-        }
-        stdin.lock().await.take();
-        process.terminate();
-        let in_time = tokio::select! {
+    let mut expired = false;
+    // Between the request of `stop` and the end of its grace.
+    let mut stopping = false;
+    // It could not be killed, and nobody waits for it.
+    let mut given_up = false;
+    let (ended, sweep, drain) = loop {
+        // Polled in this order, so a deadline that has already passed (a zero
+        // timeout) stops the command even if it would also have finished.
+        let next = tokio::select! {
             biased;
-            _ = kill_asked() => false,
-            _ = &mut expiry => false,
-            _ = process.ended() => true,
-            _ = stop_time(&shared) => true,
+            next = shared.when_asked(|state| match std::mem::take(&mut state.kill) {
+                true => Some(Next::Kill),
+                false => (!stopping && state.stop_by.is_some()).then_some(Next::Stop),
+            }) => next,
+            _ = &mut expiry, if !expired => Next::Expired,
+            ended = async {
+                let status = process.ended().await?;
+                if !stopping {
+                    transferred().await;
+                }
+                Ok(status)
+            } => Next::Ended(ended),
+            _ = stop_time(&shared), if stopping => Next::GraceOver,
         };
-        next = Next::Kill;
-        if in_time {
-            process.kill();
-            next = Next::Ended(process.ended().await);
-            // Its last output. Processes that are not in its group may keep the
-            // pipes open, and a kill asks for no output.
-            shared.change(|state| state.draining = true);
-            tokio::select! {
-                biased;
-                _ = kill_asked() => {}
-                _ = tokio::time::timeout(DRAIN, transferred()) => {}
+        let grace_over = matches!(next, Next::GraceOver);
+        match next {
+            Next::Expired => {
+                expired = true;
+                // This asks for the kill.
+                stop(&shared, Stop::TimedOut);
             }
+            Next::Stop => {
+                stopping = true;
+                shared.change(|state| state.input_cut = true);
+                // It may end without reading all of its input, which is no
+                // error now.
+                if let Some(writer) = &writer {
+                    writer.abort();
+                }
+                stdin.lock().await.take();
+                process.terminate();
+            }
+            Next::Ended(ended) => {
+                // A program may leave a daemon behind on purpose, so its own
+                // end does not touch the rest of its group.
+                let sweep = stopping || given_up || ended.is_err();
+                if sweep {
+                    let _ = process.kill();
+                }
+                break (ended, sweep, stopping);
+            }
+            Next::Kill | Next::GraceOver => match kill(&mut process, &shared).await {
+                Ok(ended) => break (ended, true, grace_over),
+                // The child goes on. So does a grace, unless it is over.
+                Err(error) => {
+                    given_up = shared.change(|state| {
+                        // The result is known, or nobody asks for it.
+                        let give_up = state.closed
+                            || state.dropped
+                            || state.stop.is_some()
+                            || state.error.is_some();
+                        if give_up || grace_over {
+                            state.not_ended = Some((error.kind(), error.to_string()));
+                            state.stop_by = None;
+                            state.sweep = false;
+                        }
+                        state.done |= give_up;
+                        state.input_cut |= give_up;
+                        give_up
+                    });
+                    if given_up {
+                        shared.forwarding.cancel();
+                        end_transfers();
+                        stdin.lock().await.take();
+                    }
+                    if given_up || grace_over {
+                        stopping = false;
+                    }
+                }
+            },
+        }
+    };
+    if drain {
+        // Its last output. Processes that are not in its group may keep the
+        // pipes open, and a kill asks for no output.
+        shared.change(|state| state.draining = true);
+        tokio::select! {
+            biased;
+            _ = shared.when_asked(|state| state.kill.then_some(())) => {}
+            _ = tokio::time::timeout(DRAIN, transferred()) => {}
         }
     }
     shared.forwarding.cancel();
-    if sweep {
-        process.kill();
-    }
-    let ended = match next {
-        Next::Ended(ended) => ended,
-        Next::Stop | Next::Kill => process.ended().await,
-    };
-    for transfer in transfers.into_iter().chain(writer) {
-        transfer.abort();
-    }
+    end_transfers();
     shared.forwarding.cancel_and_wait().await;
     shared.change(|state| state.input_cut = true);
     stdin.lock().await.take();
-    let is_kept = process.is_kept() && !sweep;
     let done = |state: &mut State| {
         match ended {
             Ok(status) => state.status = Some(status),
@@ -1120,31 +1199,67 @@ async fn supervise(
         }
         state.done = true;
     };
-    if is_kept {
-        shared.change(done);
-        sweep = shared
-            .when_asked(|state| match state.sweep {
-                true => Some(true),
-                false => state.dropped.then_some(false),
-            })
-            .await;
-        if sweep {
-            process.kill();
-        }
-        process.reap().await;
-        shared.change(|state| state.reaped = true);
-    } else {
+    if sweep || !process.is_kept() {
         process.reap().await;
         shared.change(|state| {
             done(state);
             state.reaped = true;
         });
+        return;
+    }
+    shared.change(done);
+    // `stop` and `close` end the rest of the group, also now.
+    let sweep = loop {
+        let sweep = shared
+            .when_asked(|state| match state.sweep {
+                true => Some(Some(true)),
+                false if state.dropped => Some(Some(false)),
+                // `kill` alone does nothing to a child that has ended.
+                false => std::mem::take(&mut state.kill).then_some(None),
+            })
+            .await;
+        match sweep {
+            Some(sweep) => break sweep,
+            None => shared.change(|state| state.sent = Some(Ok(()))),
+        }
+    };
+    if sweep {
+        let _ = process.kill();
+    }
+    process.reap().await;
+    shared.change(|state| state.reaped = true);
+}
+/// Kill the child and wait for its end. Fails if the system refuses the kill, or
+/// if the child does not end.
+async fn kill(process: &mut Process, shared: &Shared) -> io::Result<io::Result<Status>> {
+    let patience = tokio::time::sleep(KILL_PATIENCE);
+    tokio::pin!(patience);
+    loop {
+        let sent = process.kill();
+        let answer = sent.as_ref().copied();
+        let answer = answer.map_err(|error| (error.kind(), error.to_string()));
+        shared.change(|state| state.sent = Some(answer));
+        sent?;
+        tokio::select! {
+            biased;
+            ended = process.ended() => return Ok(ended),
+            _ = &mut patience => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Child was killed but does not end",
+                ));
+            }
+            // Another call waits for its answer.
+            _ = shared.when_asked(|state| std::mem::take(&mut state.kill).then_some(())) => {}
+        }
     }
 }
 /// The end of the grace that `stop` gave, which a later call can shorten.
 async fn stop_time(shared: &Shared) {
     loop {
-        let by = shared.state().stop_by.expect("a stop was asked for");
+        let Some(by) = shared.state().stop_by else {
+            return std::future::pending().await;
+        };
         tokio::select! {
             _ = tokio::time::sleep_until(by.into()) => return,
             _ = shared.when_asked(|state| (state.stop_by != Some(by)).then_some(())) => {}
@@ -2046,8 +2161,10 @@ mod tests {
             }
             Ok("shutdown") => {
                 let child = kept("exec sleep 30", false);
-                shutdown();
+                let stubborn = Pretender::spawn(piped("exec sleep 30"), Pretend::Refused);
+                within(AT_ONCE, shutdown);
                 assert!(child.poll().unwrap().is_some());
+                assert!(stubborn.0.poll().is_err() && stubborn.runs());
                 let refused = Child::spawn(shell("exit 0"));
                 assert!(matches!(refused, Err(Error::Interrupted)));
                 println!("\nrefused");
@@ -2086,5 +2203,206 @@ mod tests {
         let output = run_helper("shutdown").wait_with_output().unwrap();
         assert!(output.status.success());
         assert!(String::from_utf8_lossy(&output.stdout).contains("\nrefused\n"));
+    }
+    /// How the system treats the signals to some processes.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Pretend {
+        /// As for a process of another user.
+        Refused,
+        /// As for a process that waits for a device. Its signals stay pending.
+        NotEnding,
+        /// Only its leader is of another user.
+        LeaderRefused,
+    }
+    static PRETENDED: Mutex<Vec<(libc::pid_t, Pretend)>> = Mutex::new(Vec::new());
+    pub(super) fn pretended(target: libc::pid_t) -> Option<io::Result<()>> {
+        let pretended = PRETENDED.lock().unwrap();
+        let (_, pretend) = pretended.iter().find(|(pid, _)| *pid == target.abs())?;
+        let refused = || Err(io::Error::from_raw_os_error(libc::EPERM));
+        match pretend {
+            Pretend::Refused => Some(refused()),
+            Pretend::NotEnding => Some(Ok(())),
+            Pretend::LeaderRefused => Some(if target < 0 { Ok(()) } else { refused() }),
+        }
+    }
+    /// A child that pretends until this is dropped, which also ends it.
+    struct Pretender(Child);
+    impl Pretender {
+        fn spawn(config: Config, pretend: Pretend) -> Self {
+            let child = Child::spawn(config).unwrap();
+            let pid = child.pid() as libc::pid_t;
+            PRETENDED.lock().unwrap().push((pid, pretend));
+            Self(child)
+        }
+        fn end(&self) {
+            unsafe { libc::kill(-(self.0.pid() as i32), libc::SIGKILL) };
+        }
+        fn runs(&self) -> bool {
+            !self.0.shared.state().reaped && unsafe { libc::kill(self.0.pid() as i32, 0) } == 0
+        }
+        fn is_reaped_once_it_ends(&self) {
+            self.end();
+            reaped(&self.0.shared);
+            assert_eq!(unsafe { libc::kill(self.0.pid() as i32, 0) }, -1);
+        }
+    }
+    impl Drop for Pretender {
+        fn drop(&mut self) {
+            if !self.0.shared.state().reaped {
+                self.end();
+            }
+            let pid = self.0.pid() as libc::pid_t;
+            PRETENDED.lock().unwrap().retain(|(other, _)| *other != pid);
+        }
+    }
+    fn reaped(shared: &Shared) {
+        let soon = Some(Instant::now() + SECOND * 5);
+        shared
+            .wait_for(soon, |state| state.reaped.then_some(()))
+            .unwrap();
+    }
+    /// Run `f` and check how long it took.
+    fn within<T>(times: std::ops::Range<Duration>, f: impl FnOnce() -> T) -> T {
+        let before = Instant::now();
+        let value = f();
+        let took = before.elapsed();
+        assert!(times.contains(&took), "{took:?}");
+        value
+    }
+    const AT_ONCE: std::ops::Range<Duration> = Duration::ZERO..Duration::from_millis(700);
+
+    #[test]
+    fn a_refused_kill_is_an_error_and_the_child_goes_on() {
+        for (pretend, manage_tree) in [
+            (Pretend::Refused, true),
+            (Pretend::Refused, false),
+            (Pretend::LeaderRefused, true),
+        ] {
+            // Its own group in any case, for the test to end it.
+            let mut config =
+                piped("echo 1; while [ ! -e go ]; do sleep 0.02; done; echo 2; exec sleep 30");
+            let directory = tempfile::tempdir().unwrap();
+            config.command.current_dir(directory.path());
+            config.manage_tree = manage_tree;
+            std::os::unix::process::CommandExt::process_group(&mut config.command, 0);
+            let pretender = Pretender::spawn(config, pretend);
+            let child = &pretender.0;
+            let refused = io::ErrorKind::PermissionDenied;
+            assert_eq!(io_kind(within(AT_ONCE, || child.kill())), refused);
+            assert_eq!(child.read(SECOND * 5).unwrap().unwrap().bytes, b"1\n");
+            let after_grace = MOMENT * 4..SECOND * 3;
+            let stopped = within(after_grace, || child.stop(MOMENT * 4));
+            assert_eq!(io_kind(stopped), refused);
+            // It is a child as before, whose output still comes.
+            assert!(child.poll().unwrap().is_none());
+            std::fs::write(directory.path().join("go"), b"").unwrap();
+            assert_eq!(child.read(SECOND * 5).unwrap().unwrap().bytes, b"2\n");
+            // In the grace of another call too, which goes on.
+            std::thread::scope(|scope| {
+                let stopped =
+                    scope.spawn(|| within(MOMENT * 8..SECOND * 3, || child.stop(MOMENT * 8)));
+                std::thread::sleep(MOMENT);
+                assert_eq!(io_kind(within(AT_ONCE, || child.kill())), refused);
+                assert_eq!(io_kind(stopped.join().unwrap()), refused);
+            });
+            for _ in 0..2 {
+                let closed = within(AT_ONCE, || child.close());
+                assert_eq!(io_kind(closed.map_err(ChildError::from)), refused);
+            }
+            assert!(matches!(child.wait(), Err(ChildError::Closed)));
+            assert!(pretender.runs());
+            pretender.is_reaped_once_it_ends();
+            child.close().unwrap();
+        }
+    }
+    #[test]
+    fn a_child_that_was_refused_gives_its_own_status() {
+        let pretender = Pretender::spawn(piped("read line; exit 5"), Pretend::Refused);
+        let child = &pretender.0;
+        assert!(child.kill().is_err());
+        child.write(b"\n".to_vec(), SECOND).unwrap();
+        assert_eq!(child.wait().unwrap().status, Status::Exited(5));
+        child.kill().unwrap();
+        child.stop(SECOND * 10).unwrap();
+        child.close().unwrap();
+    }
+    #[test]
+    fn a_child_that_does_not_end_is_given_up_after_a_while() {
+        let pretender = Pretender::spawn(piped("exec sleep 30"), Pretend::NotEnding);
+        let child = &pretender.0;
+        let patience = KILL_PATIENCE..KILL_PATIENCE * 4;
+        within(AT_ONCE, || child.kill()).unwrap();
+        // The answer does not wait for the end that the first one waits for.
+        within(AT_ONCE, || child.kill()).unwrap();
+        let stopped = within(patience.clone(), || child.stop(Duration::ZERO));
+        assert_eq!(io_kind(stopped), io::ErrorKind::TimedOut);
+        let closed = within(patience, || child.close());
+        assert_eq!(
+            io_kind(closed.map_err(ChildError::from)),
+            io::ErrorKind::TimedOut
+        );
+        assert!(pretender.runs());
+        pretender.is_reaped_once_it_ends();
+    }
+    #[test]
+    fn nothing_else_waits_for_a_child_that_cannot_be_killed() {
+        // A command with a deadline or a limit has its result all the same.
+        let mut config = piped("exec sleep 30");
+        config.timeout = Some(MOMENT * 4);
+        let late = Pretender::spawn(config, Pretend::Refused);
+        within(MOMENT..SECOND * 3, || timed_out(late.0.wait()));
+        within(AT_ONCE, || timed_out(late.0.wait()));
+        assert_eq!(io_kind(late.0.kill()), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            io_kind(late.0.stop(MOMENT)),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(late.runs());
+        late.end();
+        reaped(&late.0.shared);
+        // The result stays the same.
+        timed_out(late.0.wait());
+        late.0.close().unwrap();
+
+        // A canceled one.
+        let run = Pretender::spawn(piped("exec sleep 30"), Pretend::Refused);
+        let ran = within(MOMENT..SECOND * 3, || {
+            canceled(MOMENT, || run.0.wait_foreground())
+        });
+        assert!(matches!(ran, Err(ChildError::Cmd(Error::Interrupted))));
+        run.is_reaped_once_it_ends();
+    }
+    #[test]
+    fn a_released_child_that_cannot_be_killed_is_reaped_when_it_ends() {
+        let child = Child::spawn(piped("exec sleep 30")).unwrap();
+        let pid = child.pid() as libc::pid_t;
+        PRETENDED.lock().unwrap().push((pid, Pretend::Refused));
+        let shared = child.shared.clone();
+        within(AT_ONCE, || drop(child));
+        within(AT_ONCE, || {
+            shared.wait_always(|state| state.done.then_some(()))
+        });
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        reaped(&shared);
+        PRETENDED.lock().unwrap().retain(|(other, _)| *other != pid);
+    }
+    #[test]
+    fn a_write_that_close_ends_does_not_see_the_pipe_break() {
+        // The kill does nothing for a while, and then the pipe breaks.
+        let directory = tempfile::tempdir().unwrap();
+        let mut config = piped("while [ ! -e go ]; do sleep 0.02; done; exec <&-; exec sleep 30");
+        config.command.current_dir(directory.path());
+        let pretender = Pretender::spawn(config, Pretend::NotEnding);
+        let child = &pretender.0;
+        std::thread::scope(|scope| {
+            let wrote = scope.spawn(|| child.write(vec![0; 4 << 20], SECOND * 10));
+            write_begun(child, &wrote);
+            let closed = scope.spawn(|| child.close());
+            std::thread::sleep(MOMENT * 4);
+            std::fs::write(directory.path().join("go"), b"").unwrap();
+            assert!(matches!(wrote.join().unwrap(), Err(ChildError::Closed)));
+            closed.join().unwrap().unwrap_err();
+        });
     }
 }
