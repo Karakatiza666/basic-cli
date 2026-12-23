@@ -55,46 +55,21 @@ CI pins a specific nightly so the compiler and committed host ABI glue stay in s
 3. Run `./ci/regenerate_glue.sh` to refresh `src/roc_platform_abi.rs`.
 4. Reconcile `src/lib.rs` and host modules if generated names or layouts changed.
 5. Run the Rust checks under [Verification](#verification) and `./scripts/test.py`.
-6. Run `tests/tasks-stress.roc` with an argument of 20 on x86-64 and ARM64, built with `--opt=dev`, `size` and `speed`. It finds compilers that do not count references atomically.
+6. Run the whole CI. `Count references in many threads` in `ci.yml` runs `tests/tasks-stress.roc` for a long time on every target, built with `--opt=dev`, `size` and `speed`. If it fails, do not use this compiler: it probably does not count references atomically.
 
 ## Verification
 
-To keep releases fast, CI in this fork runs only the `validate sources` job, on Linux: it builds the host, runs its unit tests, and formats, checks and tests the Roc apps without running them. **Run the full suite locally before a release**: the Rust host checks and `./scripts/test.py` below. For the other systems, dispatch the full CI, which is where the checks that this guide calls full CI run (see [Bringing back the full CI](#bringing-back-the-full-ci)).
-
-### Bringing back the full CI
-
-**For one run**, on any branch that has these workflows. This runs every check of `ci.yml` on every OS and changes nothing:
+Pull requests run every check on every OS, on any target branch. The same runs once a day, but GitHub starts schedules only from the default branch, which here is `main`. To check another branch, dispatch it:
 
 ```sh
-gh workflow run ci.yml -R <owner>/basic-cli --ref <branch> -f full=true
+gh workflow run ci.yml -R <owner>/basic-cli --ref <branch>
 ```
-
-**For good, all of it.** The tag `0.30.0-net.1` has the workflows from before they were trimmed, the same as upstream's at that time. Restoring them also brings back the tests and the macOS hosts of releases:
-
-```sh
-git fetch origin tag 0.30.0-net.1
-git checkout 0.30.0-net.1 -- .github/workflows
-```
-
-Check `git diff --staged` before committing: this also undoes any later change to the workflows. Take back the `nightly-tag`s, and in `release.yml` the steps that publish `threaded-cli-X.Y.Z` tags. `scripts/` needs no change, because `--omit-targets` and `--smoke` do nothing unless they are passed. Then update this section, the paragraph above it, the `Release` paragraphs [below](#release-tooling-and-workflow) and "Supported targets" in `README.md`. Pushing workflow files needs a token with the `workflow` scope: `gh auth refresh -h github.com -s workflow`.
-
-**For good, in part.** Each disabled piece is still in its file, commented out or conditional:
-
-| To bring back | File | Change |
-| --- | --- | --- |
-| A full CI job or step on every run | `ci.yml` | Delete its `if: inputs.full`. `run-examples` needs `build-examples` as well. |
-| The daily run | `ci.yml` | Uncomment `schedule`. It runs from the default branch, and only the jobs without `if: inputs.full`. |
-| Pull request runs of the other workflows | `linker-inputs.yml`, `static-runtime.yml`, `release.yml` | Uncomment `pull_request`. |
-| macOS in releases | `release.yml` | Uncomment the macOS entry of `build-unix-hosts`, and remove `--omit-targets x64mac,arm64mac` in both places. |
-| The Windows runtime check in releases | `release.yml` | Uncomment `Verify Windows runtime ABI and redistribution evidence`. |
-| The full suite before bundling | `release.yml` | Uncomment `Validate package`, and add the `Install Zig` step of `build-unix-hosts` to `build`. |
-| Tests of the bundle on every OS | `release.yml` | Restore the commented `test_os_json` and `test_bundle_command`, and uncomment `Install Rust` in `test-bundles`. Leave the macOS runners out of `test_os_json` while releases have no macOS hosts. |
 
 The macOS jobs can wait a long time for a runner. A job that GitHub cancels with "not acquired by Runner" did not fail: rerun it with `gh run rerun <run> --failed`.
 
 ### Rust host checks
 
-Full CI formats, lints, and unit-tests the Rust host on Linux, macOS, and Windows. Run these before pushing host changes:
+CI formats, lints, and unit-tests the Rust host on Linux, macOS, and Windows. Run these before pushing host changes:
 
 ```sh
 cargo fmt --all -- --check
@@ -126,7 +101,7 @@ The default command builds and bundles the native host, serves that bundle over 
 
 The runner uses the compiler cache by default on Unix, except `roc check` on `platform/main.roc` (which always runs with `--no-cache` to catch dependency warnings and compile-time literal issues) and all Windows runs (which pass `--no-cache`). `scripts/test.py` also keeps a targeted `--no-cache` fallback for `x64musl` and `x64mac` builds when running `nightly-2026-10-12-2664a27`, where a cache warmed by `roc check` and `roc test` caused the command stress helper to SIGSEGV ([reproduction](https://github.com/roc-lang/basic-cli/actions/runs/39512913704)).
 
-Full CI splits source validation, cross-target compilation, and native execution across all five targets declared in `platform/main.roc` (`x64mac`, `arm64mac`, `x64win`, `x64musl`, `arm64musl`), then executes each target's binaries on a matching native runner (including arm64 Linux for `arm64musl`). You can run each stage independently:
+CI splits source validation, cross-target compilation, and native execution across all five targets declared in `platform/main.roc` (`x64mac`, `arm64mac`, `x64win`, `x64musl`, `arm64musl`), then executes each target's binaries on a matching native runner (including arm64 Linux for `arm64musl`). You can run each stage independently:
 
 ```sh
 ./scripts/test.py --operation validate
@@ -140,7 +115,7 @@ On Linux, pass `--valgrind` with Valgrind 3.28 or newer to run native artifacts 
 ./scripts/test.py --operation run --target x64musl --artifact-dir dist/example-binaries --valgrind
 ```
 
-CI also checks OS witness boundaries (`python3 scripts/test_system_api.py`). Full CI adds focused checks for musl allocator syscall churn on Linux (`python3 scripts/test_musl_allocator.py`, requiring `strace`), and real systemd stop cleanup on Linux musl targets (`sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/<target>/tests-signal-cleanup`).
+CI also checks OS witness boundaries (`python3 scripts/test_system_api.py`), musl allocator syscall churn on Linux (`python3 scripts/test_musl_allocator.py`, requiring `strace`), and real systemd stop cleanup on Linux musl targets (`sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/<target>/tests-signal-cleanup`).
 
 ### Resource lifetime checks
 
@@ -157,7 +132,7 @@ The report covers normal returns, errors, and exit codes (it is skipped on crash
 
 These counters are the only check that catches a leaked handle. Handle boxes live in the host's typed address ranges instead of the general heap (see `src/resources.rs`), so Valgrind cannot see them, and the native value behind a leaked handle stays reachable from its slot instead of showing up as lost.
 
-On statically linked musl binaries, the static allocator is also invisible to Valgrind's heap accounting, so zero reported allocations alone does not prove cleanup. On x86-64 glibc Linux, run the same diagnostic full CI uses:
+On statically linked musl binaries, the static allocator is also invisible to Valgrind's heap accounting, so zero reported allocations alone does not prove cleanup. On x86-64 glibc Linux, run the same diagnostic CI uses:
 
 ```sh
 ROC=/path/to/pinned/roc python3 scripts/test_resource_lifetimes.py
@@ -174,7 +149,7 @@ Example cases test expected outputs you write by hand. The correctness oracles t
 
 On Unix, both fixtures catch `SIGUSR1` and report their PID so the oracles can interrupt waiting calls and verify that reads consume nothing and events stay pending until acknowledged.
 
-Failures print a seed and replayable JSON trace or scenario (the stream oracle shrinks failing traces first). Full CI runs fixed campaigns via the `stream-oracle` and `http-oracle` helpers in `scripts/test_spec.json` on every target and under Valgrind. To run longer campaigns or replay a failure locally:
+Failures print a seed and replayable JSON trace or scenario (the stream oracle shrinks failing traces first). CI runs fixed campaigns via the `stream-oracle` and `http-oracle` helpers in `scripts/test_spec.json` on every target and under Valgrind. To run longer campaigns or replay a failure locally:
 
 ```sh
 roc build tests/stream-oracle.roc --output=target/stream-oracle
@@ -198,9 +173,9 @@ Update the model and its tests whenever you change a documented rule. The host r
 
 The `Linker inputs` workflow builds native runtime archives independently of the Rust host. `linker-inputs.lock.json` pins each target archive by URL, SHA-256, and size. Normal host builds fetch the required target archive into a shared content-addressed cache, verify it, and unpack the runtime beside the freshly built Rust host (GitHub Actions caches those archives). Published platform bundles include all runtime inputs, provenance, and licenses.
 
-To update runtime inputs: edit the producer recipe (`native/linker-inputs/recipe.json`), run its native matrix, and dispatch `Linker inputs` on the default branch. Download the published `linker-inputs.lock.json`, run `python3 scripts/pin_linker_inputs.py /path/to/linker-inputs.lock.json`, regenerate third-party notices, and commit the updated lock and metadata files. Keep generated target objects and libraries out of Git.
+To update runtime inputs: edit the producer recipe (`native/linker-inputs/recipe.json`), run its native matrix, and dispatch `Linker inputs` on `threaded-cli`. Download the published `linker-inputs.lock.json`, run `python3 scripts/pin_linker_inputs.py /path/to/linker-inputs.lock.json`, regenerate third-party notices, and commit the updated lock and metadata files. Keep generated target objects and libraries out of Git.
 
-The pinned Roc nightly emits static PIE executables on Linux. The `Static runtime validation` workflow, which this fork only runs when dispatched, checks randomized loading, development-backend callbacks, and native execution against the pinned runtime release. Linux Rust and C host code compiles as PIC, and the producer validates startup with stored function pointers, thread-local data, and threads on both Linux architectures.
+The pinned Roc nightly emits static PIE executables on Linux. The `Static runtime validation` workflow checks randomized loading, development-backend callbacks, and native execution against the pinned runtime release. Linux Rust and C host code compiles as PIC, and the producer validates startup with stored function pointers, thread-local data, and threads on both Linux architectures.
 
 ### Windows host inputs
 
@@ -255,7 +230,7 @@ gh workflow run release.yml -R <owner>/basic-cli --ref threaded-cli -f release_v
 
 The steps of upstream that open follow-up PRs and publish GitHub Pages only run on the default branch, so they do not run here.
 
-The `Release` workflow tests the bundle only with `./scripts/test.py --smoke --bundle-path <bundle>` on Linux, which links a few apps for every target in the bundle and runs the Linux x64 ones. The upstream steps that ran the full suite are commented out in `release.yml` (see [Bringing back the full CI](#bringing-back-the-full-ci)). Releases of this fork leave out macOS, so apps that use a release URL cannot be built for it: on a Mac, build the platform from source. `release.yml` says how to include it again.
+The `Release` workflow builds the hosts of all five targets, runs the full suite on Linux before it bundles them, and runs it again with the bundle on macOS (ARM64 and x64), Linux (x64 and ARM64) and Windows. It publishes only if all of this passes. A pull request runs the same without publishing.
 
 The `Release` workflow runs `scripts/check_version_bump.py` with a 120-second timeout on `roc bump` and saves its output in `.release/bump-output.txt`. It currently runs with `--mode warn` so comparison errors and timeouts warn without blocking publication. That mode was originally kept because `roc bump` cannot extract a public API mentioning an unexposed type, and `0.25.0`'s `Sqlite` row decoders took the unexposed `Host.SqliteStmt`; switch to `--mode require` once verified against post-0.25 predecessors.
 

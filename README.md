@@ -42,7 +42,7 @@ Development and releases are on the `threaded-cli` branch. `main` tracks upstrea
 
 ## Supported targets
 
-Full CI builds and runs the platform on these targets:
+Releases have a host for each of these targets, and CI runs the tests on all of them:
 
 | Roc target | Operating system | Architecture |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Full CI builds and runs the platform on these targets:
 | `arm64musl` | Linux (musl) | ARM64 |
 | `x64win` | Windows | x86-64 |
 
-Releases ship prebuilt hosts only for Linux and Windows. For macOS or another target, you can build the platform host from source (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+To build the platform host from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Examples
 
