@@ -2,6 +2,7 @@ use super::{Stream, CHUNK};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 // SIGURG is ignored by default and separate from the signals Roc can catch.
 const WAKE_SIGNAL: libc::c_int = libc::SIGURG;
@@ -166,6 +167,36 @@ impl Input {
 pub struct Output {}
 impl Output {
     pub fn cancel(&mut self) {}
+    /// Write as much of `bytes` as someone takes within `patience`.
+    pub fn finish(&mut self, stream: Stream, mut bytes: &[u8], patience: Duration) {
+        let deadline = Instant::now() + patience;
+        while !bytes.is_empty() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            let mut poll = libc::pollfd {
+                fd: fd(stream),
+                events: libc::POLLOUT,
+                revents: 0,
+            };
+            // Cancellation keeps waking this thread, so failures are expected.
+            if unsafe { libc::poll(&mut poll, 1, left.as_millis() as libc::c_int + 1) } <= 0 {
+                continue;
+            }
+            // A pipe that is ready takes this much without blocking.
+            let count = bytes.len().min(libc::PIPE_BUF);
+            let written = unsafe { libc::write(fd(stream), bytes.as_ptr().cast(), count) };
+            if written >= 0 {
+                bytes = &bytes[written as usize..];
+            } else if !matches!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+            ) {
+                return;
+            }
+        }
+    }
     pub fn write(
         &mut self,
         stream: Stream,

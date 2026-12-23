@@ -4,6 +4,7 @@ use super::Stream;
 use std::io;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, SetLastError, ERROR_INVALID_HANDLE, ERROR_OPERATION_ABORTED,
     GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE,
@@ -84,6 +85,8 @@ impl Output {
     pub fn cancel(&mut self) {
         self.incomplete.clear();
     }
+    /// Nothing tells whether a write to a pipe would block, so none is made.
+    pub fn finish(&mut self, _: Stream, _: &[u8], _patience: Duration) {}
     pub fn write(&mut self, stream: Stream, bytes: &[u8], token: &AtomicBool) -> io::Result<usize> {
         cancelled(token)?;
         let which = match stream {

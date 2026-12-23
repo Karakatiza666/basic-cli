@@ -12,8 +12,10 @@ import Host
 ## While raw mode is enabled, the platform also restores the terminal when the
 ## process is terminated externally:
 ## - On Unix, by `SIGHUP`, `SIGINT`, `SIGQUIT`, or `SIGTERM`. The process still
-##   terminates from that signal. Signals that were already ignored or caught
-##   when raw mode was enabled are left unchanged.
+##   terminates from that signal. Signals that were already ignored are left
+##   unchanged, and so are those that the app catches with
+##   [`Signal.catch!`](../Signal/#Signal.catch!), before or after it enables raw
+##   mode: they interrupt `main!`, and the terminal is restored when it returns.
 ## - On Windows, by Ctrl+C (when not caught by the app), Ctrl+Break, or the
 ##   console window closing.
 ##
@@ -24,6 +26,10 @@ import Host
 ##
 ## Pressing Ctrl+C does not interrupt the app while raw mode is enabled; the
 ## key press is delivered to the app as input.
+##
+## The terminal has one mode for the whole program. A change by one
+## [Task](../Task/) affects the input and output of all others, and the end of
+## that task does not undo it.
 Tty :: [].{
 
 	## Switch the terminal into [raw mode](https://en.wikipedia.org/wiki/Terminal_mode).
@@ -35,6 +41,8 @@ Tty :: [].{
 	##   program instead of being processed by the terminal driver.
 	## - On Unix, output post-processing (such as translating `\n` to `\r\n`) is
 	##   also disabled.
+	##
+	## This affects all tasks, not only the one that calls it.
 	##
 	## Configures standard input when it is a terminal, or the controlling
 	## terminal (`/dev/tty` on Unix, `CONIN$` on Windows) when standard input is
@@ -54,6 +62,7 @@ Tty :: [].{
 			.map_err(|err| TtyErr(err))
 
 	## Revert the terminal to the mode saved before [`Tty.enable_raw_mode!`](#Tty.enable_raw_mode!) was called.
+	## This affects all tasks, also if another one enabled raw mode.
 	##
 	## Calling this when raw mode is not enabled does nothing and returns
 	## `Ok({})`; the platform only reverts a mode that it enabled itself.

@@ -1059,6 +1059,20 @@
       ]
     },
     {
+      "path": "tests/tasks-io.roc",
+      "cases": [
+        {
+          "name": "shared-handles",
+          "temp_cwd": true,
+          "timeout": 30,
+          "live_handles": 0,
+          "stdout_contains": [
+            "accept: ok\nduplex: ok\ncancel: ok\nwait: ok\nfiles: ok\nstdio: ok\n"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests/wait.roc",
       "cases": [
         {
@@ -1332,6 +1346,28 @@
           "pty": true,
           "await_raw_mode": true,
           "send_signal": "SIGHUP"
+        },
+        {
+          "name": "caught-hangup-before-raw-mode",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["catch-then-raw"],
+          "pty": true,
+          "await_raw_mode": true,
+          "stdin": "q",
+          "input_delay": 0.2,
+          "send_signal": "SIGHUP",
+          "exit_code": 129
+        },
+        {
+          "name": "caught-hangup-in-raw-mode",
+          "platforms": { "windows": { "enabled": false } },
+          "args": ["raw-then-catch"],
+          "pty": true,
+          "await_raw_mode": true,
+          "stdin": "q",
+          "input_delay": 0.2,
+          "send_signal": "SIGHUP",
+          "exit_code": 129
         },
         {
           "name": "no-terminal",
