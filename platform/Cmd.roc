@@ -37,6 +37,13 @@ import Wait
 ## reap their child before returning, discarding any captured output. A spawned
 ## child stays under caller control when a read, write, or wait is interrupted.
 ##
+## The system can refuse to kill a child that runs as another user, such as
+## `sudo`. Nothing waits for such a child then, also not the end of the program:
+## [`Child.kill!`](#Cmd.Child.kill!), [`Child.stop!`](#Cmd.Child.stop!) and
+## [`Child.close!`](#Cmd.Child.close!) return `Err(CmdErr(IOErr(PermissionDenied)))`,
+## and a command that is interrupted, or reaches its deadline or output limit,
+## returns as usual while its process runs on.
+##
 ## Programs and arguments are passed directly to the operating system without a
 ## shell, so spaces, `$FOO`, and `*.txt` stay literal.
 ##
@@ -375,7 +382,8 @@ Cmd :: [].{
 
 		## Ask the operating system to kill the child. This does not wait; use
 		## [`wait!`](#Cmd.Child.wait!) to observe it exit. Killing a child that
-		## has already exited does nothing.
+		## has already exited does nothing. If the system refuses, the result is
+		## `Err(CmdErr(IOErr(PermissionDenied)))`, and the child goes on.
 		kill! : Child => Try({}, [CmdErr(Cmd.Err), Closed])
 		kill! = |child|
 			match Host.child_kill!(child.host) {
@@ -392,9 +400,15 @@ Cmd :: [].{
 		## Once the child itself has ended, what is left of its group is killed
 		## without a further wait, also when the child had ended long before.
 		##
-		## This waits at most `grace` and a moment for the kill. A caught signal
-		## or a canceled task does not interrupt it, so it can be used to clean
-		## up. Output that arrives meanwhile stays readable, and
+		## This waits at most `grace` and a moment for the kill. If the system
+		## refuses the kill, the result is `Err(CmdErr(IOErr(PermissionDenied)))`,
+		## and `Err(CmdErr(IOErr(TimedOut)))` if the child has not ended 5 seconds
+		## after it, such as one that waits for a device that does not answer. The
+		## child then runs on, and can be used as before except for its standard
+		## input.
+		##
+		## A caught signal or a canceled task does not interrupt this, so it can be
+		## used to clean up. Output that arrives meanwhile stays readable, and
 		## [`wait!`](#Cmd.Child.wait!) gives the status.
 		stop! : Child, Duration => Try({}, [CmdErr(Cmd.Err), Closed])
 		stop! = |child, grace|
@@ -425,6 +439,11 @@ Cmd :: [].{
 		## every reference to it. With [Command.manage_tree] this also kills what is
 		## left of its group after the child itself has exited. Closing again does
 		## nothing.
+		##
+		## A child that cannot be killed gives the errors of
+		## [`stop!`](#Cmd.Child.stop!), without a grace. The handle is closed all the
+		## same, and the child is reaped when it exits by itself. Closing again
+		## tries again.
 		close! : Child => Try({}, [CmdErr(Cmd.Err)])
 		close! = |child|
 			match Host.child_close!(child.host) {
