@@ -1515,6 +1515,7 @@
           "helper": "tls",
           "timeout": 30,
           "live_handles": 0,
+          "unset_env": ["SSL_CERT_FILE", "SSL_CERT_DIR"],
           "args": ["{root}/tests/tls/localhost-cert.pem"],
           "stdout_contains": [
             "tcp trust: ok\n",
@@ -1531,6 +1532,120 @@
           "live_handles": 0,
           "exit_code": 1,
           "contains": ["Program exited with error: MissingCaFile"]
+        }
+      ]
+    },
+    {
+      "path": "tests/tls-roots.roc",
+      "cases": [
+        {
+          "name": "store",
+          "helper": "tls",
+          "timeout": 30,
+          "live_handles": 0,
+          "args": ["{root}/tests/tls/localhost-cert.pem"],
+          "unset_env": ["SSL_CERT_FILE", "SSL_CERT_DIR"],
+          "stdout_contains": [
+            "tcp System: UnknownIssuer\n",
+            "http System: UnknownIssuer\n",
+            "tcp Bundled: UnknownIssuer\nhttp Bundled: UnknownIssuer\n",
+            "tcp AddPem: trusted\n",
+            "http AddPem: trusted\n",
+            "plain http: HttpErr(NetworkError(ConnectionRefused))\n",
+            "check: True [2]\ncheck nothing: { refused: [], usable: [] }\n"
+          ]
+        },
+        {
+          "name": "chosen-file",
+          "helper": "tls",
+          "timeout": 30,
+          "live_handles": 0,
+          "args": ["{root}/tests/tls/localhost-cert.pem"],
+          "unset_env": ["SSL_CERT_DIR"],
+          "env": { "SSL_CERT_FILE": "{root}/tests/tls/localhost-cert.pem" },
+          "stdout_contains": [
+            "tcp System: trusted\n",
+            "http System: trusted\n",
+            "tcp Bundled: UnknownIssuer\nhttp Bundled: UnknownIssuer\n",
+            "tcp AddPem: trusted\n",
+            "http AddPem: trusted\n",
+            "plain http: HttpErr(NetworkError(ConnectionRefused))\n",
+            "check: True [2]\ncheck nothing: { refused: [], usable: [] }\n"
+          ]
+        },
+        {
+          "name": "chosen-directory",
+          "helper": "tls",
+          "timeout": 30,
+          "live_handles": 0,
+          "args": ["{root}/tests/tls/localhost-cert.pem"],
+          "unset_env": ["SSL_CERT_FILE"],
+          "env": { "SSL_CERT_DIR": "{root}/tests/tls" },
+          "stdout_contains": [
+            "tcp System: trusted\n",
+            "http System: trusted\n",
+            "tcp Bundled: UnknownIssuer\nhttp Bundled: UnknownIssuer\n",
+            "tcp AddPem: trusted\n",
+            "http AddPem: trusted\n",
+            "plain http: HttpErr(NetworkError(ConnectionRefused))\n",
+            "check: True [2]\ncheck nothing: { refused: [], usable: [] }\n"
+          ]
+        },
+        {
+          "name": "unusable-file",
+          "helper": "tls",
+          "timeout": 30,
+          "live_handles": 0,
+          "args": ["{root}/tests/tls/localhost-cert.pem"],
+          "unset_env": ["SSL_CERT_DIR"],
+          "env": { "SSL_CERT_FILE": "{root}/README.md" },
+          "stdout_contains": [
+            "tcp System: BadPem SSL_CERT_FILE: ",
+            "http System: BadPem SSL_CERT_FILE: ",
+            "tcp Bundled: UnknownIssuer\nhttp Bundled: UnknownIssuer\n",
+            "tcp AddPem: BadPem SSL_CERT_FILE: ",
+            "http AddPem: BadPem SSL_CERT_FILE: ",
+            "plain http: HttpErr(NetworkError(ConnectionRefused))\n",
+            "check: True [2]\ncheck nothing: { refused: [], usable: [] }\n"
+          ]
+        },
+        {
+          "name": "unusable-directory",
+          "helper": "tls",
+          "timeout": 30,
+          "live_handles": 0,
+          "args": ["{root}/tests/tls/localhost-cert.pem"],
+          "unset_env": ["SSL_CERT_FILE"],
+          "env": { "SSL_CERT_DIR": "{root}/missing" },
+          "stdout_contains": [
+            "tcp System: BadPem SSL_CERT_DIR: ",
+            "http System: BadPem SSL_CERT_DIR: ",
+            "tcp Bundled: UnknownIssuer\nhttp Bundled: UnknownIssuer\n",
+            "tcp AddPem: BadPem SSL_CERT_DIR: ",
+            "http AddPem: BadPem SSL_CERT_DIR: ",
+            "plain http: HttpErr(NetworkError(ConnectionRefused))\n",
+            "check: True [2]\ncheck nothing: { refused: [], usable: [] }\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "tests/tasks-client.roc",
+      "cases": [
+        {
+          "name": "sqlite",
+          "args": ["sqlite"],
+          "timeout": 60,
+          "live_handles": 0,
+          "stdout_contains": ["two connections: ok\n", "other task: ok\n", "cancel a query: ok\n"]
+        },
+        {
+          "name": "http",
+          "args": ["http"],
+          "helper": "http",
+          "timeout": 40,
+          "live_handles": 0,
+          "stdout_contains": ["requests at once: ok\n", "one request: ok\n", "one body: ok\n", "cancel requests: ok\n"]
         }
       ]
     },

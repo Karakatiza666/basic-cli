@@ -14,13 +14,13 @@ import pf.Tcp
 #
 #     $ roc examples/tcp-tls.roc -- tests/tls/localhost-cert.pem
 #
-# Without an argument only the bundled public roots are trusted, so the same
+# Without an argument only the roots of the operating system are trusted, so the same
 # server is rejected with `TlsErr({ host: "localhost", reason: UnknownIssuer, .. })`.
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
 	trust = match args {
 		[ca_file] => AddPem(Path.from_os_str(ca_file).read_bytes!()?)
-		_ => Default
+		_ => System
 	}
 
 	# The handshake verifies the certificate against the host name. It is part

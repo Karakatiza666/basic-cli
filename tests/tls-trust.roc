@@ -84,7 +84,7 @@ tcp_trust! : List(U8) => Try({}, _)
 tcp_trust! = |ca| {
 	# The private authority is trusted only when it is added.
 	check(echoes!("localhost", AddPem(ca)) == Ok("ping"), "AddPem echoes")?
-	check(tcp_failure(echoes!("localhost", Default)) == failed("localhost", UnknownIssuer), "Default rejects the private certificate")?
+	check(tcp_failure(echoes!("localhost", System)) == failed("localhost", UnknownIssuer), "System rejects the private certificate")?
 	check(echoes!("localhost", DangerAcceptInvalidCerts) == Ok("ping"), "DangerAcceptInvalidCerts echoes")?
 
 	# The certificate names `localhost` only, so an address is a mismatch
@@ -94,7 +94,7 @@ tcp_trust! = |ca| {
 
 	# The default options trust nothing but the bundled roots.
 	defaults = Tcp.connect_tls!("localhost", 8443, { connect_timeout: Duration.seconds(5), io_timeout: Duration.seconds(5) }).map_ok(|_| {})
-	check(tcp_failure(defaults) == failed("localhost", UnknownIssuer), "omitted tls is Default")?
+	check(tcp_failure(defaults) == failed("localhost", UnknownIssuer), "omitted tls is System")?
 	check(Tls.Reason.to_str(UnknownIssuer) != "", "UnknownIssuer describes itself")
 }
 
@@ -185,9 +185,9 @@ http_trust! = |ca, send!| {
 	check(Response.status(missing) == 404 and text(missing) == "not found", "AddPem reaches a 404")?
 
 	untrusted = send!(get("/hello"), {}).map_ok(|_| {})
-	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "Default rejects the private certificate")?
-	explicit_default = send!(get("/hello"), { tls: { trust: Default } }).map_ok(|_| {})
-	check(http_failure(explicit_default) == failed("localhost", UnknownIssuer), "Default is the same as omitting tls")?
+	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "System rejects the private certificate")?
+	explicit = send!(get("/hello"), { tls: { trust: System } }).map_ok(|_| {})
+	check(http_failure(explicit) == failed("localhost", UnknownIssuer), "System is the same as omitting tls")?
 
 	accepted = send!(get("/hello"), { tls: { trust: DangerAcceptInvalidCerts } })?
 	check(Response.status(accepted) == 200 and text(accepted) == "ok", "DangerAcceptInvalidCerts fetches /hello")?
@@ -214,7 +214,7 @@ http_redirects! = |ca, send!| {
 	check(Response.status(accepted) == 200 and text(accepted) == "ok", "DangerAcceptInvalidCerts on both hops")?
 
 	untrusted = send!(get("/redirect"), { max_redirects: 1 }).map_ok(|_| {})
-	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "Default rejects the first hop")?
+	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "System rejects the first hop")?
 
 	# The redirect leads to another origin: the same server by address, which the
 	# certificate does not name. Trust is checked again on that hop and not
@@ -233,7 +233,7 @@ http_streaming! = |ca| {
 	check(body == "ok".to_utf8(), "streamed body")?
 
 	untrusted = Http.send_streaming!(get("/hello"), {}).map_ok(|_| {})
-	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "Default rejects a streamed request")?
+	check(http_failure(untrusted) == failed("localhost", UnknownIssuer), "System rejects a streamed request")?
 
 	accepted = Http.send_streaming!(get("/hello"), { tls: { trust: DangerAcceptInvalidCerts } })?
 	check(accepted.read_to_end!(NoLimit) == Ok("ok".to_utf8()), "DangerAcceptInvalidCerts streams")
@@ -256,8 +256,7 @@ http_bad_pem! = || {
 
 	# With the default roots a connection is attempted, and it fails.
 	refused = match Http.send!(request, {}) {
-		Err(HttpErr(Other(_))) => True
-		Err(HttpErr(NetworkError)) => True
+		Err(HttpErr(NetworkError(ConnectionRefused))) => True
 		_ => False
 	}
 	check(refused, "port 1 refuses connections")

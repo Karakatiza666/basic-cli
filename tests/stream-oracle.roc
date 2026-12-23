@@ -58,7 +58,7 @@ main! = |args| {
 			}
 			["connect_tls", host, data_port, ms, trust_name] => {
 				trust = match trust_name {
-					"default" => Default
+					"default" => Bundled
 					"danger" => DangerAcceptInvalidCerts
 					pem => AddPem(parse_bytes(pem))
 				}
