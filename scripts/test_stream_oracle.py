@@ -42,6 +42,8 @@ class ParseResult(unittest.TestCase):
             oracle.parse_result("Err(BadUtf8({ index: 3, problem: InvalidStartByte }))"),
             ("err", "BadUtf8@3"),
         )
+        self.assertEqual(oracle.parse_result("Ok(Ready)"), ("wait", "Ready"))
+        self.assertEqual(oracle.parse_result("Ok(TimedOut)"), ("wait", "TimedOut"))
         self.assertEqual(oracle.parse_result("garbage")[0], "unparsed")
         # The transports share one model.
         self.assertEqual(oracle.parse_result("Err(UnixSocketErr(TimedOut))"), TIMED_OUT)
@@ -141,6 +143,50 @@ class Checking(unittest.TestCase):
         self.assertIsNone(read(m, oracle.read_line(m, 64), ("err", "TcpErr(ConnectionReset)")))
         self.assertIsNone(read(m, oracle.read_line(m, 64), ("ok", b"ab")))
         self.assertIn("never sent", read(m, oracle.read_line(m, 64), ("ok", b"zz")))
+
+    def test_a_reset_is_reported_before_it_can_look_like_the_end(self):
+        m = model()
+        m.reset = True
+        end = ("err", "EndOfInput")
+        step = lambda s: oracle.read_line(s, 64)
+        self.assertIn("reset", read(m, step(m), end))
+        self.assertIn("reset", oracle.check_stream(m, [], LONG_MS, step, oracle.line_continues))
+        # Neither a timeout nor a bad record reports the reset.
+        self.assertIsNone(read(m, step(m), TIMED_OUT, ms=20))
+        self.assertIsNone(read(m, step(m), ("err", "ReadLimitExceeded(8)")))
+        self.assertIn("reset", read(m, step(m), ("err", "UnexpectedEndOfInput")))
+        self.assertIsNone(read(m, step(m), ("err", "TcpErr(ConnectionReset)")))
+        self.assertIsNone(read(m, step(m), end))
+        self.assertIsNone(oracle.check_stream(m, [], LONG_MS, step, oracle.line_continues))
+
+    def test_a_wait_ends_exactly_when_the_read_can_complete(self):
+        ready, timed_out = ("wait", "Ready"), ("wait", "TimedOut")
+        wait = lambda m, actual, ms, elapsed: oracle.check_wait(m, oracle.read_line(m, 64), ms, actual, elapsed)
+        partial = model(b"partial")
+        self.assertIn("not sent enough", wait(partial, ready, LONG_MS, 1))
+        self.assertIn("not sent enough", wait(partial, ready, 0, 1))
+        self.assertIsNone(wait(partial, timed_out, 20, 21))
+        self.assertIn("before its", wait(partial, timed_out, 20, 5))
+        for complete in (model(b"line\n"), model(eof=True)):
+            self.assertIsNone(wait(complete, ready, LONG_MS, 1))
+            self.assertIn("would not wait", wait(complete, timed_out, LONG_MS, LONG_MS))
+            # A short wait can expire before the data has arrived.
+            self.assertIsNone(wait(complete, timed_out, 5, 6))
+        self.assertEqual(bytes(partial.pending), b"partial")
+        self.assertIn("returned", wait(partial, oracle.INTERRUPTED, 20, 21))
+        # A reset ends every wait, whatever had been sent.
+        partial.reset = True
+        self.assertIsNone(wait(partial, ready, LONG_MS, 1))
+        self.assertIn("would not wait", wait(partial, timed_out, LONG_MS, LONG_MS))
+
+    def test_a_wait_names_the_read_it_is_for(self):
+        for read_step, command in [
+            ({"kind": "read_up_to", "count": 7, "ms": LONG_MS}, "wait 20 read_up_to 7"),
+            ({"kind": "read_exactly", "count": 7, "ms": LONG_MS}, "wait 20 read_exactly 7"),
+            ({"kind": "read_until", "delimiter": 124, "limit": 8, "ms": LONG_MS}, "wait 20 read_until 8 124"),
+            ({"kind": "read_line", "limit": 8, "ms": LONG_MS}, "wait 20 read_line 8"),
+        ]:
+            self.assertEqual(oracle.command_for({"kind": "wait", "read": read_step, "ms": 20}), command)
 
     def test_chunks_end_only_at_the_end_of_input(self):
         step = lambda m: oracle.read_up_to(m, oracle.CHUNK_MAX)

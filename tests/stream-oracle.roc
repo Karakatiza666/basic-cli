@@ -24,6 +24,7 @@ import pf.Stdout
 import pf.System
 import pf.Tcp
 import pf.UnixSocket
+import pf.Wait
 
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
@@ -176,6 +177,18 @@ run! = |conn, words|
 			$items.append("end")
 		}
 
+		["wait", ms, "read_up_to", _count] =>
+			[wait!(ms, conn.when_ready(Bytes, Ready))]
+
+		["wait", ms, "read_exactly", count] =>
+			[wait!(ms, conn.when_ready(Exactly(to_u64(count)), Ready))]
+
+		["wait", ms, "read_until", limit, delimiter] =>
+			[wait!(ms, conn.with_line_limit(to_u64(limit)).when_ready(Until(to_u8(delimiter)), Ready))]
+
+		["wait", ms, "read_line", limit] =>
+			[wait!(ms, conn.with_line_limit(to_u64(limit)).when_ready(Line, Ready))]
+
 		["write", ms, csv] =>
 			[Str.inspect(conn.with_timeout(millis(ms)).write_bytes!(parse_bytes(csv)))]
 
@@ -184,6 +197,10 @@ run! = |conn, words|
 
 		_ => ["Err(UnknownCommand)"]
 	}
+
+## Wait for a read to be possible, for at most `ms`.
+wait! : Str, Wait.Source([Ready, TimedOut]) => Str
+wait! = |ms, source| Str.inspect(Wait.first!([source, Wait.after!(millis(ms), TimedOut)]))
 
 reply! : Tcp.Connection, List(Str) => Try({}, [Interrupted, TcpErr(_)])
 reply! = |control, lines| {
