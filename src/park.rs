@@ -10,8 +10,8 @@ use std::future::{poll_fn, Future};
 use std::io;
 use std::ops::{Deref, DerefMut};
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::Thread;
 use std::time::Instant;
@@ -61,24 +61,42 @@ pub(crate) fn block_on<F: Future>(deadline: Option<Instant>, future: F) -> Optio
 
 /// Tasks to wake at the next change of something. `wait` checks after it has
 /// registered, so a change between the two is not lost.
+///
+/// Some changes never come, such as the cancellation of `main!`. So a wait that
+/// ends for another reason takes its waker out again.
 #[derive(Default)]
-pub(crate) struct Wakers(Mutex<Vec<Waker>>);
+pub(crate) struct Wakers(Mutex<Vec<(u64, Waker)>>);
+
+/// The place of one `wait` among the wakers.
+struct Place<'a> {
+    wakers: &'a Wakers,
+    /// `POLLED` until it has registered.
+    id: u64,
+}
+
+/// Marks a waker of `Wakers::poll`, which has no end that could remove it.
+const POLLED: u64 = 0;
 
 impl Wakers {
     pub(crate) const fn new() -> Self {
         Self(Mutex::new(Vec::new()))
     }
 
+    fn lock(&self) -> MutexGuard<'_, Vec<(u64, Waker)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(crate) fn register(&self, waker: &Waker) {
-        let mut wakers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if !wakers.iter().any(|known| known.will_wake(waker)) {
-            wakers.push(waker.clone());
+        let mut wakers = self.lock();
+        let known = |(id, known): &(u64, Waker)| *id == POLLED && known.will_wake(waker);
+        if !wakers.iter().any(known) {
+            wakers.push((POLLED, waker.clone()));
         }
     }
 
     pub(crate) fn wake(&self) {
-        let wakers = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
-        for waker in wakers {
+        let wakers = std::mem::take(&mut *self.lock());
+        for (_, waker) in wakers {
             waker.wake();
         }
     }
@@ -98,7 +116,51 @@ impl Wakers {
     }
 
     pub(crate) async fn wait<T>(&self, mut check: impl FnMut() -> Poll<T>) -> T {
-        poll_fn(|cx| self.poll(cx, &mut check)).await
+        let mut place = Place {
+            wakers: self,
+            id: POLLED,
+        };
+        poll_fn(|cx| {
+            if let Poll::Ready(value) = check() {
+                return Poll::Ready(value);
+            }
+            place.register(cx.waker());
+            check()
+        })
+        .await
+    }
+}
+
+impl Place<'_> {
+    fn register(&mut self, waker: &Waker) {
+        static NEXT: AtomicU64 = AtomicU64::new(POLLED + 1);
+        if self.id == POLLED {
+            self.id = NEXT.fetch_add(1, Ordering::Relaxed);
+        }
+        let mut wakers = self.wakers.lock();
+        let former = match wakers.iter_mut().find(|(id, _)| *id == self.id) {
+            Some((_, known)) => Some(std::mem::replace(known, waker.clone())),
+            None => {
+                wakers.push((self.id, waker.clone()));
+                None
+            }
+        };
+        // Dropping a waker can run the code of others.
+        drop(wakers);
+        drop(former);
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        if self.id == POLLED {
+            return;
+        }
+        let mut wakers = self.wakers.lock();
+        let index = wakers.iter().position(|(id, _)| *id == self.id);
+        let waker = index.map(|index| wakers.swap_remove(index));
+        drop(wakers);
+        drop(waker);
     }
 }
 
@@ -233,6 +295,25 @@ mod tests {
             scope.spawn(|| play(1));
         });
         assert_eq!(value.into_inner(), turns);
+    }
+
+    #[test]
+    fn a_wait_that_is_given_up_leaves_no_waker_behind() {
+        let never = Wakers::new();
+        // Each would otherwise stay, as every one has another waker.
+        for _ in 0..3 {
+            let waiting = Arc::new(Unpark {
+                thread: std::thread::current(),
+                woken: AtomicBool::new(false),
+            });
+            let waker = Waker::from(waiting);
+            let mut wait = Box::pin(never.wait(|| Poll::<()>::Pending));
+            let mut context = Context::from_waker(&waker);
+            assert!(wait.as_mut().poll(&mut context).is_pending());
+            assert!(wait.as_mut().poll(&mut context).is_pending());
+            assert_eq!(never.lock().len(), 1);
+        }
+        assert_eq!(never.lock().len(), 0);
     }
 
     #[test]
