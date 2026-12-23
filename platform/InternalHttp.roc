@@ -1,17 +1,17 @@
 import http.Header
 import http.Method
 import http.Request
-import http.Response
 import Resource
 import Tls
+import Url
 
 ## Define host-ABI HTTP types and convert them to the shared HTTP package types.
 ## These records map directly to the generated Rust glue types.
 InternalHttp :: [].{
 
-	## Transport errors returned by the host while sending a request or reading
-	## its body.
-	TransportErr : [Interrupted, Timeout, NetworkError, BadBody, Other(List(U8)), TlsErr(Tls.Err), BadPem(Str)]
+	## Transport errors returned by the host while sending a request, following
+	## its redirects or reading its body.
+	TransportErr : [Interrupted, Timeout, NetworkError, BadBody, Other(List(U8)), RedirectLimitExceeded(U64), InvalidRedirectUrl(Url.ParseErr), AmbiguousRedirectLocation, InsecureRedirect, TlsErr(Tls.Err), BadPem(Str)]
 
 	# Generated Rust glue uses tuple headers at the host ABI boundary.
 	HostHeaderTuple : (Str, Str)
@@ -25,20 +25,11 @@ InternalHttp :: [].{
 		timeout_ms : U64,
 	}
 
-	ResponseToAndFromHost : {
-		status : U16,
-		headers : List(HostHeaderTuple),
-		body : List(U8),
-	}
-
-	# What the host returns once the status and headers of a streaming
-	# response have arrived. The body stays in the host, behind `body`.
+	# What the host returns once the response to a started request is there: its
+	# status and headers, and the body, which stays in the host behind `body`.
 	StreamingResponseFromHost : {
 		status : U16,
 		headers : List(HostHeaderTuple),
-		# Preserve malformed Location detection without turning arbitrary
-		# non-UTF8 header bytes into a valid empty relative URL.
-		invalid_location : [None, Some(U8)],
 		content_length : [Known(U64), Unknown],
 		body : Resource.HttpResponse,
 	}
@@ -55,12 +46,6 @@ InternalHttp :: [].{
 			timeout_ms: to_host_timeout(Request.timeout(request)),
 		}
 	}
-
-	from_host_response : ResponseToAndFromHost -> Response
-	from_host_response = |response|
-		Response.from_status(response.status)
-			.with_headers(from_host_headers(response.headers))
-			.with_body(response.body)
 
 	to_host_headers : List(Header.Header) -> List(HostHeaderTuple)
 	to_host_headers = |headers|

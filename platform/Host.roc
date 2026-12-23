@@ -62,8 +62,6 @@ Host :: [].{
 	file_time_modified! : NativePath => Try(I128, [FileErr(IOErr)])
 	file_time_created! : NativePath => Try(I128, [FileErr(IOErr)])
 
-	http_send_request! : InternalHttp.RequestToAndFromHost => Try(InternalHttp.ResponseToAndFromHost, InternalHttp.TransportErr)
-
 	locale_get! : () => Try(Str, [NotAvailable])
 	locale_all! : () => List(Str)
 
@@ -162,12 +160,27 @@ Host :: [].{
 	file_writer_write_utf8! : Resource.FileWriter, Str => Try({}, [FileErr(IOErr)])
 	file_writer_flush! : Resource.FileWriter => Try({}, [FileErr(IOErr)])
 
-	# `http_send_streaming!` returns once the status and headers have arrived;
-	# the second argument is the idle timeout in nanoseconds. `http_read_body!`
-	# reads from the one cursor the response's streams share: `Chunk` is the
+	HttpStartOptions : {
+		# `Collect` reads the whole body before the result is there; `Stream`
+		# leaves it for `http_read_body!`.
+		body : [Collect, Stream],
+		# Nanoseconds: for the head of each hop, then for each part of a streamed body.
+		idle_timeout : [NoTimeout, After(U64)],
+		max_redirects : U64,
+		# `False` when the app blocks on the request next: it is sent ahead of
+		# queued ones, and not at all if a caught signal is pending.
+		queue : Bool,
+		trust : Tls.Trust,
+	}
+	# Start sending a request and return at once. Only a failure to make the
+	# handle, and `Interrupted`, are returned here; every other failure is the
+	# request's result.
+	http_start! : InternalHttp.RequestToAndFromHost, HttpStartOptions => Try(Resource.HttpPending, [HttpErr(InternalHttp.TransportErr)])
+	# Wait for the result. Every call returns the same one, except `Interrupted`.
+	http_pending_result! : Resource.HttpPending => Try(InternalHttp.StreamingResponseFromHost, [HttpErr(InternalHttp.TransportErr)])
+	# Read from the one cursor the response's streams share: `Chunk` is the
 	# next non-empty chunk of at most 64 KiB, `ToEnd(max)` is everything unread,
 	# or `ReadLimitExceeded` once more than `max` bytes of it have arrived.
-	http_send_streaming! : InternalHttp.RequestToAndFromHost, [NoTimeout, After(U64)], [NoTimeout, At(U64)], Tls.Trust => Try(InternalHttp.StreamingResponseFromHost, InternalHttp.TransportErr)
 	http_read_body! : Resource.HttpResponse, [Chunk, ToEnd(U64)] => Try(List(U8), [EndOfBody, ReadLimitExceeded, HttpErr(InternalHttp.TransportErr)])
 	signal_catch! : List([Interrupt, Terminate(System.Unix), User1(System.Unix), User2(System.Unix), WindowResize(System.Unix)]) => Try({}, [SignalErr(IOErr)])
 	signal_poll! : () => List([Interrupt, Terminate, User1, User2, WindowResize])
@@ -178,7 +191,6 @@ Host :: [].{
 	path_set_permissions! : NativePath, [OwnerOnly, PublicRead] => Try({}, IOErr)
 	path_symlink! : NativePath, NativePath, [File, Directory] => Try({}, IOErr)
 	path_read_link! : NativePath => Try(NativePath, IOErr)
-	http_close_body! : Resource.HttpResponse => {}
 	sqlite_rollback_cleanup! : Resource.SqliteDb => Try({}, InternalSqlite.Problem)
 	unix_socket_connect! : NativePath, U64 => Try(Resource.UnixSocketConnection, [UnixSocketErr(IOErr)])
 	unix_socket_read_up_to! : Resource.UnixSocketConnection, U64, U64 => Try(List(U8), [EndOfInput, UnixSocketErr(IOErr)])
@@ -199,6 +211,6 @@ Host :: [].{
 	# reading of `monotonic_now!`. A `ReadGoal` names the read that must not
 	# wait: `Bytes` is `read_up_to`, and `Until` is `read_until` or `read_line`.
 	ReadGoal : [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]
-	WaitFor : [Always, At(U64), TcpAccept(Resource.TcpListener), TcpRead(Resource.TcpConnection, ReadGoal), UnixAccept(Resource.UnixSocketListener), UnixRead(Resource.UnixSocketConnection, ReadGoal)]
+	WaitFor : [HttpPending(Resource.HttpPending), HttpBody(Resource.HttpResponse), Always, At(U64), TcpAccept(Resource.TcpListener), TcpRead(Resource.TcpConnection, ReadGoal), UnixAccept(Resource.UnixSocketListener), UnixRead(Resource.UnixSocketConnection, ReadGoal)]
 	wait_any! : List(WaitFor) => Try(U64, [Interrupted, NoSources])
 }

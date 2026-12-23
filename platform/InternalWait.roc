@@ -1,8 +1,8 @@
 import Host
 
 ## The representation of [Wait.Source]. It has a module of its own because an
-## opaque type can only be built inside its module, and `Tcp` and `UnixSocket`
-## build sources too.
+## opaque type can only be built inside its module, and `Http`, `Tcp` and
+## `UnixSocket` build sources too.
 InternalWait :: [].{
 	Source(a) := { on : Host.WaitFor, value : a }.{
 		to_inspect : Source(a) -> Str

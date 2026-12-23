@@ -1,9 +1,11 @@
 import Duration
 import Host
 import InternalHttp
+import InternalWait
 import Resource
 import Tls
 import Url
+import Wait
 import http.Method
 import http.Header
 import http.Request
@@ -18,6 +20,10 @@ import http.Response
 ## response body in memory. [`Http.send_streaming!`](#Http.send_streaming!)
 ## returns once the status and headers arrive and exposes the body as a `Stream`
 ## of chunks, for responses larger than memory or when reporting progress.
+## [`Http.start!`](#Http.start!) and [`Http.start_streaming!`](#Http.start_streaming!)
+## send the same requests in the background, so several can be in flight at once.
+## Use [Wait] to react to whichever finishes first, or to data on a socket or a
+## time beside them.
 ##
 ## Requests default to `User-Agent: roc-basic-cli/0.28.1`. An explicit
 ## `User-Agent` is kept regardless of header-name casing. A non-empty body
@@ -27,6 +33,15 @@ import http.Response
 ## Requests use HTTP/1 only, and request bodies are sent in full (not
 ## streamed). HTTPS validates server certificates using [Tls.Trust] defaults
 ## (bundled WebPKI roots, ignoring the OS trust store and `SSL_CERT_FILE`).
+##
+## Connections are reused: a finished request leaves its connection open for up
+## to 30 seconds for the next one to the same scheme, host, port and [Tls.Trust].
+## `GET`, `HEAD`, `OPTIONS`, `TRACE` and `QUERY` requests reuse a connection when
+## one is idle. If the server closes it just as the request is sent, the request
+## is sent once more on a new one, so a server can see such a request twice.
+## Other methods always use a new connection, because a request that must not be
+## sent twice cannot be repeated if the server closes a reused connection as it
+## is sent. Open connections never delay the exit of the program.
 Http :: [].{
 
 	## Failures while sending a request, reading its body, or following redirects.
@@ -77,22 +92,7 @@ Http :: [].{
 	## response = Http.send!(request, {})?
 	## ```
 	send! : Request, SendOptions => Try(Response, [Interrupted, InvalidUrl(Url.ParseErr), HttpErr(TransportErr)])
-	send! = |request, options| {
-		response = send_streaming!(request, { idle_timeout: NoTimeout, max_redirects: options.max_redirects, tls: options.tls })?
-		body = match response.read_to_end!(NoLimit) {
-			Ok(bytes) => bytes
-			Err(ReadLimitExceeded(_)) => {
-				return Err(HttpErr(BadBody))
-			}
-			Err(Interrupted) => {
-				return Err(Interrupted)
-			}
-			Err(HttpErr(error)) => {
-				return Err(HttpErr(error))
-			}
-		}
-		Ok(Response.from_status(response.status).with_headers(response.headers).with_body(body))
-	}
+	send! = |request, options| begin_buffered!(request, options, SkipQueue).response!()
 
 	## Encode a value as JSON, add `Content-Type: application/json`, and set it as
 	## the request body.
@@ -204,28 +204,109 @@ Http :: [].{
 	## File.with_writer!(destination, Truncate, {}, |writer| writer.write_stream!(response.chunks()))?
 	## ```
 	send_streaming! : Request, StreamingOptions => Try(StreamingResponse, [Interrupted, InvalidUrl(Url.ParseErr), HttpErr(TransportErr)])
-	send_streaming! = |request, options| {
-		url = Url.parse(Request.uri(request)) ? InvalidUrl
-		canonical = Url.without_fragment(url)
-		canonical_request = request_with_defaults(request.with_uri(canonical.to_str()))
-		deadline = match Request.timeout(request) {
-			NoTimeout | TimeoutMilliseconds(0) => NoTimeout
-			TimeoutMilliseconds(ms) => At(Host.monotonic_now!().plus_saturated(ms.times_saturated(1_000_000)))
-		}
-		send_redirected!(canonical_request, canonical, options, options.max_redirects, deadline)
+	send_streaming! = |request, options| begin_streaming!(request, options, SkipQueue).response!()
+
+	## Send a request and return at once; other work, including more requests, can
+	## go on meanwhile. [`Pending.response!`](#Http.Pending.response!) returns
+	## exactly what [`Http.send!`](#Http.send!) would have, whenever it is called.
+	##
+	## The request proceeds in the background, whatever the app does meanwhile: it
+	## is sent, redirects are followed, and the response is received even while the
+	## app computes, sleeps or waits for something else. Both request bodies and
+	## whole responses are held in memory.
+	##
+	## Never fails: an invalid URL is an error of `response!` too, so one bad
+	## request in a batch is handled where the others are.
+	##
+	## Keep the [Pending] until you have called `response!`. A request that nothing
+	## refers to any more is cancelled, perhaps before it has been sent.
+	##
+	## Up to 128 requests use the network at a time (fewer if the process may open
+	## fewer than 256 files). Later ones queue and are sent in order as others
+	## finish. The timeouts of a request count from when it is sent, not while it
+	## queues. A request the app waits for with `response!` is sent at once, and
+	## [Wait.first!] never waits for queued requests alone: it sends one. The app
+	## decides how many to start; to go easy on a server, start fewer.
+	##
+	## ```roc
+	## users = Http.start!(users_request, {})
+	## orders = Http.start!(orders_request, {})
+	## # Both are in flight.
+	## show!(users.response!()?, orders.response!()?)
+	## ```
+	start! : Request, SendOptions => Pending(Response)
+	start! = |request, options| begin_buffered!(request, options, Queue)
+
+	## The same for [`Http.send_streaming!`](#Http.send_streaming!): `response!`
+	## returns once the status and headers have arrived.
+	##
+	## `idle_timeout` for that first wait counts from the start of each redirect
+	## hop. The response takes up one of the 128 places described at
+	## [`Http.start!`](#Http.start!) until its body has been read or the response is
+	## released. A body that is not read stops arriving after a bounded amount, so
+	## it does not fill memory.
+	start_streaming! : Request, StreamingOptions => Pending(StreamingResponse)
+	start_streaming! = |request, options| begin_streaming!(request, options, Queue)
+
+	## A request in flight, from [`Http.start!`](#Http.start!) or
+	## [`Http.start_streaming!`](#Http.start_streaming!). Copies share one request.
+	## Releasing the last copy, and the last source made from it with
+	## `when_ready`, cancels the request and closes its connection.
+	Pending(response) :: [
+		Sent({ host : Resource.HttpPending, finish! : StreamingResponse => Try(response, [Interrupted, InvalidUrl(Url.ParseErr), HttpErr(TransportErr)]) }),
+		Failed([Interrupted, InvalidUrl(Url.ParseErr), HttpErr(TransportErr)]),
+	].{
+
+		## Render an opaque description for inspection.
+		to_inspect : Pending(response) -> Str
+		to_inspect = |_| "Http.Pending(<opaque>)"
+
+		## Ready when `response!` would not wait: the whole response has arrived
+		## (`start!`), the status and headers have (`start_streaming!`), or the
+		## request has failed. Redirects are followed first. It then stays ready for
+		## good: leave it out of the next wait.
+		##
+		## ```roc
+		## while Wait.first!([upload.when_ready(Done), Wait.after!(Duration.seconds(1), Tick)])? == Tick {
+		##     Stdout.write!(".")?
+		## }
+		## response = upload.response!()?
+		## ```
+		when_ready : Pending(response), a -> Wait.Source(a)
+		when_ready = |pending, value|
+			match pending {
+				Failed(_) => InternalWait.source(Always, value)
+				Sent({ host, .. }) => InternalWait.source(HttpPending(host), value)
+			}
+
+		## Wait for the response. Later calls return the same result; for a
+		## streaming response that is the same body, read through one cursor.
+		## `Interrupted` leaves the request in flight: acknowledge the signal with
+		## `Signal.poll!()` and call this again.
+		response! : Pending(response) => Try(response, [Interrupted, InvalidUrl(Url.ParseErr), HttpErr(TransportErr)])
+		response! = |pending|
+			match pending {
+				Failed(err) => Err(err)
+				Sent({ host, finish! }) =>
+					match Host.http_pending_result!(host) {
+						Ok(raw) => finish!({ status: raw.status, headers: InternalHttp.from_host_headers(raw.headers), content_length: raw.content_length, host: raw.body })
+						Err(HttpErr(err)) => Err(transport_error(err))
+					}
+			}
 	}
 
 	## The status and headers of a response whose body has not yet been read.
 	##
-	## The body arrives over the response's own connection as it is read.
+	## The body arrives as it is read.
 	## [StreamingResponse.chunks] and [`read_to_end!`](#Http.StreamingResponse.read_to_end!)
 	## share one cursor across the response and its copies, so each byte of the
 	## body is returned once.
 	##
-	## The connection closes when the body ends, when a terminal failure ends it
-	## (such as `BadBody` or the request deadline expiring), or when the last
-	## reference to the response and its streams is released. An unwanted body
-	## does not need to be read.
+	## An unwanted body does not need to be read. Releasing the last reference to
+	## the response and its streams closes the connection, unless the rest of the
+	## body had already arrived. After the whole body has been read the connection
+	## is kept for reuse. A terminal failure (such as `BadBody` or the request
+	## deadline expiring) closes it.
 	StreamingResponse :: {
 		status : U16,
 		headers : List(Header.Header),
@@ -253,6 +334,15 @@ Http :: [].{
 		## declared length even though no body follows.
 		content_length : StreamingResponse -> [Known(U64), Unknown]
 		content_length = |response| response.content_length
+
+		## Ready when the next chunk, the end of the body or a failure is there.
+		## [`read_to_end!`](#Http.StreamingResponse.read_to_end!) can still wait for
+		## the rest.
+		##
+		## `idle_timeout` limits reads, not waits, so it does not make this ready:
+		## add a [`Wait.after!`](#Wait.after!) instead. The request deadline does.
+		when_ready : StreamingResponse, a -> Wait.Source(a)
+		when_ready = |response, value| InternalWait.source(HttpBody(response.host), value)
 
 		## Lazily read the body as non-empty chunks of at most 64 KiB. Chunk
 		## boundaries are arbitrary and carry no meaning.
@@ -345,139 +435,61 @@ transport_error = |error|
 		NetworkError => HttpErr(NetworkError)
 		BadBody => HttpErr(BadBody)
 		Other(message) => HttpErr(Other(message))
+		RedirectLimitExceeded(max) => HttpErr(RedirectLimitExceeded(max))
+		InvalidRedirectUrl(err) => HttpErr(InvalidRedirectUrl(err))
+		AmbiguousRedirectLocation => HttpErr(AmbiguousRedirectLocation)
+		InsecureRedirect => HttpErr(InsecureRedirect)
 		TlsErr(err) => HttpErr(TlsErr(err))
 		BadPem(message) => HttpErr(BadPem(message))
 	}
 
-## The same driver serves buffered and streamed responses. The deadline is
-## captured once and is passed unchanged to every native hop and final body.
-send_redirected! : Request, Url.Url, Http.StreamingOptions, U64, [NoTimeout, At(U64)] => Try(Http.StreamingResponse, [Interrupted, HttpErr(Http.TransportErr)])
-send_redirected! = |request, url, options, remaining, deadline| {
-	idle = match options.idle_timeout {
+## Start a request whose whole body the host collects. `idle_timeout` is an option
+## of streaming only, so here nothing but the request deadline ends a wait.
+begin_buffered! : Request, Http.SendOptions, [Queue, SkipQueue] => Http.Pending(Response)
+begin_buffered! = |request, options, turn|
+	begin!(
+		request,
+		{ idle_timeout: NoTimeout, max_redirects: options.max_redirects, tls: options.tls },
+		Collect,
+		turn,
+		|response|
+			match response.read_to_end!(NoLimit) {
+				Ok(body) => Ok(Response.from_status(response.status).with_headers(response.headers).with_body(body))
+				Err(ReadLimitExceeded(_)) => Err(HttpErr(BadBody))
+				Err(Interrupted) => Err(Interrupted)
+				Err(HttpErr(err)) => Err(HttpErr(err))
+			},
+	)
+
+begin_streaming! : Request, Http.StreamingOptions, [Queue, SkipQueue] => Http.Pending(Http.StreamingResponse)
+begin_streaming! = |request, options, turn| begin!(request, options, Stream, turn, |response| Ok(response))
+
+## Every request starts here. The host sends it, follows its redirects and
+## applies its timeouts; `finish!` turns what the host returns into the result.
+begin! : Request, Http.StreamingOptions, [Collect, Stream], [Queue, SkipQueue], (Http.StreamingResponse => Try(response, [Interrupted, InvalidUrl(Url.ParseErr), HttpErr(Http.TransportErr)])) => Http.Pending(response)
+begin! = |request, options, body, turn, finish!| {
+	url = match Url.parse(Request.uri(request)) {
+		Ok(value) => Url.without_fragment(value)
+		Err(err) => {
+			return Failed(InvalidUrl(err))
+		}
+	}
+	idle_timeout = match options.idle_timeout {
 		NoTimeout => NoTimeout
 		After(duration) => After(duration.to_nanos())
 	}
-	hop = request.with_headers(sanitize_headers(Request.headers(request), False, False))
-	raw = match Host.http_send_streaming!(InternalHttp.to_host_request(hop), idle, deadline, options.tls.trust) {
-		Ok(value) => value
-		Err(error) => {
-			return Err(transport_error(error))
-		}
+	canonical = request_with_defaults(request.with_uri(url.to_str()))
+	start_options = { body, idle_timeout, max_redirects: options.max_redirects, queue: turn == Queue, trust: options.tls.trust }
+	match Host.http_start!(InternalHttp.to_host_request(canonical), start_options) {
+		Ok(host) => Sent({ host, finish! })
+		Err(HttpErr(err)) => Failed(transport_error(err))
 	}
-	response = Http.StreamingResponse.{ status: raw.status, headers: InternalHttp.from_host_headers(raw.headers), content_length: raw.content_length, host: raw.body }
-	status = response.status
-	redirect = status == 301 or status == 302 or status == 303 or status == 307 or status == 308
-	if options.max_redirects == 0 or !redirect {
-		return Ok(response)
-	}
-	locations = response.headers.keep_if(|header| header.name.with_ascii_lowercased() == "location")
-	location = match locations {
-		[] => {
-			return Ok(response)
-		}
-		[header] => header.value
-		_ => {
-			Host.http_close_body!(response.host)
-			return Err(HttpErr(AmbiguousRedirectLocation))
-		}
-	}
-	Host.http_close_body!(response.host)
-	if remaining == 0 {
-		return Err(HttpErr(RedirectLimitExceeded(options.max_redirects)))
-	}
-	match raw.invalid_location {
-		Some(byte) => {
-			return Err(HttpErr(InvalidRedirectUrl(InvalidCharacter(byte))))
-		}
-		None => {}
-	}
-	next_url = redirect_url(url, location) ? |error| HttpErr(InvalidRedirectUrl(error))
-	if Url.scheme(url) == Https and Url.scheme(next_url) == Http {
-		return Err(HttpErr(InsecureRedirect))
-	}
-	next = redirected_request(request, url, next_url, status)
-	send_redirected!(next, next_url, options, remaining - 1, deadline)
-}
-
-## HTTP permits network-path references; Url.resolve deliberately does not.
-redirect_url : Url.Url, Str -> Try(Url.Url, Url.ParseErr)
-redirect_url = |base, location| {
-	resolved = if location.starts_with("//") {
-		scheme = match Url.scheme(base) {
-			Http => "http:"
-			Https => "https:"
-		}
-		Url.parse(Str.concat(scheme, location))
-	} else {
-		# A colon in the first path segment denotes a URI scheme, including
-		# schemes we reject; do not reinterpret it as a relative pathname.
-		absolute = match location.split_first(":") {
-			Ok({ before, .. }) => !before.contains("/") and !before.contains("?") and !before.contains("#")
-			Err(NotFound) => False
-		}
-		if absolute {
-			Url.parse(location)
-		} else {
-			Url.resolve(base, location)
-		}
-	}
-	resolved.map_ok(Url.without_fragment)
-}
-
-same_origin : Url.Url, Url.Url -> Bool
-same_origin = |left, right|
-	Url.scheme(left) == Url.scheme(right) and Url.host(left) == Url.host(right) and Url.port(left) == Url.port(right)
-
-redirected_request : Request, Url.Url, Url.Url, U16 -> Request
-redirected_request = |request, old_url, next_url, status| {
-	method = Request.method(request)
-	rewrite = ((status == 301 or status == 302) and method == POST) or (status == 303 and method != HEAD)
-	headers = sanitize_headers(Request.headers(request), !same_origin(old_url, next_url), rewrite)
-	prepared = request.with_uri(next_url.to_str()).with_headers(headers)
-	if rewrite {
-		prepared.with_method(GET).with_body([])
-	} else {
-		prepared
-	}
-}
-
-## Recompute framing and authority. Connection-nominated fields are hop-local.
-sanitize_headers : List(Header.Header), Bool, Bool -> List(Header.Header)
-sanitize_headers = |headers, cross_origin, drop_body| {
-	connection_values = headers.keep_if(|header| header.name.with_ascii_lowercased() == "connection").map(|header| header.value)
-	connection_names = Str.join_with(connection_values, ",").split_on(",").map(|name| name.trim().with_ascii_lowercased())
-	headers.keep_if(
-		|header| {
-			name = header.name.with_ascii_lowercased()
-			hop = name == "host" or name == "content-length" or name == "connection" or name == "keep-alive" or name == "proxy-connection" or name == "te" or name == "trailer" or name == "transfer-encoding" or name == "upgrade" or connection_names.contains(name)
-			secret = cross_origin and (name == "authorization" or name == "cookie" or name == "proxy-authorization")
-			body = drop_body and (name.starts_with("content-") or name == "digest" or name == "expect")
-			!hop and !secret and !body
-		},
-	)
 }
 
 expect Http.SendOptions.{}.max_redirects == 0
 expect Http.StreamingOptions.{}.max_redirects == 0
 expect Http.SendOptions.{}.tls.trust == Default
 expect Http.StreamingOptions.{ tls: { trust: DangerAcceptInvalidCerts } }.tls.trust == DangerAcceptInvalidCerts
-expect redirect_url("https://example.com/a/b", "../c#part") == Url.parse("https://example.com/c")
-expect redirect_url("https://example.com/a", "//other.example/b") == Url.parse("https://other.example/b")
-expect same_origin("https://EXAMPLE.com:443/a", "https://example.com/b")
-expect !same_origin("http://example.com/", "https://example.com/")
-
-expect {
-	request = Request.from_method(POST).with_body([1, 2]).with_headers([
-		{ name: "Authorization", value: "secret" },
-		{ name: "Cookie", value: "secret" },
-		{ name: "Content-Type", value: "application/json" },
-		{ name: "Connection", value: "X-Private" },
-		{ name: "X-Private", value: "hop" },
-		{ name: "X-Public", value: "kept" },
-	])
-	next = redirected_request(request, "https://a.example/", "https://b.example/", 302)
-	Request.method(next) == GET and Request.body(next) == [] and Request.headers(next) == [{ name: "X-Public", value: "kept" }]
-}
 
 ## Apply request defaults once, before redirect rewriting can remove body headers.
 request_with_defaults : Request -> Request

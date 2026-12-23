@@ -2,21 +2,22 @@ import Duration
 import Host
 import InternalWait
 
-## Wait for whichever of several things happens first: data on a connection, a
-## client at a listener, or a time.
+## Wait for whichever of several things happens first: the response to a request
+## in flight, data on a connection, a client at a listener, or a time.
 ##
-## Sources come from the `when_ready` methods of [Tcp.Connection],
-## [Tcp.Listener], [UnixSocket.Connection] and [UnixSocket.Listener], and from
+## Sources come from the `when_ready` methods of [Http.Pending],
+## [Http.StreamingResponse], [Tcp.Connection], [Tcp.Listener],
+## [UnixSocket.Connection] and [UnixSocket.Listener], and from
 ## [`after!`](#Wait.after!) and [now]. Each carries a value of your choice,
 ## usually a tag, that says what happened.
 ##
 ## ```roc
 ## match Wait.first!([
-##     news.when_ready(Line, News),
+##     report.when_ready(Report),
 ##     chat.when_ready(Line, Chat),
 ##     Wait.after!(Duration.seconds(30), Quiet),
 ## ])? {
-##     News => Stdout.line!("news: ${news.read_line!()?}")?
+##     Report => Stdout.line!("status: ${report.response!()?.status().to_str()}")?
 ##     Chat => Stdout.line!("chat: ${chat.read_line!()?}")?
 ##     Quiet => Stdout.line!("nothing for 30 seconds")?
 ## }
@@ -27,7 +28,7 @@ Wait :: [].{
 	## [`first!`](#Wait.first!) returns when it does.
 	##
 	## A source is a value: it can be kept, put in several lists and waited for
-	## again. It keeps the connection or listener behind it alive.
+	## again. It keeps the request, connection or listener behind it alive.
 	## `source.map(f)` changes the value it carries.
 	Source(a) : InternalWait.Source(a)
 
@@ -35,8 +36,9 @@ Wait :: [].{
 	##
 	## Ready means that the matching call does not wait: it returns data, the
 	## end of input or an error. Nothing is consumed and no error is lost, so a
-	## source stays ready until that call is made. A connection whose peer has
-	## closed stays ready for good: leave it out of the next wait.
+	## source stays ready until that call is made. A finished request, and a
+	## connection whose peer has closed, stay ready for good: leave them out of the
+	## next wait.
 	##
 	## If several sources are ready one is picked at random, so a busy source
 	## cannot starve the others.

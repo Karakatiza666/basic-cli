@@ -1,13 +1,14 @@
 //! `Wait.first!`: wait until one of several sources is ready.
 //!
 //! One future on the Roc thread polls every source. The network runtime wakes
-//! it for sockets and for time (see `runtime`).
+//! it for requests, sockets and time (see `runtime`).
 //!
 //! # Adding a kind of source
 //!
 //! Add its tag to `Host.WaitFor` and an arm to `poll_source` that polls the
 //! resource with the given `Context`. If it also becomes ready at some moment
 //! without a wake of its own, add that moment to `due`.
+use crate::http::{Exchange, StreamingBody};
 use crate::resources::resource_ref;
 use crate::roc_host;
 use crate::roc_platform_abi::*;
@@ -19,8 +20,8 @@ use std::pin::pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-type Source = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead;
-type SourceTag = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag;
+type Source = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead;
+type SourceTag = AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag;
 
 /// When a source becomes ready by time alone. `None` is never.
 fn due(source: &Source) -> Option<Instant> {
@@ -28,6 +29,10 @@ fn due(source: &Source) -> Option<Instant> {
         // A time the clock cannot represent never comes.
         SourceTag::At => crate::monotonic_origin()
             .checked_add(Duration::from_nanos(unsafe { *source.payload.at })),
+        // The request deadline ends a body also when nothing arrives.
+        SourceTag::HttpBody => {
+            unsafe { resource_ref::<StreamingBody>(*source.payload.http_body) }.deadline()
+        }
         _ => None,
     }
 }
@@ -42,6 +47,12 @@ fn poll_source(source: &Source, cx: &mut Context<'_>) -> Poll<()> {
         match source.tag {
             SourceTag::Always => Poll::Ready(()),
             SourceTag::At => Poll::Pending,
+            SourceTag::HttpPending => {
+                resource_ref::<Exchange>(*source.payload.http_pending).poll_ready(cx)
+            }
+            SourceTag::HttpBody => {
+                resource_ref::<StreamingBody>(*source.payload.http_body).poll_ready(cx)
+            }
             SourceTag::TcpAccept => {
                 resource_ref::<crate::listener::Listener>(*source.payload.tcp_accept).poll_ready(cx)
             }
@@ -76,6 +87,23 @@ fn goal(goal: &BytesOrExactlyOrUntil) -> Goal {
     }
 }
 
+/// Queued requests are sent as others finish, which the app may itself be
+/// holding up, with responses it has not read. So if every request of this wait
+/// is queued, send the first now, as `response!` does.
+fn skip_queue(sources: &[Source]) {
+    // SAFETY: as in `poll_source`.
+    let request =
+        |source: &Source| unsafe { resource_ref::<Exchange>(*source.payload.http_pending) };
+    let mut requests = sources
+        .iter()
+        .filter(|source| source.tag == SourceTag::HttpPending);
+    if let Some(first) = requests.clone().next() {
+        if requests.all(|source| request(source).is_queued()) {
+            request(first).skip_queue();
+        }
+    }
+}
+
 /// Wait until a source is ready, and return the index of one that is. Every
 /// source is polled each time, and the choice among the ready ones is random:
 /// list order would let a busy source starve those after it.
@@ -100,6 +128,7 @@ async fn first(sources: &[Source]) -> usize {
         if !ready.is_empty() {
             return Poll::Ready(ready[random_index(ready.len())]);
         }
+        skip_queue(sources);
         // Once it fires, the next turn finds the source that is due.
         std::task::ready!(timer.as_mut().poll(cx));
     }))
@@ -133,7 +162,7 @@ pub extern "C" fn hosted_wait_any(sources: RocList<Source>) -> HostWaitAnyResult
     let result = wait_any(sources.as_slice());
     // Only now, outside `block_on`: the list may hold the last references.
     unsafe {
-        decref_list_of_always_or_at_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(
+        decref_list_of_always_or_at_or_http_body_or_http_pending_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(
             sources,
             roc_host(),
         )
@@ -155,6 +184,44 @@ pub extern "C" fn hosted_wait_any(sources: RocList<Source>) -> HostWaitAnyResult
 }
 
 #[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    type Payload =
+        AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
+
+    /// The index of the source that ends a wait for these requests, or then
+    /// these bodies, or then `after`.
+    pub(crate) fn first_of(requests: &[*mut u64], bodies: &[*mut u64], after: Duration) -> usize {
+        let mut sources = Vec::new();
+        for &request in requests {
+            sources.push(Source {
+                payload: Payload {
+                    http_pending: ManuallyDrop::new(request),
+                },
+                tag: SourceTag::HttpPending,
+            });
+        }
+        for &body in bodies {
+            sources.push(Source {
+                payload: Payload {
+                    http_body: ManuallyDrop::new(body),
+                },
+                tag: SourceTag::HttpBody,
+            });
+        }
+        let time = crate::monotonic_origin().elapsed() + after;
+        sources.push(Source {
+            payload: Payload {
+                at: ManuallyDrop::new(time.as_nanos() as u64),
+            },
+            tag: SourceTag::At,
+        });
+        wait_any(&sources).unwrap()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::listener::testing::listen_on_loopback;
@@ -164,8 +231,10 @@ mod tests {
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
 
-    type Payload = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
-    type TcpReadPayload = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload;
+    type Payload =
+        AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
+    type TcpReadPayload =
+        AlwaysOrAtOrHttpBodyOrHttpPendingOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload;
 
     const ALWAYS: Source = Source {
         payload: Payload { always: [] },
