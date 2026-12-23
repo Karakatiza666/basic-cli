@@ -296,6 +296,10 @@ impl Task {
         }
     }
 
+    pub(crate) fn is_canceled(&self) -> bool {
+        self.token.is_marked()
+    }
+
     fn end(&self, state: State) {
         lock(&self.outcome).state = state;
         self.ended.wake();

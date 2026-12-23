@@ -38,6 +38,12 @@ impl Connection {
         crate::socket::BufferedSocket::new(stream.into()).map(Self)
     }
 
+    /// A connection that spoke another protocol so far. The first reads return
+    /// `early`, which has been received already.
+    pub(crate) fn upgraded(stream: TcpStream, early: Vec<u8>) -> io::Result<Self> {
+        crate::socket::BufferedSocket::with_received(stream.into(), early).map(Self)
+    }
+
     /// A TLS client connection to `name` over `stream`, its handshake finished within `deadline`.
     pub(crate) fn new_tls(
         stream: TcpStream,
