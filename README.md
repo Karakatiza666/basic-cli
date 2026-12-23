@@ -11,7 +11,7 @@ A Roc [platform](https://github.com/roc-lang/roc/wiki/Roc-concepts-explained#pla
 
 ## Supported targets
 
-CI builds and runs the platform on these targets:
+Full CI builds and runs the platform on these targets:
 
 | Roc target | Operating system | Architecture |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ CI builds and runs the platform on these targets:
 | `arm64musl` | Linux (musl) | ARM64 |
 | `x64win` | Windows | x86-64 |
 
-Release bundles ship prebuilt hosts only for these common targets to keep archive size down. If you need another target, you can build the platform host from source (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Releases of this fork after `0.30.0-net.1` ship prebuilt hosts only for Linux and Windows. For macOS or another target, you can build the platform host from source (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Examples
 

@@ -37,6 +37,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "scripts" / "test_spec.json"
 STAGES = ("fmt", "check", "test", "build", "run")
 APP_DIRS = (ROOT / "examples", ROOT / "tests", ROOT / "tests" / "resource-lifetimes")
+# --smoke builds these for every target, so they should pull in the host's C and
+# assembly dependencies (SQLite and ring), and need no Rust helper server.
+SMOKE_APPS = ("examples/hello-world.roc", "examples/sqlite-basic.roc", "examples/tcp-tls.roc")
 DEFAULT_ARTIFACT_DIR = ROOT / "dist" / "example-binaries"
 ROC = os.environ.get("ROC", "roc")
 # A case with "live_handles": N sets this, making the host report at exit how
@@ -763,7 +766,7 @@ def run_artifact_cases(target: str, artifact_dir: Path, *, valgrind: bool) -> No
 
 def run_suite(
     bundle_url: str, operations: set[str], target: str, artifact_dir: Path, *,
-    valgrind: bool,
+    valgrind: bool, only: tuple[str, ...] | None = None,
 ) -> None:
     defaults, apps = load_spec()
     sources = [ROOT / str(app["path"]) for app in apps]
@@ -771,6 +774,8 @@ def run_suite(
     original_sources_sha256 = sources_hash(
         [str(path.relative_to(ROOT).as_posix()) for path in sources], backups
     )
+    if only is not None:
+        apps = [app for app in apps if app["path"] in only]
     try:
         update_apps(list(APP_DIRS), bundle_url)
         if "run" in operations and any(
@@ -804,6 +809,18 @@ def run_suite(
         cleanup_test_files()
 
 
+def run_smoke(bundle_url: str, omitted: list[str]) -> None:
+    """Link a few apps for every target in the bundle, and run the native ones."""
+    native = detect_native_target()
+    with tempfile.TemporaryDirectory() as directory:
+        for target in declared_targets():
+            if target in omitted:
+                continue
+            operations = {"build", "run"} if target == native else {"build"}
+            run_suite(bundle_url, operations, target, Path(directory), valgrind=False, only=SMOKE_APPS)
+    print("\n=== Smoke check passed! ===")
+
+
 def cleanup_test_files() -> None:
     for directory in APP_DIRS:
         for pattern in ("*.e2e.db", "*.bak"):
@@ -826,9 +843,24 @@ def main() -> None:
         "--valgrind", action="store_true",
         help="run native example cases under Valgrind and fail on memory errors or leaks",
     )
+    parser.add_argument(
+        "--smoke", action="store_true",
+        help="only link a few apps from a complete bundle for every target, and run the native ones",
+    )
+    parser.add_argument(
+        "--omit-targets", default="", metavar="TARGET,...",
+        help="with --smoke: targets that were left out of the bundle",
+    )
     args = parser.parse_args()
+    if args.omit_targets and not args.smoke:
+        parser.error("--omit-targets requires --smoke")
     if args.bundle_path and args.bundle_url:
         parser.error("--bundle-path and --bundle-url are mutually exclusive")
+    if args.smoke:
+        if not args.bundle_path:
+            parser.error("--smoke requires --bundle-path")
+        if args.operation != "all" or args.target or args.valgrind:
+            parser.error("--smoke cannot be combined with --operation, --target, or --valgrind")
     target = args.target or detect_native_target()
     artifact_dir = args.artifact_dir.resolve()
     if args.valgrind and shutil.which("valgrind") is None:
@@ -874,6 +906,9 @@ def main() -> None:
                 raise SystemExit(f"Bundle does not exist: {bundle}")
             with BundleServer(bundle) as bundle_url:
                 print(f"Bundle: {bundle_url}")
+                if args.smoke:
+                    run_smoke(bundle_url, args.omit_targets.split(","))
+                    return
                 run_suite(bundle_url, operations, target, artifact_dir, valgrind=args.valgrind)
     finally:
         if generated_bundle is not None:

@@ -56,9 +56,15 @@ CI pins a specific nightly so the compiler and committed host ABI glue stay in s
 
 ## Verification
 
+To keep releases fast, CI in this fork runs only the `validate sources` job, on Linux: it builds the host, runs its unit tests, and formats, checks and tests the Roc apps without running them. **Run the full suite locally before a release**: the Rust host checks and `./scripts/test.py` below. For the other systems, dispatch the full CI, which is where the checks that this guide calls full CI run:
+
+```sh
+gh workflow run ci.yml --ref <branch> -f full=true
+```
+
 ### Rust host checks
 
-CI formats, lints, and unit-tests the Rust host on Linux, macOS, and Windows. Run these before pushing host changes:
+Full CI formats, lints, and unit-tests the Rust host on Linux, macOS, and Windows. Run these before pushing host changes:
 
 ```sh
 cargo fmt --all -- --check
@@ -89,7 +95,7 @@ The default command builds and bundles the native host, serves that bundle over 
 
 The runner uses the compiler cache by default on Unix, except `roc check` on `platform/main.roc` (which always runs with `--no-cache` to catch dependency warnings and compile-time literal issues) and all Windows runs (which pass `--no-cache`). `scripts/test.py` also keeps a targeted `--no-cache` fallback for `x64musl` and `x64mac` builds when running `nightly-2026-10-12-2664a27`, where a cache warmed by `roc check` and `roc test` caused the command stress helper to SIGSEGV ([reproduction](https://github.com/roc-lang/basic-cli/actions/runs/39512913704)).
 
-CI splits source validation, cross-target compilation, and native execution across all five targets declared in `platform/main.roc` (`x64mac`, `arm64mac`, `x64win`, `x64musl`, `arm64musl`), then executes each target's binaries on a matching native runner (including arm64 Linux for `arm64musl`). You can run each stage independently:
+Full CI splits source validation, cross-target compilation, and native execution across all five targets declared in `platform/main.roc` (`x64mac`, `arm64mac`, `x64win`, `x64musl`, `arm64musl`), then executes each target's binaries on a matching native runner (including arm64 Linux for `arm64musl`). You can run each stage independently:
 
 ```sh
 ./scripts/test.py --operation validate
@@ -103,7 +109,7 @@ On Linux, pass `--valgrind` with Valgrind 3.28 or newer to run native artifacts 
 ./scripts/test.py --operation run --target x64musl --artifact-dir dist/example-binaries --valgrind
 ```
 
-CI also runs focused checks for OS witness boundaries (`python3 scripts/test_system_api.py`), musl allocator syscall churn on Linux (`python3 scripts/test_musl_allocator.py`, requiring `strace`), and real systemd stop cleanup on Linux musl targets (`sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/<target>/signal-cleanup`).
+CI also checks OS witness boundaries (`python3 scripts/test_system_api.py`). Full CI adds focused checks for musl allocator syscall churn on Linux (`python3 scripts/test_musl_allocator.py`, requiring `strace`), and real systemd stop cleanup on Linux musl targets (`sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/<target>/signal-cleanup`).
 
 ### Resource lifetime checks
 
@@ -120,7 +126,7 @@ The report covers normal returns, errors, and exit codes (it is skipped on crash
 
 These counters are the only check that catches a leaked handle. Handle boxes live in the host's typed address ranges instead of the general heap (see `src/resources.rs`), so Valgrind cannot see them, and the native value behind a leaked handle stays reachable from its slot instead of showing up as lost.
 
-On statically linked musl binaries, the static allocator is also invisible to Valgrind's heap accounting, so zero reported allocations alone does not prove cleanup. On x86-64 glibc Linux, run the same diagnostic CI uses:
+On statically linked musl binaries, the static allocator is also invisible to Valgrind's heap accounting, so zero reported allocations alone does not prove cleanup. On x86-64 glibc Linux, run the same diagnostic full CI uses:
 
 ```sh
 ROC=/path/to/pinned/roc python3 scripts/test_resource_lifetimes.py
@@ -137,7 +143,7 @@ Example cases test expected outputs you write by hand. The correctness oracles t
 
 On Unix, both fixtures catch `SIGUSR1` and report their PID so the oracles can interrupt waiting calls and verify that reads consume nothing and events stay pending until acknowledged.
 
-Failures print a seed and replayable JSON trace or scenario (the stream oracle shrinks failing traces first). CI runs fixed campaigns via the `stream-oracle` and `http-oracle` helpers in `scripts/test_spec.json` on every target and under Valgrind. To run longer campaigns or replay a failure locally:
+Failures print a seed and replayable JSON trace or scenario (the stream oracle shrinks failing traces first). Full CI runs fixed campaigns via the `stream-oracle` and `http-oracle` helpers in `scripts/test_spec.json` on every target and under Valgrind. To run longer campaigns or replay a failure locally:
 
 ```sh
 roc build tests/stream-oracle.roc --output=target/stream-oracle
@@ -163,7 +169,7 @@ The `Linker inputs` workflow builds native runtime archives independently of the
 
 To update runtime inputs: edit the producer recipe (`native/linker-inputs/recipe.json`), run its native matrix, and dispatch `Linker inputs` on the default branch. Download the published `linker-inputs.lock.json`, run `python3 scripts/pin_linker_inputs.py /path/to/linker-inputs.lock.json`, regenerate third-party notices, and commit the updated lock and metadata files. Keep generated target objects and libraries out of Git.
 
-The pinned Roc nightly emits static PIE executables on Linux. The `Static runtime validation` workflow checks randomized loading, development-backend callbacks, and native execution against the pinned runtime release. Linux Rust and C host code compiles as PIC, and the producer validates startup with stored function pointers, thread-local data, and threads on both Linux architectures.
+The pinned Roc nightly emits static PIE executables on Linux. The `Static runtime validation` workflow, which this fork only runs when dispatched, checks randomized loading, development-backend callbacks, and native execution against the pinned runtime release. Linux Rust and C host code compiles as PIC, and the producer validates startup with stored function pointers, thread-local data, and threads on both Linux architectures.
 
 ### Windows host inputs
 
@@ -201,7 +207,9 @@ Run the release-tooling regression tests with:
 python3 -m unittest scripts/test_check_release_version.py scripts/test_check_release_branch.py scripts/test_check_version_bump.py scripts/test_update_nix_release.py scripts/test_check_roc_nightly.py scripts/test_windows_runtime.py scripts/test_third_party_notices.py scripts/test_linker_inputs.py
 ```
 
-Stable releases must be dispatched from the default branch. To publish a branch candidate, dispatch the `Release` workflow on that branch with an `X.Y.Z-rcN` version (or `X.Y.Z-net.N` for a release of this fork). Branch candidates run the same build and bundle tests, publish a GitHub prerelease with `docs.tar.gz`, and skip default-branch follow-up PRs and GitHub Pages publication. Commit the matching Cargo version on the candidate branch before dispatching so the release tag points to versioned sources.
+Stable releases must be dispatched from the default branch. To publish a branch candidate, dispatch the `Release` workflow on that branch with an `X.Y.Z-rcN` version (or `X.Y.Z-net.N` for a release of this fork). Branch candidates run the same build and bundle check, publish a GitHub prerelease with `docs.tar.gz`, and skip default-branch follow-up PRs and GitHub Pages publication. Commit the matching Cargo version on the candidate branch before dispatching so the release tag points to versioned sources.
+
+The `Release` workflow tests the bundle only with `./scripts/test.py --smoke --bundle-path <bundle>` on Linux, which links a few apps for every target in the bundle and runs the Linux x64 ones. The upstream steps that ran the full suite are commented out in `release.yml`. Releases of this fork leave out macOS, so apps that use a release URL cannot be built for it: on a Mac, build the platform from source. `release.yml` says how to include it again.
 
 The `Release` workflow runs `scripts/check_version_bump.py` with a 120-second timeout on `roc bump` and saves its output in `.release/bump-output.txt`. It currently runs with `--mode warn` so comparison errors and timeouts warn without blocking publication. That mode was originally kept because `roc bump` cannot extract a public API mentioning an unexposed type, and `0.25.0`'s `Sqlite` row decoders took the unexposed `Host.SqliteStmt`; switch to `--mode require` once verified against post-0.25 predecessors.
 
