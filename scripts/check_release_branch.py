@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep stable publications on the default branch; allow branch RCs."""
+"""Keep stable publications on the default branch; allow branch RCs and fork releases."""
 import argparse
 import re
 
@@ -7,8 +7,8 @@ import re
 def check_release_branch(version: str, ref_type: str, ref_name: str, default_branch: str) -> None:
     if ref_type != "branch":
         raise ValueError("Releases must be dispatched from a branch")
-    if ref_name != default_branch and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-rc[1-9][0-9]*", version):
-        raise ValueError("Only X.Y.Z-rcN release candidates may be published from a non-default branch")
+    if ref_name != default_branch and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-(rc|net\.)[1-9][0-9]*", version):
+        raise ValueError("Only X.Y.Z-rcN and X.Y.Z-net.N may be published from a non-default branch")
 
 
 def main() -> None:
