@@ -16,8 +16,6 @@ use tokio::runtime::Handle;
 
 /// The runtime's handle. The first call starts the background thread, so a
 /// program that never uses the network does not have one.
-// Remove this allowance with the first caller.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn handle() -> &'static Handle {
     static HANDLE: OnceLock<Handle> = OnceLock::new();
     HANDLE.get_or_init(|| {

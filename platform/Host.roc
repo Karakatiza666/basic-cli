@@ -194,4 +194,11 @@ Host :: [].{
 	# and the handshake. `TlsErr` is a failed handshake, `BadPem` unusable trust
 	# roots, found before any network activity.
 	tcp_connect_tls! : Str, U16, U64, Tls.Trust => Try(Resource.TcpConnection, [TcpErr(IOErr), TlsErr(Tls.Err), BadPem(Str)])
+
+	# Wait until one of the sources is ready, and return its index. `At` is a
+	# reading of `monotonic_now!`. A `ReadGoal` names the read that must not
+	# wait: `Bytes` is `read_up_to`, and `Until` is `read_until` or `read_line`.
+	ReadGoal : [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]
+	WaitFor : [Always, At(U64), TcpAccept(Resource.TcpListener), TcpRead(Resource.TcpConnection, ReadGoal), UnixAccept(Resource.UnixSocketListener), UnixRead(Resource.UnixSocketConnection, ReadGoal)]
+	wait_any! : List(WaitFor) => Try(U64, [Interrupted, NoSources])
 }

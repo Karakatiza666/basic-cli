@@ -1,10 +1,16 @@
 //! Deadline-aware listeners using a host-thread reactor.
+use crate::socket::ListeningSocket;
 use crate::tcp::Deadline;
 use crate::{resources, roc_host, roc_platform_abi::*};
-use std::{io, mem::ManuallyDrop, net::TcpStream};
+use std::{
+    io,
+    mem::ManuallyDrop,
+    net::TcpStream,
+    task::{Context, Poll},
+};
 
 pub(crate) struct Listener {
-    socket: Option<socket2::Socket>,
+    socket: Option<ListeningSocket>,
 }
 
 /// Why a listener operation produced no value.
@@ -39,10 +45,8 @@ fn listen(host: String, port: u16, timeout_nanos: u64) -> io::Result<Listener> {
             #[cfg(windows)]
             exclusive_address(&socket)?;
             socket.bind(&address.into())?;
-            socket.listen(128)?;
-            socket.set_nonblocking(true)?;
             Ok(Listener {
-                socket: Some(socket),
+                socket: Some(ListeningSocket::new(socket)?),
             })
         })();
         match result {
@@ -77,26 +81,27 @@ fn exclusive_address(socket: &socket2::Socket) -> io::Result<()> {
 }
 
 impl Listener {
-    fn socket(&self) -> Result<&socket2::Socket, ListenerError> {
-        self.socket.as_ref().ok_or(ListenerError::Closed)
+    fn socket(&mut self) -> Result<&mut ListeningSocket, ListenerError> {
+        self.socket.as_mut().ok_or(ListenerError::Closed)
     }
 
     /// Wait for a connection: for `Some(nanos)`, or indefinitely for `None`.
     /// The wait bounds this call only; the accepted socket has no timeout of
     /// its own until a read or write sets one.
-    fn accept(&self, wait_nanos: Option<u64>) -> Result<TcpStream, ListenerError> {
+    fn accept(&mut self, wait_nanos: Option<u64>) -> Result<TcpStream, ListenerError> {
         let socket = self.socket()?;
-        let deadline = Deadline::for_wait(wait_nanos)?;
-        loop {
-            deadline.remaining()?;
-            match socket.accept() {
-                Ok((stream, _)) => return Ok(stream.into()),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    crate::socket::wait_ready(socket, false, deadline)?
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error.into()),
-            }
+        Ok(socket.accept(Deadline::for_wait(wait_nanos)?)?.into())
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.socket.take();
+    }
+
+    /// Ready when `accept` would not wait, which includes a closed listener.
+    pub(crate) fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        match &mut self.socket {
+            Some(socket) => socket.poll_ready(cx),
+            None => Poll::Ready(()),
         }
     }
 }
@@ -208,11 +213,22 @@ pub extern "C" fn hosted_tcp_accept(
 pub extern "C" fn hosted_tcp_listener_close(handle: *mut u64) -> HostTcpListenerCloseResult {
     let host = roc_host();
     let listener = unsafe { resources::resource_ref::<Listener>(handle) };
-    listener.socket.take();
+    listener.close();
     resources::release(handle, host);
     HostTcpListenerCloseResult {
         tag: HostTcpListenerCloseResultTag::Ok,
         payload: HostTcpListenerCloseResultPayload { ok: [] },
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    pub(crate) fn listen_on_loopback() -> (Listener, std::net::SocketAddr) {
+        let mut listener = listen("127.0.0.1".into(), 0, 10_000_000_000).unwrap();
+        let address = listener.socket().unwrap().local_addr().unwrap();
+        (listener, address.as_socket().unwrap())
     }
 }
 
@@ -254,7 +270,7 @@ mod tests {
         assert_eq!(server.read_timeout().unwrap(), None);
         assert_eq!(second_server.write_timeout().unwrap(), None);
         drop((client, server, second_client, second_server));
-        listener.socket.take();
+        listener.close();
         assert!(matches!(
             listener.accept(Some(LONG)),
             Err(ListenerError::Closed)
@@ -268,7 +284,7 @@ mod tests {
     fn can_listen_again_while_previous_connection_is_in_time_wait() {
         use std::{io::Read, net::Shutdown};
 
-        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
         let address = listener
             .socket()
             .unwrap()
@@ -297,7 +313,7 @@ mod tests {
 
     #[test]
     fn accept_without_a_timeout_waits_for_a_client() {
-        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
         let address = listener
             .socket()
             .unwrap()
@@ -322,7 +338,7 @@ mod tests {
             listen("127.0.0.1".into(), 0, 0).err().unwrap().kind(),
             io::ErrorKind::TimedOut
         );
-        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
         let port = listener
             .socket()
             .unwrap()
@@ -349,7 +365,7 @@ mod tests {
     #[test]
     fn final_arc_release_releases_port() {
         let host = resources::make_host();
-        let listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
+        let mut listener = listen("127.0.0.1".into(), 0, LONG).unwrap();
         let address = listener
             .socket()
             .unwrap()

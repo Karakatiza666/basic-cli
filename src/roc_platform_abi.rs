@@ -1552,6 +1552,33 @@ const _: () = assert!(core::mem::size_of::<SystemUnix>() == 1, "SystemUnix size 
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::align_of::<SystemUnix>() == 1, "SystemUnix alignment mismatch");
 
+/// Element type for __AnonStruct_fbfd794cf1e73391
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructFbfd794cf1e73391 {
+    pub limit: u64,
+    pub delimiter: u8,
+}
+
+/// Element type for __AnonStruct_fbfd794cf1e73391
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AnonStructFbfd794cf1e73391 {
+    pub limit: u64,
+    pub delimiter: u8,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AnonStructFbfd794cf1e73391>() == 16, "AnonStructFbfd794cf1e73391 size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AnonStructFbfd794cf1e73391>() == 8, "AnonStructFbfd794cf1e73391 alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AnonStructFbfd794cf1e73391>() == 16, "AnonStructFbfd794cf1e73391 size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AnonStructFbfd794cf1e73391>() == 8, "AnonStructFbfd794cf1e73391 alignment mismatch");
+
 /// Element type for System.Target
 #[cfg(target_pointer_width = "32")]
 #[repr(C)]
@@ -14451,6 +14478,576 @@ const _: () = assert!(core::mem::align_of::<BadPemOrTcpErrOrTlsErr>() == 4, "Bad
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::offset_of!(BadPemOrTcpErrOrTlsErr, tag) == 28, "BadPemOrTcpErrOrTlsErr tag offset mismatch");
 
+/// Tag discriminant for Try.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostWaitAnyResultTag {
+    Err = 0,
+    Ok = 1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union HostWaitAnyResultPayload {
+    pub err: core::mem::ManuallyDrop<InterruptedOrNoSources>,
+    pub ok: core::mem::ManuallyDrop<u64>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyResultPayloadAlignment;
+
+/// Tag union: Try
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyResult {
+    pub _payload_alignment: [HostWaitAnyResultPayloadAlignment; 0],
+    pub payload: [u8; 8],
+    pub tag: HostWaitAnyResultTag,
+}
+
+/// Tag union: Try
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyResult {
+    pub payload: HostWaitAnyResultPayload,
+    pub tag: HostWaitAnyResultTag,
+}
+
+impl HostWaitAnyResult {
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &InterruptedOrNoSources {
+        unsafe { &*(self.payload.as_ptr() as *const InterruptedOrNoSources) }
+    }
+
+    /// Borrow the `Err` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_err_unchecked(&self) -> &InterruptedOrNoSources {
+        unsafe { &*(&self.payload.err as *const core::mem::ManuallyDrop<InterruptedOrNoSources> as *const InterruptedOrNoSources) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> InterruptedOrNoSources {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const InterruptedOrNoSources) }
+    }
+
+    /// Move the `Err` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Err`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_err_unchecked(&mut self) -> InterruptedOrNoSources {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.err) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `Ok` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_ok_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.ok as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `Ok` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `HostWaitAnyResultTag::Ok`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_ok_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.ok) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<HostWaitAnyResult>() == 16, "HostWaitAnyResult size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<HostWaitAnyResult>() == 8, "HostWaitAnyResult alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(HostWaitAnyResult, tag) == 8, "HostWaitAnyResult tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<HostWaitAnyResult>() == 16, "HostWaitAnyResult size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<HostWaitAnyResult>() == 8, "HostWaitAnyResult alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(HostWaitAnyResult, tag) == 8, "HostWaitAnyResult tag offset mismatch");
+
+/// Tag union: InterruptedOrNoSources
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterruptedOrNoSources {
+    Interrupted = 0,
+    NoSources = 1,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<InterruptedOrNoSources>() == 1, "InterruptedOrNoSources alignment mismatch");
+
+/// Payload struct for TcpRead variant.
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+/// Payload struct for TcpRead variant.
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 32, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 8, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 32, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>() == 8, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload alignment mismatch");
+
+/// Payload struct for UnixRead variant.
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+/// Payload struct for UnixRead variant.
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+    pub _1: BytesOrExactlyOrUntil,
+    pub _0: *mut u64,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 32, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 8, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 32, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>() == 8, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload alignment mismatch");
+
+/// Tag discriminant for AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag {
+    Always = 0,
+    At = 1,
+    TcpAccept = 2,
+    TcpRead = 3,
+    UnixAccept = 4,
+    UnixRead = 5,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload {
+    pub always: [u8; 0],
+    pub at: core::mem::ManuallyDrop<u64>,
+    pub tcp_accept: core::mem::ManuallyDrop<*mut u64>,
+    pub tcp_read: core::mem::ManuallyDrop<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload>,
+    pub unix_accept: core::mem::ManuallyDrop<*mut u64>,
+    pub unix_read: core::mem::ManuallyDrop<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayloadAlignment;
+
+/// Tag union: AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    pub _payload_alignment: [AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayloadAlignment; 0],
+    pub payload: [u8; 32],
+    pub tag: AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag,
+}
+
+/// Tag union: AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    pub payload: AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload,
+    pub tag: AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag,
+}
+
+impl AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    /// Borrow the `At` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_at_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `At` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_at_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.at as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `At` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_at_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `At` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_at_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.at) }
+    }
+
+    /// Borrow the `TcpAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_tcp_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Borrow the `TcpAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_tcp_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.tcp_accept as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
+    }
+
+    /// Move the `TcpAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_tcp_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Move the `TcpAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_tcp_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.tcp_accept) }
+    }
+
+    /// Borrow the `TcpRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_tcp_read_unchecked(&self) -> &AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { &*(self.payload.as_ptr() as *const AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload) }
+    }
+
+    /// Borrow the `TcpRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_tcp_read_unchecked(&self) -> &AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { &*(&self.payload.tcp_read as *const core::mem::ManuallyDrop<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload> as *const AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload) }
+    }
+
+    /// Move the `TcpRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_tcp_read_unchecked(&mut self) -> AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload) }
+    }
+
+    /// Move the `TcpRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_tcp_read_unchecked(&mut self) -> AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadPayload {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.tcp_read) }
+    }
+
+    /// Borrow the `UnixAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_unix_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Borrow the `UnixAccept` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_unix_accept_unchecked(&self) -> &*mut u64 {
+        unsafe { &*(&self.payload.unix_accept as *const core::mem::ManuallyDrop<*mut u64> as *const *mut u64) }
+    }
+
+    /// Move the `UnixAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_unix_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const *mut u64) }
+    }
+
+    /// Move the `UnixAccept` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_unix_accept_unchecked(&mut self) -> *mut u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.unix_accept) }
+    }
+
+    /// Borrow the `UnixRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_unix_read_unchecked(&self) -> &AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { &*(self.payload.as_ptr() as *const AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload) }
+    }
+
+    /// Borrow the `UnixRead` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_unix_read_unchecked(&self) -> &AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { &*(&self.payload.unix_read as *const core::mem::ManuallyDrop<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload> as *const AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload) }
+    }
+
+    /// Move the `UnixRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_unix_read_unchecked(&mut self) -> AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload) }
+    }
+
+    /// Move the `UnixRead` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_unix_read_unchecked(&mut self) -> AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadPayload {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.unix_read) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 40, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 8, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead, tag) == 32, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 40, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>() == 8, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead, tag) == 32, "AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead tag offset mismatch");
+
+/// Tag discriminant for BytesOrExactlyOrUntil.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BytesOrExactlyOrUntilTag {
+    Bytes = 0,
+    Exactly = 1,
+    Until = 2,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union BytesOrExactlyOrUntilPayload {
+    pub bytes: [u8; 0],
+    pub exactly: core::mem::ManuallyDrop<u64>,
+    pub until: core::mem::ManuallyDrop<AnonStructFbfd794cf1e73391>,
+}
+
+#[cfg(target_pointer_width = "32")]
+#[repr(align(8))]
+#[derive(Clone, Copy)]
+pub struct BytesOrExactlyOrUntilPayloadAlignment;
+
+/// Tag union: BytesOrExactlyOrUntil
+#[cfg(target_pointer_width = "32")]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BytesOrExactlyOrUntil {
+    pub _payload_alignment: [BytesOrExactlyOrUntilPayloadAlignment; 0],
+    pub payload: [u8; 16],
+    pub tag: BytesOrExactlyOrUntilTag,
+}
+
+/// Tag union: BytesOrExactlyOrUntil
+#[cfg(not(target_pointer_width = "32"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BytesOrExactlyOrUntil {
+    pub payload: BytesOrExactlyOrUntilPayload,
+    pub tag: BytesOrExactlyOrUntilTag,
+}
+
+impl BytesOrExactlyOrUntil {
+    /// Borrow the `Exactly` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_exactly_unchecked(&self) -> &u64 {
+        unsafe { &*(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Borrow the `Exactly` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_exactly_unchecked(&self) -> &u64 {
+        unsafe { &*(&self.payload.exactly as *const core::mem::ManuallyDrop<u64> as *const u64) }
+    }
+
+    /// Move the `Exactly` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_exactly_unchecked(&mut self) -> u64 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const u64) }
+    }
+
+    /// Move the `Exactly` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Exactly`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_exactly_unchecked(&mut self) -> u64 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.exactly) }
+    }
+
+    /// Borrow the `Until` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until` and the payload must still be initialized.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn borrow_payload_until_unchecked(&self) -> &AnonStructFbfd794cf1e73391 {
+        unsafe { &*(self.payload.as_ptr() as *const AnonStructFbfd794cf1e73391) }
+    }
+
+    /// Borrow the `Until` payload without creating another owner.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until` and the payload must still be initialized.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn borrow_payload_until_unchecked(&self) -> &AnonStructFbfd794cf1e73391 {
+        unsafe { &*(&self.payload.until as *const core::mem::ManuallyDrop<AnonStructFbfd794cf1e73391> as *const AnonStructFbfd794cf1e73391) }
+    }
+
+    /// Move the `Until` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(target_pointer_width = "32")]
+    pub unsafe fn take_payload_until_unchecked(&mut self) -> AnonStructFbfd794cf1e73391 {
+        unsafe { core::ptr::read(self.payload.as_ptr() as *const AnonStructFbfd794cf1e73391) }
+    }
+
+    /// Move the `Until` payload out of one owned tag-union shell.
+    ///
+    /// # Safety
+    /// `self.tag` must be `BytesOrExactlyOrUntilTag::Until`. After this call, `self` is logically uninitialized and must not be read or destroyed.
+    #[cfg(not(target_pointer_width = "32"))]
+    pub unsafe fn take_payload_until_unchecked(&mut self) -> AnonStructFbfd794cf1e73391 {
+        unsafe { core::mem::ManuallyDrop::take(&mut self.payload.until) }
+    }
+
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<BytesOrExactlyOrUntil>() == 24, "BytesOrExactlyOrUntil size mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::align_of::<BytesOrExactlyOrUntil>() == 8, "BytesOrExactlyOrUntil alignment mismatch");
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::offset_of!(BytesOrExactlyOrUntil, tag) == 16, "BytesOrExactlyOrUntil tag offset mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::size_of::<BytesOrExactlyOrUntil>() == 24, "BytesOrExactlyOrUntil size mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::align_of::<BytesOrExactlyOrUntil>() == 8, "BytesOrExactlyOrUntil alignment mismatch");
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(core::mem::offset_of!(BytesOrExactlyOrUntil, tag) == 16, "BytesOrExactlyOrUntil tag offset mismatch");
+
 /// Tag union: Arm64OrX64
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15982,6 +16579,15 @@ pub struct HostUnixSocketWriteArgs {
     pub arg2: u64,
 }
 
+/// Arguments for Host.wait_any!
+/// Roc signature: List([Always, At(U64), TcpAccept(Resource.Handle([TcpListenerKind])), TcpRead(Resource.Handle([TcpConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]), UnixAccept(Resource.Handle([UnixSocketListenerKind])), UnixRead(Resource.Handle([UnixSocketConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })])]) => Try(U64, [Interrupted, NoSources])
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWaitAnyArgs {
+    pub arg0: RocList<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>,
+}
+
 // Platform Type Aliases
 
 pub type HostChildCloseErr = IOErrOrOutputLimitExceededOrStartFailedOrTimedOut;
@@ -16436,6 +17042,25 @@ pub type HostUnixSocketReadUpToErrTag = EndOfInputOrUnixSocketErrTag;
 pub type HostUnixSocketWriteResult = HostUnixSocketListenerCloseResult;
 pub type HostUnixSocketWriteResultPayload = HostUnixSocketListenerCloseResultPayload;
 pub type HostUnixSocketWriteResultTag = HostUnixSocketListenerCloseResultTag;
+pub type HostWaitAnyArg0 = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead;
+pub type HostWaitAnyArg0Payload = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadPayload;
+pub type HostWaitAnyArg0Tag = AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag;
+pub type HostWaitAnyArg0TcpRead = BytesOrExactlyOrUntil;
+pub type HostWaitAnyArg0TcpReadPayload = BytesOrExactlyOrUntilPayload;
+pub type HostWaitAnyArg0TcpReadTag = BytesOrExactlyOrUntilTag;
+pub type HostWaitAnyArg0TcpReadUntil = AnonStructFbfd794cf1e73391;
+pub type HostWaitAnyArg0UnixRead = BytesOrExactlyOrUntil;
+pub type HostWaitAnyArg0UnixReadPayload = BytesOrExactlyOrUntilPayload;
+pub type HostWaitAnyArg0UnixReadTag = BytesOrExactlyOrUntilTag;
+pub type HostWaitAnyArg0UnixReadUntil = AnonStructFbfd794cf1e73391;
+pub type AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpRead = BytesOrExactlyOrUntil;
+pub type AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadTag = BytesOrExactlyOrUntilTag;
+pub type AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTcpReadUntil = AnonStructFbfd794cf1e73391;
+pub type AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixRead = BytesOrExactlyOrUntil;
+pub type AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadTag = BytesOrExactlyOrUntilTag;
+pub type AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadUnixReadUntil = AnonStructFbfd794cf1e73391;
+pub type BytesOrExactlyOrUntilUntil = AnonStructFbfd794cf1e73391;
+pub type HostWaitAnyErr = InterruptedOrNoSources;
 pub type MainForHostArg0 = OsStr;
 pub type MainForHostArg0Payload = OsStrPayload;
 pub type MainForHostArg0Tag = OsStrTag;
@@ -22386,6 +23011,227 @@ unsafe impl RocRelease<BadPemOrTcpErrOrTlsErr> for BadPemOrTcpErrOrTlsErrRelease
     }
 }
 
+impl HostWaitAnyResult {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            HostWaitAnyResultTag::Err => {
+                let payload = unsafe { value.take_payload_err_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+            HostWaitAnyResultTag::Ok => {},
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            HostWaitAnyResultTag::Err => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_err_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+            HostWaitAnyResultTag::Ok => {},
+        }
+    }
+}
+
+pub struct HostWaitAnyResultRelease;
+
+unsafe impl RocRelease<HostWaitAnyResult> for HostWaitAnyResultRelease {
+    unsafe fn release(value: HostWaitAnyResult, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl InterruptedOrNoSources {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let _ = self;
+        let _ = roc_host;
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let _ = self;
+        let _ = amount;
+    }
+}
+
+pub struct InterruptedOrNoSourcesRelease;
+
+unsafe impl RocRelease<InterruptedOrNoSources> for InterruptedOrNoSourcesRelease {
+    unsafe fn release(value: InterruptedOrNoSources, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::Always => {},
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At => {},
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept => {
+                let payload = unsafe { value.take_payload_tcp_accept_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead => {
+                let payload = unsafe { value.take_payload_tcp_read_unchecked() };
+                unsafe { decref_box_with(payload._0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+                unsafe { payload._1.decref(roc_host); }
+            },
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept => {
+                let payload = unsafe { value.take_payload_unix_accept_unchecked() };
+                unsafe { decref_box_with(payload as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+            },
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead => {
+                let payload = unsafe { value.take_payload_unix_read_unchecked() };
+                unsafe { decref_box_with(payload._0 as RocBox, core::mem::align_of::<u64>(), false, None, roc_host); }
+                unsafe { payload._1.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::Always => {},
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::At => {},
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpAccept => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_tcp_accept_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::TcpRead => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_tcp_read_unchecked()) };
+                unsafe { incref_box(payload._0 as RocBox, amount); }
+                unsafe { payload._1.incref(amount); }
+            },
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixAccept => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_unix_accept_unchecked()) };
+                unsafe { incref_box(payload as RocBox, amount); }
+            },
+            AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadTag::UnixRead => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_unix_read_unchecked()) };
+                unsafe { incref_box(payload._0 as RocBox, amount); }
+                unsafe { payload._1.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadRelease;
+
+unsafe impl RocRelease<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead> for AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadRelease {
+    unsafe fn release(value: AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl BytesOrExactlyOrUntil {
+    /// Recursively decrement Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted payload.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let mut value = self;
+        let _ = roc_host;
+        match value.tag {
+            BytesOrExactlyOrUntilTag::Bytes => {},
+            BytesOrExactlyOrUntilTag::Exactly => {},
+            BytesOrExactlyOrUntilTag::Until => {
+                let payload = unsafe { value.take_payload_until_unchecked() };
+                unsafe { payload.decref(roc_host); }
+            },
+        }
+    }
+
+    /// Increment Roc-owned payloads.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = amount;
+        match value.tag {
+            BytesOrExactlyOrUntilTag::Bytes => {},
+            BytesOrExactlyOrUntilTag::Exactly => {},
+            BytesOrExactlyOrUntilTag::Until => {
+                let payload = unsafe { core::ptr::read(value.borrow_payload_until_unchecked()) };
+                unsafe { payload.incref(amount); }
+            },
+        }
+    }
+}
+
+pub struct BytesOrExactlyOrUntilRelease;
+
+unsafe impl RocRelease<BytesOrExactlyOrUntil> for BytesOrExactlyOrUntilRelease {
+    unsafe fn release(value: BytesOrExactlyOrUntil, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
+impl AnonStructFbfd794cf1e73391 {
+    /// Recursively decrement Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must own one live Roc reference for each refcounted field.
+    pub unsafe fn decref(self, roc_host: &RocHost) {
+        let value = self;
+        let _ = value;
+        let _ = roc_host;
+    }
+
+    /// Increment Roc-owned fields.
+    ///
+    /// # Safety
+    /// `self` must point at live Roc allocations. The retained references must
+    /// be balanced by later decrefs.
+    pub unsafe fn incref(self, amount: isize) {
+        let value = self;
+        let _ = value;
+        let _ = amount;
+    }
+}
+
+pub struct AnonStructFbfd794cf1e73391Release;
+
+unsafe impl RocRelease<AnonStructFbfd794cf1e73391> for AnonStructFbfd794cf1e73391Release {
+    unsafe fn release(value: AnonStructFbfd794cf1e73391, roc_host: &RocHost) {
+        unsafe { value.decref(roc_host); }
+    }
+}
+
 impl SystemTarget {
     /// Recursively decrement Roc-owned fields.
     ///
@@ -22717,6 +23563,17 @@ pub unsafe fn decref_list_of_bytes_or_integer_or_null_or_real_or_text(value: Roc
 /// `value` must own one live Roc list reference.
 pub unsafe fn decref_list_of_anon_struct69eee2ff6c448fed(value: RocList<AnonStruct69eee2ff6c448fed>, roc_host: &RocHost) {
     unsafe { value.release_with::<AnonStruct69eee2ff6c448fedRelease>(roc_host); }
+}
+
+/// Release one owned reference to a `RocList<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>`.
+///
+/// The allocation's final reference is claimed atomically before any element
+/// is read, so concurrent owners cannot skip or duplicate element teardown.
+///
+/// # Safety
+/// `value` must own one live Roc list reference.
+pub unsafe fn decref_list_of_always_or_at_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(value: RocList<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>, roc_host: &RocHost) {
+    unsafe { value.release_with::<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixReadRelease>(roc_host); }
 }
 
 /// Release one owned reference to a `RocList<OsStr>`.
@@ -23666,6 +24523,13 @@ unsafe extern "C" {
     /// Hosted symbol for Host.utc_now!
     /// Roc signature: {} => Try(I128, [ClockOutOfRange])
     pub fn hosted_utc_now() -> HostUtcNowResult;
+
+    /// Hosted symbol for Host.wait_any!
+    /// Roc signature: List([Always, At(U64), TcpAccept(Resource.Handle([TcpListenerKind])), TcpRead(Resource.Handle([TcpConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })]), UnixAccept(Resource.Handle([UnixSocketListenerKind])), UnixRead(Resource.Handle([UnixSocketConnectionKind]), [Bytes, Exactly(U64), Until({ delimiter : U8, limit : U64 })])]) => Try(U64, [Interrupted, NoSources])
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { decref_list_of_always_or_at_or_tcp_accept_or_tcp_read_or_unix_accept_or_unix_read(arg0, roc_host); }
+    pub fn hosted_wait_any(arg0: RocList<AlwaysOrAtOrTcpAcceptOrTcpReadOrUnixAcceptOrUnixRead>) -> HostWaitAnyResult;
 
 }
 

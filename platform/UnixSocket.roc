@@ -1,8 +1,10 @@
 import Duration
 import Host
 import IOErr
+import InternalWait
 import Resource
 import Path
+import Wait
 
 ## The line limit a new connection holds: 1 MiB.
 default_line_limit : U64
@@ -81,6 +83,15 @@ UnixSocket :: [].{
 				Err(UnixSocketErr(err)) => Err(UnixSocketErr(err))
 			}
 
+		## A source for [`Wait.first!`](../Wait/#Wait.first!) that is ready when
+		## [`accept!`](#UnixSocket.Listener.accept!) would not wait: a client is
+		## queued, or the listener is closed.
+		##
+		## Another process accepting from the same socket can still take the
+		## client first, so give `accept!` a timeout.
+		when_ready : Listener, a -> Wait.Source(a)
+		when_ready = |listener, value| InternalWait.source(UnixAccept(listener.host), value)
+
 		## Stop listening. Closing again succeeds; the pathname remains.
 		## Connections already accepted stay open.
 		close! : Listener => Try({}, [UnixSocketErr(IOErr)])
@@ -146,6 +157,37 @@ UnixSocket :: [].{
 		## 1,048,576 (1 MiB).
 		with_line_limit : Connection, U64 -> Connection
 		with_line_limit = |conn, max_bytes| Connection.{ host: conn.host, timeout: conn.timeout, line_limit: max_bytes }
+
+		## A source for [`Wait.first!`](../Wait/#Wait.first!) that is ready when
+		## the read named by the first argument would not wait:
+		##
+		## - `Bytes` for [`read_up_to!`](#UnixSocket.Connection.read_up_to!) and [Connection.chunks]
+		## - `Line` for [`read_line!`](#UnixSocket.Connection.read_line!) and [Connection.lines]
+		## - `Until(delimiter)` for [`read_until!`](#UnixSocket.Connection.read_until!)
+		## - `Exactly(count)` for [`read_exactly!`](#UnixSocket.Connection.read_exactly!)
+		##
+		## Name the read you will make: after `Bytes`, `read_line!` can still wait
+		## for the rest of a line. `Line` and `Until` use the connection's line
+		## limit, so an over-long record is ready too (`ReadLimitExceeded`). The
+		## end of input and errors make every goal ready. Waiting consumes
+		## nothing: the read returns the data, or the error.
+		##
+		## ```roc
+		## match Wait.first!([conn.when_ready(Line, Received), Wait.after!(Duration.seconds(1), Tick)])? {
+		##     Received => handle!(conn.read_line!()?)?
+		##     Tick => show_progress!()?
+		## }
+		## ```
+		when_ready : Connection, [Bytes, Exactly(U64), Line, Until(U8)], a -> Wait.Source(a)
+		when_ready = |conn, goal, value| {
+			host_goal = match goal {
+				Bytes => Bytes
+				Exactly(count) => Exactly(count)
+				Line => Until({ delimiter: '\n', limit: conn.line_limit })
+				Until(delimiter) => Until({ delimiter, limit: conn.line_limit })
+			}
+			InternalWait.source(UnixRead(conn.host, host_goal), value)
+		}
 
 		## Read at most `max_bytes` bytes, returning as soon as any have arrived.
 		## Short reads are valid. Asking for zero bytes performs no socket I/O and

@@ -265,11 +265,10 @@ pub(crate) fn rustls_error_in<'a>(
 }
 
 /// Send what the session owes, as far as the socket takes it now.
-fn flush_without_waiting(conn: &mut ClientConnection, socket: &socket2::Socket) -> io::Result<()> {
+pub(crate) fn flush(conn: &mut ClientConnection, socket: &socket2::Socket) -> io::Result<()> {
     while conn.wants_write() {
         match conn.write_tls(&mut &*socket) {
             Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -344,15 +343,25 @@ pub(crate) fn read(
         // Send what the session owes (alerts, key update replies) if the socket takes it now. A
         // failure here is not fatal: records already received still need processing, and
         // `read_tls` reports the socket's state.
-        let _ = flush_without_waiting(conn, socket);
+        let _ = flush(conn, socket);
         // Records are processed whatever the socket read gives, so a failed session reports its
         // error again on every later read. `Ok(0)` is the end of TCP, which the reader reports.
         let received = conn.read_tls(&mut &*socket);
         conn.process_new_packets().map_err(|error| {
-            let _ = flush_without_waiting(conn, socket);
+            let _ = flush(conn, socket);
             io::Error::other(format!("TLS: {error}"))
         })?;
         received?;
+    }
+}
+
+/// Whether `read` would return without anything more from the socket: the session holds
+/// plaintext, has received `close_notify`, or has failed.
+pub(crate) fn has_result(conn: &mut ClientConnection) -> bool {
+    // With no new records this only reports the session's state.
+    match conn.process_new_packets() {
+        Ok(state) => state.plaintext_bytes_to_read() > 0 || state.peer_has_closed(),
+        Err(_) => true,
     }
 }
 
@@ -390,7 +399,7 @@ pub(crate) fn write_all(
 /// Queue `close_notify` and write what the socket takes now, without waiting.
 pub(crate) fn close(conn: &mut ClientConnection, socket: &socket2::Socket) {
     conn.send_close_notify();
-    let _ = flush_without_waiting(conn, socket);
+    let _ = flush(conn, socket);
 }
 
 /// `DangerAcceptInvalidCerts`: accept any certificate, but still require the handshake to be
