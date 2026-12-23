@@ -140,6 +140,16 @@ async fn handle_request(req: Request<Incoming>) -> Result<Response<BoxBody>, Gen
                 Part::Pause(Duration::from_secs(1)),
                 Part::Data(Bytes::from_static(b"two")),
             ]))?,
+        // Goes quiet for a minute in the middle of the body, which is longer
+        // than any test waits. Used by tests/wait.roc.
+        (&Method::GET, "/stream/stalled") => Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(parts([
+                Part::Data(Bytes::from_static(b"one,")),
+                Part::Pause(Duration::from_secs(60)),
+                Part::Data(Bytes::from_static(b"two")),
+            ]))?,
         // Sends 70,000 bytes, then drops the connection mid-body.
         (&Method::GET, "/stream/broken") => Response::builder()
             .status(StatusCode::OK)

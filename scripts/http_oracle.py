@@ -38,7 +38,7 @@ The rules the model holds `Http` to, from `platform/Http.roc`:
   arrive on a reused connection.
 * Requests started together with `Http.start!` and `Http.start_streaming!` each
   behave as they would alone. A batch of scenarios is asked for its results from
-  the last to the first.
+  the last to the first, or for each once `Wait.first!` says that it is ready.
 
     python3 scripts/http_oracle.py --fixture ./http-oracle --scenarios 500 --seed random
     python3 scripts/http_oracle.py --fixture ./http-oracle --replay scenario.json
@@ -553,7 +553,7 @@ def generate_batch(rng: random.Random, number: int, ports: tuple[int, int]) -> d
                 if route.get("stall") and route["stall"]["at"] >= 0:
                     route["stall"]["ms"] = OK_STALL_MS
         batch.append(scenario)
-    return {"batch": batch}
+    return {"batch": batch, "order": rng.choice(["ready", "reverse"])}
 
 
 def csv(data: bytes) -> str:
@@ -589,7 +589,7 @@ def run_scenario(control: Control, servers: Servers, scenario: dict) -> str | No
                                    for path, route in each["routes"].items()})
         servers.log.clear()
     if batch:
-        lines, _elapsed = control.call("\n".join([f"batch {len(batch)}"] + [request_words(each) for each in batch]))
+        lines, _elapsed = control.call("\n".join([f"batch {scenario['order']} {len(batch)}"] + [request_words(each) for each in batch]))
         results = [[]]
         for line in lines:
             if line == "next":

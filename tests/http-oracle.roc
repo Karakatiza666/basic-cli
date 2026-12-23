@@ -21,6 +21,7 @@ import pf.Signal
 import pf.Stdout
 import pf.System
 import pf.Tcp
+import pf.Wait
 import http.Request
 import http.Response
 
@@ -50,13 +51,13 @@ main! = |args| {
 				caught = Signal.poll!()
 				reply!(control, lines.append(Str.inspect(caught)))?
 			}
-			["batch", count] => {
+			["batch", order, count] => {
 				# One request on each of the following lines.
 				var $commands = []
 				for _ in List.repeat({}, to_u64(count)) {
 					$commands = $commands.append(control.read_line!()?)
 				}
-				reply!(control, batch!($commands))?
+				reply!(control, batch!($commands, order))?
 			}
 			["say", ..] => {
 				Stdout.line!(Str.join_with(List.drop_first(parts, 1), " "))?
@@ -113,33 +114,46 @@ request! = |words|
 	}
 
 ## The same with `Http.start!` and `Http.start_streaming!`. The request is in
-## flight when this returns; the function returned waits for its result.
-start! : List(Str) => (() => List(Str))
+## flight when this returns; `result!` waits for its result, and does not have
+## to once `ready` is.
+start! : List(Str) => { ready : Wait.Source({}), result! : () => List(Str) }
 start! = |words|
 	match parse_request(words) {
 		Ok({ req, redirects, idle_timeout, mode }) =>
 			if mode == "send" {
 				pending = Http.start!(req, { max_redirects: redirects })
-				|| whole_lines(pending.response!())
+				{ ready: pending.when_ready({}), result!: || whole_lines(pending.response!()) }
 			} else {
 				pending = Http.start_streaming!(req, { idle_timeout, max_redirects: redirects })
-				|| streamed_lines!(pending.response!(), mode)
+				{ ready: pending.when_ready({}), result!: || streamed_lines!(pending.response!(), mode) }
 			}
-		Err(BadCommand) => || ["Err(BadCommand)"]
+		Err(BadCommand) => { ready: Wait.now({}), result!: || ["Err(BadCommand)"] }
 	}
 
-## Start every request, then ask for the results from the last to the first.
-batch! : List(Str) => List(Str)
-batch! = |commands| {
+## Start every request, then ask for the results from the last to the first
+## (`reverse`), or for each once a wait says it is ready (`ready`). The reply
+## has them in the order of the commands.
+batch! : List(Str), Str => List(Str)
+batch! = |commands, order| {
 	var $started = []
 	for command in commands {
-		$started = $started.append(start!(Str.split_on(command, " ")))
+		$started = $started.append({ index: $started.len(), request: start!(Str.split_on(command, " ")) })
 	}
-	var $lines = []
-	for wait! in $started.rev() {
-		$lines = wait!().append("next").concat($lines)
+	var $results = commands.map(|_| [])
+	while !$started.is_empty() {
+		next = if order == "ready" {
+			Wait.first!($started.map(|{ index, request }| request.ready.map(|{}| index))) ?? 0
+		} else {
+			$started.len() - 1
+		}
+		for { index, request } in $started {
+			if index == next {
+				$results = $results.set(index, (request.result!)()) ?? $results
+			}
+		}
+		$started = $started.keep_if(|{ index, .. }| index != next)
 	}
-	$lines
+	$results.fold([], |lines, result| lines.concat(result).append("next"))
 }
 
 whole_lines : Try(Response, _) -> List(Str)

@@ -2,21 +2,30 @@
 ## that waits really wait.
 ##
 ## The argument is the PEM file of the certificate that the TLS echo server of
-## scripts/tls_test_server.py presents. This app starts itself as `peer`: see
-## `peer!`.
-app [main!] { pf: platform "../platform/main.roc" }
+## scripts/tls_test_server.py presents. HTTP requests go to ci/rust_http_server.
+## This app starts itself as `peer`: see `peer!`. With `signal` it expects to be
+## interrupted.
+app [main!] {
+	http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
+	pf: platform "../platform/main.roc",
+}
 
 import pf.Cmd
 import pf.Duration
 import pf.Env
+import pf.Http
 import pf.Monotonic
 import pf.OsStr
 import pf.Path
+import pf.Signal
 import pf.Sleep
 import pf.Stdout
 import pf.Tcp
+import pf.Tty
 import pf.UnixSocket
 import pf.Wait
+import http.Request
+import http.Response
 
 ## Longer than any wait here takes, so reaching it is a missed wake.
 long : Duration
@@ -39,15 +48,23 @@ main! = |args|
 	match args.map(OsStr.display) {
 		["peer", "tcp", port] => peer!(Tcp.connect!("127.0.0.1", U16.from_str(port) ?? 0, options)?)
 		["peer", "unix"] => peer!(UnixSocket.connect!(socket_path, options)?)
+		["signal"] => signal!()
 		[ca_file] => {
+			ca = Path.from_os_str(OsStr.from_str(ca_file)).read_bytes!()?
 			times!()?
 			Stdout.line!("times: ok")?
 			tcp!()?
 			Stdout.line!("tcp: ok")?
 			unix!()?
 			Stdout.line!("unix: ok")?
-			tls!(Path.from_os_str(OsStr.from_str(ca_file)).read_bytes!()?)?
-			Stdout.line!("tls: ok")
+			tls!(ca)?
+			Stdout.line!("tls: ok")?
+			http!()?
+			Stdout.line!("http: ok")?
+			queue!()?
+			Stdout.line!("queue: ok")?
+			mixed!(ca)?
+			Stdout.line!("mixed: ok")
 		}
 		_ => Err(MissingCaFile)
 	}
@@ -188,7 +205,7 @@ exchange! = |listener, peer_args| {
 
 tls! : List(U8) => Try({}, _)
 tls! = |ca| {
-	conn = Tcp.connect_tls!("localhost", 8443, { connect_timeout: long, io_timeout: long, tls: { trust: AddPem(ca) } })?
+	conn = connect_tls!(ca)?
 	# The server has sent session tickets: something for the socket, but nothing
 	# for a read.
 	check(Wait.first!([conn.when_ready(Bytes, Data), Wait.after!(Duration.millis(100), Nothing)])? == Nothing, "a record without data")?
@@ -200,4 +217,222 @@ tls! = |ca| {
 		$left = $left - 1
 	}
 	Ok({})
+}
+
+connect_tls! : List(U8) => Try(Tcp.Connection, _)
+connect_tls! = |ca| Tcp.connect_tls!("localhost", 8443, { connect_timeout: long, io_timeout: long, tls: { trust: AddPem(ca) } })
+
+get : Str -> Request
+get = |path| Request.from_method(GET).with_uri("http://127.0.0.1:9000${path}")
+
+http! : () => Try({}, _)
+http! = || {
+	# A request is ready once its response is there, and again after that.
+	slow = Http.start!(get("/delay/200"), {})
+	check(Wait.first!([slow.when_ready(Answer), Wait.after!(Duration.millis(20), Nothing)])? == Nothing, "no answer yet")?
+	check(Wait.first!([slow.when_ready(Answer), Wait.after!(long, Late)])? == Answer, "the answer")?
+	check(slow.response!()?.body() == Str.to_utf8("waited 200 ms"), "the response the wait announced")?
+	check(Wait.first!([slow.when_ready(Answer), Wait.after!(long, Late)])? == Answer, "a finished request stays ready")?
+
+	# Failures are ready too. One of them never reached the host.
+	invalid = Http.start!(Request.from_method(GET).with_uri("ftp://127.0.0.1/"), {})
+	check(Wait.first!([invalid.when_ready(Failed), Wait.after!(long, Late)])? == Failed, "an invalid URL")?
+	refused = Http.start!(Request.from_method(GET).with_uri("http://127.0.0.1:1/"), {})
+	check(Wait.first!([refused.when_ready(Failed), Wait.after!(long, Late)])? == Failed, "a refused connection")?
+
+	# The source is all that keeps these requests: one is answered, the other
+	# cancelled, and the wait releases both.
+	check(Wait.first!([Http.start!(get("/utf8test"), {}).when_ready(Answer), Wait.after!(long, Late)])? == Answer, "a source alone")?
+	check(Wait.first!([Http.start!(get("/delay/60000"), {}).when_ready(Answer), Wait.after!(Duration.millis(20), Nothing)])? == Nothing, "a cancelled source")?
+
+	# A body: each part, silence in between, and the end.
+	slow_body = Http.send_streaming!(get("/stream/slow"), {})?
+	var $body = []
+	var $silences = 0
+	while $body != Str.to_utf8("one,two") {
+		match Wait.first!([slow_body.when_ready(Part), Wait.after!(Duration.millis(100), Silence)])? {
+			Part => {
+				$body = $body.concat(next_chunk!(slow_body)?)
+			}
+			Silence => {
+				$silences = $silences + 1
+			}
+		}
+	}
+	check($silences > 0, "silence between the parts")?
+	check(Wait.first!([slow_body.when_ready(End), Wait.after!(long, Late)])? == End, "the end of the body")?
+	check(next_chunk!(slow_body)? == [], "is reported by the read")?
+
+	# Nothing arrives here any more, so only the deadline can end the wait. The
+	# idle timeout does not.
+	started = Monotonic.now!()
+	stalled = Http.send_streaming!(get("/stream/stalled").with_timeout(TimeoutMilliseconds(1500)), { idle_timeout: After(Duration.millis(1000)) })?
+	check(next_chunk!(stalled)? == Str.to_utf8("one,"), "the first part")?
+	check(Wait.first!([stalled.when_ready(Deadline), Wait.after!(Duration.seconds(20), Late)])? == Deadline, "the deadline of a body")?
+	waited = started.elapsed!()
+	check(waited >= Duration.millis(1500) and waited < Duration.seconds(15), "the wait ends at the deadline")?
+	check(next_chunk!(stalled) == Err(HttpErr(Timeout)), "is reported by the read")
+}
+
+## The next part of a body, or nothing at its end.
+next_chunk! : Http.StreamingResponse => Try(List(U8), _)
+next_chunk! = |response| {
+	for! item in response.chunks() {
+		return item
+	}
+	Ok([])
+}
+
+## Unread responses hold every place, so requests that nothing else will ever
+## make room for are sent because the app waits for them.
+queue! : () => Try({}, _)
+queue! = || {
+	var $holding = []
+	for _ in List.repeat({}, 130) {
+		$holding = $holding.append(Http.start_streaming!(get("/stream/stalled"), {}))
+	}
+	var $queued = []
+	for name in ["a", "b", "c"] {
+		$queued = $queued.append({ name, pending: Http.start!(get("/utf8test"), {}) })
+	}
+	while !$queued.is_empty() {
+		sources = $queued.map(|request| request.pending.when_ready(Answer(request)))
+		match Wait.first!(sources.append(Wait.after!(Duration.seconds(10), Stuck)))? {
+			Answer({ name, pending }) => {
+				check(pending.response!()?.status() == 200, "a request from the queue")?
+				$queued = $queued.keep_if(|request| request.name != name)
+			}
+			Stuck => {
+				return Err(CheckFailed("a wait for queued requests alone"))
+			}
+		}
+	}
+	# Their last use is here, so they were held until now.
+	for pending in $holding {
+		check(pending.response!()?.status() == 200, "an unread response")?
+	}
+	Ok({})
+}
+
+## Everything at once, in one loop: requests, a body, TCP with and without TLS,
+## a Unix socket, listeners and a time, beside a connection whose data is never
+## read and which is therefore always ready.
+mixed! : List(U8) => Try({}, _)
+mixed! = |ca| {
+	listener = Tcp.listen!("127.0.0.1", 0, long)?
+	port = listener.local_port!()?.to_str()
+	busy_child = start_peer!(["tcp", port])?
+	busy = listener.accept!(accept_options)?
+	unix_listener = UnixSocket.listen!(socket_path)?
+	child = start_peer!(["tcp", port])?
+	unix_child = start_peer!(["unix"])?
+	secure = connect_tls!(ca)?
+	secure.write_utf8!("5\n")?
+
+	var $requests = []
+	for path in ["/delay/300", "/utf8test", "/delay/100", "/redirect/chain/3", "/delay/200"] {
+		$requests = $requests.append({ path, pending: Http.start!(get(path), { max_redirects: 5 }) })
+	}
+	var $heads = [Http.start_streaming!(get("/stream/chunked"), {})]
+	var $bodies = []
+	var $conns = []
+	var $unix_conns = []
+	var $timers = [Wait.after!(Duration.millis(150), Timer)]
+	var $rounds = 10
+	var $unix_rounds = 10
+	var $secure_rounds = 5.U64
+	var $bytes = 0
+	var $busy_events = 0
+	limit = Wait.after!(long, Late)
+	while !($requests.is_empty() and $heads.is_empty() and $bodies.is_empty() and $timers.is_empty() and $rounds == 0 and $unix_rounds == 0 and $secure_rounds == 0 and $busy_events > 0) {
+		sources = [busy.when_ready(Bytes, Busy), listener.when_ready(Client), unix_listener.when_ready(UnixClient), secure.when_ready(Line, SecureLine), limit]
+			.concat($requests.map(|request| request.pending.when_ready(Answer(request))))
+			.concat($heads.map(|head| head.when_ready(Head(head))))
+			.concat($bodies.map(|body| body.when_ready(Body(body))))
+			.concat($conns.map(|conn| conn.when_ready(Line, PeerLine(conn))))
+			.concat($unix_conns.map(|conn| conn.when_ready(Line, UnixPeerLine(conn))))
+			.concat($timers)
+		match Wait.first!(sources)? {
+			Busy => {
+				$busy_events = $busy_events + 1
+			}
+			Client => {
+				$conns = $conns.append(listener.accept!(accept_options)?)
+			}
+			UnixClient => {
+				$unix_conns = $unix_conns.append(unix_listener.accept!(accept_options)?)
+			}
+			PeerLine(conn) => {
+				_line = conn.read_line!()?
+				$rounds = $rounds - 1
+				conn.write_utf8!(if ($rounds == 0) "leave\n" else "go\n")?
+				if $rounds == 0 {
+					$conns = []
+				}
+			}
+			UnixPeerLine(conn) => {
+				_line = conn.read_line!()?
+				$unix_rounds = $unix_rounds - 1
+				conn.write_utf8!(if ($unix_rounds == 0) "leave\n" else "go\n")?
+				if $unix_rounds == 0 {
+					$unix_conns = []
+				}
+			}
+			SecureLine => {
+				check(secure.read_line!()? == $secure_rounds.to_str(), "the TLS echo")?
+				$secure_rounds = $secure_rounds - 1
+				if $secure_rounds > 0 {
+					secure.write_utf8!("${$secure_rounds.to_str()}\n")?
+				}
+			}
+			Answer({ path, pending }) => {
+				check(pending.response!()?.status() == 200, path)?
+				$requests = $requests.keep_if(|request| request.path != path)
+			}
+			Head(head) => {
+				$heads = []
+				$bodies = [head.response!()?]
+			}
+			Body(body) => {
+				chunk = next_chunk!(body)?
+				$bytes = $bytes + chunk.len()
+				if chunk.is_empty() {
+					$bodies = []
+				}
+			}
+			Timer => {
+				$timers = []
+			}
+			Late => {
+				return Err(CheckFailed("something was never ready"))
+			}
+		}
+	}
+	check($bytes == 300_000, "the whole body")?
+	check(busy.read_line!()? == "hello", "the unread data is still there")?
+	busy.write_utf8!("leave\n")?
+	for peer in [busy_child, child, unix_child] {
+		check(peer.wait!()?.status == Exited(0), "a peer ends well")?
+	}
+	socket_path.delete!()
+}
+
+## An interrupted wait leaves its requests in flight. scripts/test.py sends the
+## signal once the terminal is in raw mode.
+signal! : () => Try({}, _)
+signal! = || {
+	Signal.catch!([Interrupt])?
+	answer = Http.start!(get("/delay/1500"), {})
+	body = Http.send_streaming!(get("/stream/stalled"), {})?
+	check(next_chunk!(body)? == Str.to_utf8("one,"), "the first part")?
+	sources = [body.when_ready(Part), Wait.after!(long, Late)]
+	Tty.enable_raw_mode!()?
+	interrupted = Wait.first!(sources)
+	Tty.disable_raw_mode!()?
+	check(interrupted == Err(Interrupted), "a signal ends the wait")?
+	check(Wait.first!([Wait.now(Now)]) == Err(Interrupted), "until it is acknowledged")?
+	check(Signal.poll!() == [Interrupt], "which signal it was")?
+	check(Wait.first!(sources.append(answer.when_ready(Answer)))? == Answer, "the request was not affected")?
+	check(answer.response!()?.body() == Str.to_utf8("waited 1500 ms"), "nor was its response")?
+	Stdout.line!("interrupted: ok")
 }
