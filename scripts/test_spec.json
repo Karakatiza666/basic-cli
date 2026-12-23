@@ -1137,6 +1137,14 @@
           "stderr_contains": ["worker failed: OutOfPaper\n"]
         },
         {
+          "name": "awaiting-each-other-many-times",
+          "valgrind": false,
+          "args": ["await-each-other"],
+          "timeout": 60,
+          "live_handles": 0,
+          "stdout_contains": ["awaiting each other: ok\n"]
+        },
+        {
           "name": "a-signal-interrupts-main-only",
           "platforms": { "windows": { "enabled": false } },
           "args": ["signal"],

@@ -18,8 +18,9 @@ main! = |args|
 			results!()?
 			stopping!()?
 			shared!()?
-			awaiting_each_other!()
+			awaiting_each_other!(10)
 		}
+		["await-each-other"] => awaiting_each_other!(200)
 		["signal"] => signal!()
 		["signal-from-terminal"] => signal_from_terminal!()
 		["signal-in-await"] => signal_in_await!()
@@ -31,6 +32,14 @@ main! = |args|
 
 check : Bool, Str -> Try({}, [Wrong(Str)])
 check = |right, what| if (right) Ok({}) else Err(Wrong(what))
+
+# Wait until `count` tasks have called `begun!`: a task that is stopped before it
+# begins never runs.
+begun! : Shared(U64) => {}
+begun! = |running| running.update!(|n| (n + 1, {}))
+
+all_begun! : Shared(U64), U64 => Try({}, [Interrupted, TimedOut])
+all_begun! = |running, count| running.update_when!(After(Duration.seconds(60)), |n| if (n >= count) Ok((n, {})) else Err(NotYet))
 
 # What `await!` returns.
 results! : () => Try({}, _)
@@ -83,9 +92,19 @@ results! = || {
 			slow = Task.spawn!(scope, |_| Sleep.seconds!(60))
 			first = Wait.first!([slow.when_done("slow"), quick.when_done("quick"), Wait.after!(Duration.seconds(30), "late")])?
 			check(first == "quick", "when_done")?
-			Task.run!(scope, "worker", |_| Err(OutOfPaper))
+			running = Shared.new!(0)
+			Task.run!(
+				scope,
+				"worker",
+				|_| {
+					begun!(running)
+					Err(OutOfPaper)
+				},
+			)
 			Task.run!(scope, "canceled worker", |_| Err(Canceled))
-			Sleep.millis!(100)
+			all_begun!(running, 1)?
+			# The line on stderr comes after the body.
+			Sleep.millis!(500)
 		},
 	)?
 	Stdout.line!("results: ok")
@@ -96,6 +115,7 @@ stopping! : () => Try({}, _)
 stopping! = || {
 	log = Shared.new!([])
 	note! = |text| log.update!(|all| (all.append(text), {}))
+	running = Shared.new!(0)
 	left = Task.scope!(
 		|scope| {
 			Task.run!(
@@ -106,11 +126,13 @@ stopping! = || {
 						own,
 						"inner",
 						|_| {
+							begun!(running)
 							result = Sleep.seconds!(60)
 							note!("inner ${Str.inspect(result)}")
 							Ok({})
 						},
 					)
+					begun!(running)
 					result = Sleep.seconds!(60)
 					note!("outer ${Str.inspect(result)}")
 					# From then on no effect waits, and no child starts.
@@ -122,7 +144,7 @@ stopping! = || {
 					Ok({})
 				},
 			)
-			Sleep.millis!(50)?
+			all_begun!(running, 2)?
 			Ok(scope)
 		},
 	)?
@@ -172,10 +194,10 @@ shared! = || {
 
 # Tasks that await each other in a closing scope all have to stop: none of them
 # may take the end of another for a cancellation of that one alone.
-awaiting_each_other! : () => Try({}, _)
-awaiting_each_other! = || {
+awaiting_each_other! : U64 => Try({}, _)
+awaiting_each_other! = |rounds| {
 	wrong = Shared.new!(0)
-	for _ in 0..<200 {
+	for _ in 0..<rounds {
 		Task.scope!(
 			|scope| {
 				var $last = Task.spawn!(scope, |_| Sleep.seconds!(60))
@@ -207,13 +229,16 @@ signal_later! = |script| Cmd.new("sh").args(["-c", OsStr.from_str("(${script}) >
 signal! : () => Try({}, _)
 signal! = || {
 	Signal.catch!([Interrupt])?
-	_ = Task.scope!(
+	printed = Shared.new!(0)
+	Task.scope!(
 		|scope| {
-			worker = Task.spawn!(
+			Task.run!(
 				scope,
+				"worker",
 				|_| {
 					result = Sleep.millis!(400)
 					Stdout.line!("task: ${Str.inspect(result)}")?
+					begun!(printed)
 					Sleep.seconds!(60)
 				},
 			)
@@ -221,8 +246,7 @@ signal! = || {
 			main_result = Sleep.seconds!(60)
 			seen = Signal.poll!()
 			Stdout.line!("main: ${Str.inspect(main_result)} ${Str.inspect(seen)}")?
-			Sleep.millis!(600)?
-			Ok(worker)
+			all_begun!(printed, 1)
 		},
 	)?
 	Stdout.line!("done")
