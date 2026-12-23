@@ -999,6 +999,10 @@ impl hyper::rt::Write for ClientIo {
         cx: &mut Context<'_>,
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
+        // Windows takes a buffer of any size at once, however slowly the client
+        // reads. Nothing would then limit the memory, or the time it takes.
+        #[cfg(windows)]
+        let buffer = &buffer[..buffer.len().min(1 << 18)];
         let progress = self
             .client
             .poll_write(cx, |stream| stream.try_write(buffer));
