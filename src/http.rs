@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
 use http_body_util::{BodyExt, Full};
-use hyper::body::{Body, Incoming};
+use hyper::body::Body;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use crate::http_pool::{BoxError, HyperRequest, Pool, Slot};
+use crate::http_pool::{BoxError, HyperRequest, Pool, ResponseBody, Slot};
 use crate::http_url::ParseErr;
 use crate::roc_platform_abi::*;
 use crate::{http_redirect, resources, roc_host, roc_u8_list_from_slice, runtime};
@@ -32,11 +32,6 @@ type HttpHeader = HostHttpStartArg0Headers;
 
 /// The largest chunk handed to Roc.
 const MAX_CHUNK_BYTES: usize = 64 * 1024;
-
-/// How long a redirect waits for the connection of the hop before it to be given back, so that the
-/// next hop can use it. It is given back or closed at once; this only bounds a TLS session whose
-/// peer does not take the closing message.
-const RELEASE_BUDGET: Duration = Duration::from_millis(100);
 
 // ============================================================================
 // Requests
@@ -505,7 +500,7 @@ async fn send(
     options: &Options,
     deadline: Option<Instant>,
     slot: Option<Slot>,
-) -> Result<hyper::Response<Incoming>, Failure> {
+) -> Result<hyper::Response<ResponseBody>, Failure> {
     let mut followed = 0;
     loop {
         let now = Instant::now();
@@ -533,7 +528,8 @@ async fn send(
         };
         http_redirect::follow(&mut next, status, &location)?;
         drop(response);
-        let _ = tokio::time::timeout(RELEASE_BUDGET, released).await;
+        // So that the next hop can use the connection. This takes a moment at most.
+        let _ = released.await;
         request = next;
         followed += 1;
     }
@@ -590,7 +586,7 @@ enum ReadToEndErr {
 
 enum BodyState {
     /// The connection is open and the body has not ended.
-    Open(Incoming),
+    Open(ResponseBody),
     /// The body has arrived in full. Its last bytes may still be `pending`.
     Ended,
     /// The body failed for good and the connection has been released. Every
@@ -646,7 +642,7 @@ fn declared_content_length(headers: &hyper::HeaderMap) -> Option<u64> {
 }
 
 impl StreamingBody {
-    fn open(body: Incoming, idle_timeout: Option<Duration>, deadline: Option<Instant>) -> Self {
+    fn open(body: ResponseBody, idle_timeout: Option<Duration>, deadline: Option<Instant>) -> Self {
         Self {
             state: BodyState::Open(body),
             pending: Bytes::new(),

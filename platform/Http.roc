@@ -32,12 +32,15 @@ import http.Response
 ##
 ## Connections are reused: a finished request leaves its connection open for up
 ## to 30 seconds for the next one to the same scheme, host, port and [Tls.Trust].
+## An idle connection is closed earlier when a new one to the same host and port
+## is needed, as some servers handle one connection at a time.
+##
 ## `GET`, `HEAD`, `OPTIONS`, `TRACE` and `QUERY` requests reuse a connection when
-## one is idle. If the server closes it just as the request is sent, the request
-## is sent once more on a new one, so a server can see such a request twice.
-## Other methods always use a new connection, because a request that must not be
-## sent twice cannot be repeated if the server closes a reused connection as it
-## is sent. Open connections never delay the exit of the program.
+## one is idle. If a reused connection fails in any way before the response
+## starts, the request is sent once more on a new one, so a server can see it
+## twice. Other methods always use a new connection and are sent once, because
+## nothing tells whether a server has acted on a request that was lost. Open
+## connections never delay the exit of the program.
 Http :: [].{
 
 	## Failures while sending a request, reading its body, or following redirects.
@@ -219,9 +222,11 @@ Http :: [].{
 	##
 	## Up to 128 requests use the network at a time (fewer if the process may open
 	## fewer than 256 files). Later ones queue and are sent in order as others
-	## finish. The timeouts of a request count from when it is sent, not while it
-	## queues. A request the app waits for is sent at once. The app decides how many
-	## to start; to go easy on a server, start fewer.
+	## finish. A streamed response counts until its body is finished with; see
+	## [`Http.start_streaming!`](#Http.start_streaming!). The timeouts of a request
+	## count from when it is sent, not while it queues. A request the app waits for
+	## is sent at once. The app decides how many to start; to go easy on a server,
+	## start fewer.
 	##
 	## ```roc
 	## users = Http.start!(users_request, {})
@@ -237,9 +242,10 @@ Http :: [].{
 	##
 	## `idle_timeout` for that first wait counts from the start of each redirect
 	## hop. The response takes up one of the 128 places described at
-	## [`Http.start!`](#Http.start!) until its body has been read or the response is
-	## released. A body that is not read stops arriving after a bounded amount, so
-	## it does not fill memory.
+	## [`Http.start!`](#Http.start!) until its body has been read, or until both the
+	## response and this [Pending] are released: a [Pending] that you still hold
+	## keeps the body and its connection open. A body that is not read stops
+	## arriving after a bounded amount, so it does not fill memory.
 	start_streaming! : Request, StreamingOptions => Pending(StreamingResponse)
 	start_streaming! = |request, options| begin_streaming!(request, options, Queue)
 
@@ -279,10 +285,11 @@ Http :: [].{
 	## body is returned once.
 	##
 	## An unwanted body does not need to be read. Releasing the last reference to
-	## the response and its streams closes the connection, unless the rest of the
-	## body had already arrived. After the whole body has been read the connection
-	## is kept for reuse. A terminal failure (such as `BadBody` or the request
-	## deadline expiring) closes it.
+	## the response and its streams, and to the [Pending] it came from if there is
+	## one, closes the connection, unless the rest of the body had already arrived.
+	## After the whole body has been read the connection is kept for reuse. A
+	## terminal failure (such as `BadBody` or the request deadline expiring) closes
+	## it.
 	StreamingResponse :: {
 		status : U16,
 		headers : List(Header.Header),

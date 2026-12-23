@@ -6,12 +6,14 @@
 //! queue holds no slot and may exceed the limit by its own connection.
 use bytes::Bytes;
 use http_body_util::Full;
-use hyper::body::Incoming;
+use hyper::body::{Body, Frame, Incoming, SizeHint};
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::client::legacy::connect::HttpConnector;
+use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 use tower_service::Service;
 
@@ -23,11 +25,21 @@ pub(crate) type HyperRequest = hyper::Request<Full<Bytes>>;
 const KEEP_IDLE: Duration = Duration::from_secs(30);
 const MAX_CONNECTIONS: usize = 128;
 
+/// How long a new connection waits for a server that may be busy with an idle one, before the idle
+/// one is closed.
+const YIELD_IDLE: Duration = Duration::from_millis(100);
+
+/// How long a connection may take to finish what is left of a request once its response has been
+/// read, and again to close.
+const RELEASE_BUDGET: Duration = Duration::from_millis(100);
+
 /// A background request's turn. Hold it until its response needs no more of the network.
 pub(crate) type Slot = Arc<OwnedSemaphorePermit>;
 
 pub(crate) struct Pool {
     idles: Mutex<Idles>,
+    /// Held while connections are closed to make room, as they are not counted any more.
+    making_room: tokio::sync::Mutex<()>,
     slots: Arc<Semaphore>,
     limit: usize,
     keep_idle: Duration,
@@ -53,6 +65,59 @@ struct Connection {
     sender: SendRequest<Full<Bytes>>,
     /// Drives the socket. Ends, closing it, once the sender and the response body are gone.
     task: JoinHandle<()>,
+}
+
+impl Connection {
+    /// Close the socket and wait until it is closed.
+    async fn close(self) {
+        let Self { sender, mut task } = self;
+        drop(sender);
+        if tokio::time::timeout(RELEASE_BUDGET, &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+}
+
+/// The body of a response. It says when nothing more of it is wanted.
+pub(crate) struct ResponseBody {
+    incoming: Incoming,
+    /// Dropped at the end of the body, or with it.
+    unread: Option<oneshot::Sender<()>>,
+}
+
+impl ResponseBody {
+    fn new(incoming: Incoming, unread: oneshot::Sender<()>) -> Self {
+        let unread = (!incoming.is_end_stream()).then_some(unread);
+        Self { incoming, unread }
+    }
+}
+
+impl Body for ResponseBody {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, hyper::Error>>> {
+        let polled = Pin::new(&mut self.incoming).poll_frame(cx);
+        if matches!(polled, Poll::Ready(None)) || self.incoming.is_end_stream() {
+            self.unread = None;
+        }
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.incoming.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.incoming.size_hint()
+    }
 }
 
 /// Who may share a connection. TLS connections are shared only under the same configuration, which
@@ -100,6 +165,7 @@ impl Pool {
     pub(crate) fn new(limit: usize, keep_idle: Duration) -> Self {
         Self {
             idles: Mutex::default(),
+            making_room: Default::default(),
             slots: Arc::new(Semaphore::new(limit)),
             limit,
             keep_idle,
@@ -124,7 +190,7 @@ impl Pool {
         mut request: HyperRequest,
         config: Arc<rustls::ClientConfig>,
         slot: Option<Slot>,
-    ) -> Result<(hyper::Response<Incoming>, JoinHandle<()>), BoxError> {
+    ) -> Result<(hyper::Response<ResponseBody>, JoinHandle<()>), BoxError> {
         let uri = request.uri().clone();
         let authority = uri.authority().ok_or("the URL has no host")?.to_string();
         let https = uri.scheme() == Some(&hyper::http::uri::Scheme::HTTPS);
@@ -149,25 +215,46 @@ impl Pool {
         // has acted on the request. So only a request that may be repeated uses one (RFC 9110,
         // section 9.2.2).
         let repeatable = request.method().is_safe() || request.method().as_str() == "QUERY";
+        // After these a server may send a body by mistake, which hyper does not read. It would be
+        // taken for the next response.
+        let is_head = request.method() == hyper::Method::HEAD;
+        let keepable = move |response: &hyper::Response<Incoming>| {
+            !is_head && !matches!(response.status().as_u16(), 204 | 304)
+        };
         if let Some(mut connection) = repeatable.then(|| self.take(&origin)).flatten() {
             let sent = connection.sender.try_send_request(request.clone()).await;
             if let Ok(response) = sent {
+                let origin = keepable(&response).then_some(origin);
                 return Ok(self.keep(origin, connection, response, slot));
             }
         }
-        let mut connection = self.connect(uri, config).await?;
-        match connection.sender.try_send_request(request).await {
-            Ok(response) => Ok(self.keep(origin, connection, response, slot)),
-            Err(error) => Err(error.into_error().into()),
-        }
+        let opened = async {
+            let mut connection = self.connect(uri, config, &authority).await?;
+            let sent = connection.sender.try_send_request(request).await;
+            let response = sent.map_err(|error| error.into_error())?;
+            Ok::<_, BoxError>((connection, response))
+        };
+        tokio::pin!(opened);
+        // A server that handles one connection at a time does not answer while another one is
+        // idle. One that was busy when this one was opened may have become idle since.
+        let (connection, response) = loop {
+            tokio::select! {
+                biased;
+                opened = &mut opened => break opened?,
+                _ = tokio::time::sleep(YIELD_IDLE) => self.yield_idle(&authority),
+            }
+        };
+        let origin = keepable(&response).then_some(origin);
+        Ok(self.keep(origin, connection, response, slot))
     }
 
     async fn connect(
         &self,
         uri: hyper::Uri,
         config: Arc<rustls::ClientConfig>,
+        authority: &str,
     ) -> Result<Connection, BoxError> {
-        self.make_room().await;
+        self.make_room(authority).await;
         #[cfg(test)]
         let socket = self.sockets.open();
         let mut http = HttpConnector::new_with_resolver(crate::dns::HttpResolver);
@@ -186,21 +273,34 @@ impl Pool {
         Ok(Connection { sender, task })
     }
 
+    /// Hand out the response. Once its body is no longer wanted, the connection goes back to the
+    /// pool if it may be used again for `origin`, and is closed otherwise.
     fn keep(
         &'static self,
-        origin: Origin,
+        origin: Option<Origin>,
         mut connection: Connection,
         response: hyper::Response<Incoming>,
         slot: Option<Slot>,
-    ) -> (hyper::Response<Incoming>, JoinHandle<()>) {
+    ) -> (hyper::Response<ResponseBody>, JoinHandle<()>) {
+        let (unread, wanted) = oneshot::channel();
         let kept = tokio::spawn(async move {
-            // Ready once the body has been read to its end; an error once the connection is closed.
-            if connection.sender.ready().await.is_ok() {
-                self.put(origin, connection, slot.is_some());
+            let _ = wanted.await;
+            // A server may answer before it has read all of the request, and never read the rest.
+            let ready = tokio::time::timeout(RELEASE_BUDGET, connection.sender.ready()).await;
+            match origin {
+                Some(origin) if matches!(ready, Ok(Ok(()))) => {
+                    if let Some(excess) = self.put(origin, connection, slot.is_some()) {
+                        excess.close().await;
+                    }
+                }
+                _ => connection.close().await,
             }
             drop(slot);
         });
-        (response, kept)
+        (
+            response.map(|incoming| ResponseBody::new(incoming, unread)),
+            kept,
+        )
     }
 
     fn idles(&self) -> MutexGuard<'_, Idles> {
@@ -225,29 +325,59 @@ impl Pool {
         Some(idles.connections.remove(index).connection)
     }
 
-    /// Close the longest unused connection if a new one would be too many, and wait until it is
-    /// closed. One is enough: every caller makes room for the one connection it opens.
-    async fn make_room(&self) {
-        let closing = {
+    /// Close what is in the way of a new connection to `authority`, and wait until it is closed:
+    /// idle connections to the same server, which may handle one at a time, and the longest unused
+    /// one if there would be too many. One is enough: every caller makes room for the one
+    /// connection it opens.
+    async fn make_room(&self, authority: &str) {
+        let _making_room = self.making_room.lock().await;
+        let mut closing = Vec::new();
+        {
             let mut idles = self.idles();
             idles.connections.retain(|idle| self.usable(idle));
-            if self.count(&idles) <= self.limit || idles.connections.is_empty() {
-                return;
+            for idle in std::mem::take(&mut idles.connections) {
+                if idle.origin.authority == authority {
+                    closing.push(idle.connection);
+                } else {
+                    idles.connections.push(idle);
+                }
             }
-            idles.connections.remove(0).connection.task
-        };
-        closing.abort();
-        let _ = closing.await;
+            if self.count(&idles) > self.limit && !idles.connections.is_empty() {
+                closing.push(idles.connections.remove(0).connection);
+            }
+        }
+        // Together, so that many slow ones take no longer than one.
+        let closing: Vec<_> = closing
+            .into_iter()
+            .map(|connection| tokio::spawn(connection.close()))
+            .collect();
+        for closed in closing {
+            let _ = closed.await;
+        }
     }
 
-    fn put(&'static self, origin: Origin, connection: Connection, held_slot: bool) {
+    /// Close connections to `authority` that nothing has used for `YIELD_IDLE`.
+    fn yield_idle(&self, authority: &str) {
+        self.idles()
+            .connections
+            .retain(|idle| idle.origin.authority != authority || idle.since.elapsed() < YIELD_IDLE);
+    }
+
+    /// Keep a connection, and return one that is too many.
+    fn put(
+        &'static self,
+        origin: Origin,
+        connection: Connection,
+        held_slot: bool,
+    ) -> Option<Connection> {
         let mut idles = self.idles();
+        let mut excess = None;
         // A connection that was outside the count takes the place of the longest unused one.
         if !held_slot && self.count(&idles) >= self.limit {
             if idles.connections.is_empty() {
-                return;
+                return Some(connection);
             }
-            idles.connections.remove(0);
+            excess = Some(idles.connections.remove(0).connection);
         }
         idles.connections.push(Idle {
             origin,
@@ -258,6 +388,7 @@ impl Pool {
             idles.sweeping = true;
             tokio::spawn(self.sweep());
         }
+        excess
     }
 
     /// Close connections that were unused for too long. Runs while there are idle connections.
@@ -356,18 +487,24 @@ pub(crate) mod testing {
         pub(crate) fn http(
             respond: impl Fn(&Seen, &mut dyn Write) -> bool + Send + Sync + 'static,
         ) -> Self {
-            Self::start(false, respond)
+            Self::start(false, false, respond)
         }
 
         /// The same with the certificate for `localhost` of `tls::testing`.
         pub(crate) fn https(
             respond: impl Fn(&Seen, &mut dyn Write) -> bool + Send + Sync + 'static,
         ) -> Self {
-            Self::start(true, respond)
+            Self::start(true, false, respond)
+        }
+
+        /// A server that looks at its next connection only once the one before it is closed.
+        pub(crate) fn sequential(https: bool) -> Self {
+            Self::start(https, true, |_, stream| ok(stream))
         }
 
         fn start(
             https: bool,
+            sequential: bool,
             respond: impl Fn(&Seen, &mut dyn Write) -> bool + Send + Sync + 'static,
         ) -> Self {
             let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -389,7 +526,7 @@ pub(crate) mod testing {
                     let socket = socket.unwrap();
                     let connection = opened.fetch_add(1, SeqCst);
                     let (seen, closed, respond) = (seen.clone(), closed.clone(), respond.clone());
-                    std::thread::spawn(move || {
+                    let serving = std::thread::spawn(move || {
                         let stream: Box<dyn Duplex> = if https {
                             let config = crate::tls::testing::server_config();
                             let session = rustls::ServerConnection::new(config).unwrap();
@@ -408,6 +545,9 @@ pub(crate) mod testing {
                         drop(stream);
                         closed.fetch_add(1, SeqCst);
                     });
+                    if sequential {
+                        serving.join().unwrap();
+                    }
                 }
             });
             server
@@ -513,6 +653,7 @@ mod tests {
     use crate::runtime;
     use crate::tls::{client_config, default_config, testing::LOCALHOST_PEM, Trust};
     use http_body_util::BodyExt;
+    use std::io::Read;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
     fn block<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -558,8 +699,8 @@ mod tests {
             assert_eq!(pool.idle(), 1);
             send(pool, server.request(method, "/")).unwrap();
             assert_eq!(server.connections() - before, 2, "{method} reused one");
-            // It returned its own connection, so there are two for the next GET.
-            assert_eq!(pool.idle(), 2);
+            // The idle one was closed for it, and its own is there for the next GET.
+            assert_eq!(pool.idle(), 1);
             send(pool, server.request("GET", "/")).unwrap();
             assert_eq!(server.connections() - before, 2);
         }
@@ -606,20 +747,22 @@ mod tests {
             crate::tls::TlsFailure::from_rustls(tls).reason()
                 == Some(crate::tls::Reason::UnknownIssuer)
         };
+        // An idle connection that was not verified, or against other roots, is there for the
+        // taking, and is not taken.
         get(&Trust::DangerAcceptInvalidCerts).unwrap();
         assert_eq!(pool.idle(), 1);
-        // Idle connections that were not verified, or against other roots, are there for the
-        // taking, and are not taken.
         assert!(rejected(&Trust::Default));
         let pem = Trust::AddPem(LOCALHOST_PEM.to_vec());
         get(&pem).unwrap();
-        assert_eq!(pool.idle(), 2);
+        assert_eq!(pool.idle(), 1);
         assert!(rejected(&Trust::Default));
         assert_eq!(server.connections(), 4);
 
+        get(&pem).unwrap();
         get(&Trust::AddPem(LOCALHOST_PEM.to_vec())).unwrap();
+        assert_eq!(server.connections(), 5);
         get(&Trust::DangerAcceptInvalidCerts).unwrap();
-        assert_eq!(server.connections(), 4);
+        assert_eq!(server.connections(), 6);
     }
 
     #[test]
@@ -688,6 +831,111 @@ mod tests {
         let server = Server::http(|_, _| false);
         assert!(send(Pool::leaked(8), server.request("GET", "/x")).is_err());
         assert_eq!(server.log(), ["GET /x 0"]);
+    }
+
+    #[test]
+    fn an_idle_connection_does_not_keep_a_sequential_server_busy() {
+        let server = Server::sequential(false);
+        let pool = Pool::leaked(8);
+        let started = Instant::now();
+        for method in ["GET", "POST", "PUT", "GET", "GET", "POST"] {
+            assert_eq!(send(pool, server.request(method, "/")).unwrap(), "ok");
+        }
+        assert_eq!(server.connections(), 4);
+
+        // A connection that was opened under another trust is in the way as well.
+        let server = Server::sequential(true);
+        for trust in [
+            Trust::DangerAcceptInvalidCerts,
+            Trust::AddPem(LOCALHOST_PEM.to_vec()),
+        ] {
+            let config = client_config(&trust).unwrap();
+            let sent = exchange(pool, server.request("GET", "/"), config, None);
+            assert_eq!(block(sent).unwrap(), "ok");
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn concurrent_requests_to_a_sequential_server_do_not_wait_for_idle_connections() {
+        let server = Server::sequential(false);
+        let pool = Pool::leaked(8);
+        let started = Instant::now();
+        let tasks: Vec<_> = ["GET", "POST", "GET", "POST", "GET"]
+            .map(|method| server.request(method, "/"))
+            .map(|request| exchange(pool, request, default_config(), None))
+            .map(|sent| runtime::handle().spawn(sent))
+            .into();
+        for task in tasks {
+            assert_eq!(block(task).unwrap().unwrap(), "ok");
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn concurrent_safe_requests_reuse_connections() {
+        let server = Server::http(|_, stream| {
+            std::thread::sleep(Duration::from_millis(20));
+            ok(stream)
+        });
+        let pool = Pool::leaked(8);
+        for _ in 0..10 {
+            let tasks: Vec<_> = (0..6)
+                .map(|_| exchange(pool, server.request("GET", "/"), default_config(), None))
+                .map(|sent| runtime::handle().spawn(sent))
+                .collect();
+            for task in tasks {
+                block(task).unwrap().unwrap();
+            }
+        }
+        assert_eq!(server.connections(), 6);
+        assert_eq!(pool.idle(), 6);
+    }
+
+    #[test]
+    fn a_large_upload_answered_early_does_not_hold_its_place() {
+        // Answers from the head of the request alone, and never reads the body.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let uri = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = [0; 16];
+            stream.read_exact(&mut head).unwrap();
+            ok(&mut stream);
+            stream
+        });
+        let request = hyper::Request::post(uri)
+            .body(Full::from(vec![0; 64 << 20]))
+            .unwrap();
+        let pool = Pool::leaked(1);
+        let slot = block(pool.slot());
+        let sent = exchange(pool, request, default_config(), Some(slot));
+        assert_eq!(block(sent).unwrap(), "ok");
+        assert_eq!((pool.free_slots(), pool.idle()), (1, 0));
+        eventually("it is closed", || pool.sockets().now() == 0);
+        drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn a_stray_body_is_not_taken_for_the_next_response() {
+        for (method, status) in [("HEAD", 200), ("GET", 204), ("GET", 304)] {
+            // The body arrives late, just before the response to the next request.
+            let late = Mutex::new(std::collections::HashSet::new());
+            let server = Server::http(move |seen, stream| {
+                if seen.target == "/bodiless" {
+                    late.lock().unwrap().insert(seen.connection);
+                    return write!(stream, "HTTP/1.1 {status} Test\r\n\r\n").is_ok();
+                }
+                if late.lock().unwrap().contains(&seen.connection) {
+                    answer(stream, 200, "", b"stray");
+                }
+                ok(stream)
+            });
+            let pool = Pool::leaked(8);
+            assert_eq!(send(pool, server.request(method, "/bodiless")).unwrap(), "");
+            assert_eq!(send(pool, server.request("GET", "/")).unwrap(), "ok");
+            assert_eq!(server.connections(), 2);
+        }
     }
 
     #[test]
