@@ -111,6 +111,15 @@ if [[ "${1:-}" == "--e2e" ]]; then
 	plainurl="$("$out/client" tls 9001 plainurl)"
 	echo "$plainurl"
 	grep -q '^plainurl: opened, echo: Text("hello over tls")' <<<"$plainurl"
+	# Two connections, an HTTP request and timers in one Wait.first! loop.
+	"$ROC" build examples/wait.roc --output="$out/wait"
+	timeout 300 python3 -I tests/delay_server.py 9445 2>"$out/delay_server.log" &
+	servers+=("$!")
+	wait_for_port 9445
+	waited="$(timeout 60 "$out/wait" 9001 9443 9445 tests/tls/localhost-cert.pem)"
+	echo "$waited"
+	grep -q '^report: 200 after 5 and 5 messages$' <<<"$waited"
+	grep -q '^closed$' <<<"$waited"
 	# connect_timeout bounds the TLS handshake: a server that never
 	# answers gives Connect(TimedOut) after about 500 ms.
 	timeout 60 python3 -I tests/silent_server.py 9444 2>"$out/silent_server.log" &

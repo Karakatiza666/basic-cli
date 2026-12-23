@@ -5,7 +5,7 @@ set -euo pipefail
 ROC="${ROC:-roc}"
 cd "$(dirname "$0")/.."
 export ROC_CACHE_DIR="${ROC_CACHE_DIR:-$PWD/.cache/roc}"
-version="${1:-$(git describe --tags --exact-match 2>/dev/null || echo '<version>')}"
+version="${1:-$(git describe --tags --exact-match 2>/dev/null || echo 'websocket-<version>')}"
 
 rm -rf dist
 mkdir dist
@@ -13,4 +13,4 @@ mkdir dist
 asset=$(echo dist/*.tar.zst)
 zstd -dc "$asset" | tar -t >&2
 echo "asset: $asset"
-echo "url: https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/$version/$(basename "$asset")"
+echo "url: https://github.com/Karakatiza666/basic-cli/releases/download/$version/$(basename "$asset")"

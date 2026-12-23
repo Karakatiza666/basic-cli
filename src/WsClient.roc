@@ -4,6 +4,7 @@ import pf.IOErr
 import pf.Random
 import pf.Tcp
 import pf.Tls
+import pf.Wait
 import ws.Ws
 import ws.Client
 
@@ -42,7 +43,12 @@ WsClient :: [].{
 	## total deadline of the call in progress (`receive_within!` sets it; it is
 	## `None` otherwise). `read_up_to!` gives `TimedOut` itself once the
 	## deadline has passed, and reads with only the time left before then.
-	Link : { read : Tcp.Connection, write : Tcp.Connection, deadline : [Within(Monotonic, Duration), None] }
+	## `receive_ready!` allows one read that does not wait (`Once`), or none
+	## (`Never`).
+	##
+	## `drained` means that the bytes received so far are used up, so the next
+	## message has to come from the socket.
+	Link : { read : Tcp.Connection, write : Tcp.Connection, deadline : [Within(Monotonic, Duration), Once, Never, None], drained : Bool }
 
 	## A connection. Its methods: `send!`, `receive!`, `poll!`, `close!`,
 	## `ping!`, `pong!`, `send_frame!`, `receive_frame!`; each returns the
@@ -107,6 +113,40 @@ WsClient :: [].{
 		}
 	}
 
+	## A source for `Wait.first!`, to wait for several connections, HTTP
+	## requests and times at once. Ready when `receive_ready!` has something to
+	## do: call it then, and use the connection it returns for the next wait.
+	##
+	## ```roc
+	## match Wait.first!([WsClient.when_ready($conn, Socket), Wait.after!(Duration.seconds(30), Quiet)])? {
+	##     Socket => {
+	##         (conn, got) = WsClient.receive_ready!($conn)?
+	##         $conn = conn
+	##         # got is Message(message) or Incomplete
+	##     }
+	##     Quiet => ...
+	## }
+	## ```
+	when_ready : WsClient.Conn, a -> Wait.Source(a)
+	when_ready = |conn, value| {
+		link = conn.link()
+		if (link.drained) link.read.when_ready(Bytes, value) else Wait.now(value)
+	}
+
+	## The next message if it has arrived, without waiting for the network.
+	## `Incomplete` means there is none yet, for example after a Ping or a part
+	## of a message: wait again.
+	receive_ready! : WsClient.Conn => Try((WsClient.Conn, [Message(Ws.Message), Incomplete]), WsClient.Error)
+	receive_ready! = |conn| {
+		allowed = conn.map_link(|link| { ..link, deadline: if (link.drained) Once else Never })
+		(after, got) = allowed.poll!()?
+		next = after.map_link(|link| { ..link, deadline: None })
+		match got {
+			Message(message) => Ok((next, Message(message)))
+			TimedOut => Ok((next, Incomplete))
+		}
+	}
+
 	## The operations as a record (`Ws.Raw`, `Ws.Poll` and `Ws.ReceiveWithin`),
 	## for code generic over features.
 	ops : Ws.Core(WsClient.Conn, Client.Errors(WsClient.Errors), Ws.Ping(WsClient.Conn, Client.Errors(WsClient.Errors), Ws.Pong(WsClient.Conn, Client.Errors(WsClient.Errors), Ws.Frames(WsClient.Conn, Client.Errors(WsClient.Errors), Ws.Poll(WsClient.Conn, Client.Errors(WsClient.Errors), Ws.ReceiveWithin(WsClient.Conn, Client.Errors(WsClient.Errors), {}))))))
@@ -137,6 +177,10 @@ WsClient :: [].{
 		read_up_to!: |link, n| {
 			conn = match link.deadline {
 				None => link.read
+				# Ready, so this does not wait. The limit only makes sure of it.
+				Once => link.read.with_timeout(Duration.millis(1))
+				# The buffered frames are used up, so the next message needs the socket.
+				Never => return Ok(({ ..link, drained: Bool.True }, TimedOut))
 				Within(start, budget) => {
 					left = budget.minus(start.elapsed!())
 					if left == Duration.zero {
@@ -145,9 +189,16 @@ WsClient :: [].{
 					link.read.with_timeout(left)
 				}
 			}
+			# One read may bring several messages: until they are used up the
+			# connection is ready without the socket.
+			deadline = match link.deadline {
+				Once => Never
+				other => other
+			}
+			after = { ..link, drained: Bool.False, deadline }
 			match conn.read_up_to!(n) {
-				Ok(bytes) => Ok((link, Data(bytes)))
-				Err(EndOfInput) => Ok((link, End))
+				Ok(bytes) => Ok((after, Data(bytes)))
+				Err(EndOfInput) => Ok((after, End))
 				Err(TcpErr(TimedOut)) => Ok((link, TimedOut))
 				Err(Interrupted) => Err(Interrupted)
 				Err(TcpErr(err)) => Err(Tcp(err))
@@ -209,7 +260,7 @@ dial! = |endpoint, options| {
 				Err(TlsErr({ host, reason, detail })) => return Err(TlsFailed({ host, reason: tls_reason(reason), detail }))
 			}
 	}
-	Ok({ read: tcp, write: tcp.with_timeout(write_timeout), deadline: None })
+	Ok({ read: tcp, write: tcp.with_timeout(write_timeout), deadline: None, drained: Bool.False })
 }
 
 ## The `reason` of a `Tls.Err` as the structural reason of `Ws.TlsFailure`,

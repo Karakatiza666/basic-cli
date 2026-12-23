@@ -1,18 +1,22 @@
-# roc-basic-cli-websocket
+# roc-basic-cli-websocket, for the basic-cli fork
+
+> A fork of [roc-basic-cli-websocket](https://github.com/Karakatiza666/roc-basic-cli-websocket) 0.0.6
+> that adds `WsClient.when_ready` and `WsClient.receive_ready!`. It lives on the `websocket` branch of
+> [Karakatiza666/basic-cli](https://github.com/Karakatiza666/basic-cli/tree/websocket), is released there under
+> `websocket-X.Y.Z-net.N` tags, and needs that fork's basic-cli release named below.
 
 WebSocket clients and servers for [basic-cli](https://github.com/roc-lang/basic-cli),
 built on [roc-websocket](https://github.com/Karakatiza666/roc-websocket) 0.0.9.
 Use it in a command-line program to talk to a WebSocket server (`WsClient`, over
 `ws://` and `wss://`) or to be one (`WsServer`, over `ws://`).
 
-Version 0.0.6 needs basic-cli 0.29.0 or newer, for `Tcp.connect_tls!` and the
-`Tls` module.
+Version 0.0.7-net.1 needs basic-cli 0.30.0-net.1 of the fork, for `Wait`.
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+	pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/0.30.0-net.1/FpdNLYzK8haJVpDQyyXBVXhZoAc6McMogLc1FrPa4iyX.tar.zst",
 	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.9/6x7K92Jb2rHE9oVei1DSqTwfjNm9UBwzF2ewEkpBKH62.tar.zst",
-	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/43d75dC7FnDEyYLGwrxPtasPnCm1WPnrjhvZxxQW7ohH.tar.zst",
+	cli_ws: "https://github.com/Karakatiza666/basic-cli/releases/download/websocket-0.0.7-net.1/9udkEg5F6yPsRZbZFk6Ksxx1vwcWZkndN36uFjzjw5ym.tar.zst",
 }
 
 import pf.OsStr
@@ -46,6 +50,11 @@ Each call returns the updated connection: keep using the newest one.
   `receive_frame!`.
 - `WsClient.receive_within! : WsClient.Conn, U64 => Try((WsClient.Conn, [Message(Ws.Message), TimedOut]), WsClient.Error)`,
   the next message or `TimedOut` `ms` milliseconds after the call, whatever arrives meanwhile (`Ws.ReceiveWithin`).
+- `WsClient.when_ready : WsClient.Conn, a -> Wait.Source(a)` and
+  `WsClient.receive_ready! : WsClient.Conn => Try((WsClient.Conn, [Message(Ws.Message), Incomplete]), WsClient.Error)`,
+  to wait for several connections, HTTP requests and times in one `Wait.first!`.
+  Once a source is ready, `receive_ready!` takes the next message without waiting.
+  See "Waiting for several things".
 - `WsClient.ops`, the operations as a record (`Ws.Raw`, `Ws.Poll` and
   `Ws.ReceiveWithin`), for code generic over features such as
   `Ws.close_and_wait!`, `Ws.drive!`, `Ws.messages`.
@@ -62,6 +71,27 @@ connection has ended, `Closing` from `send!` and the other senders after
 `close!` while the closing handshake is under way (`receive!` still delivers the
 messages on their way, then ends with `Closed`). `opened.extensions` is
 `Reported(list)` (this client gives `Reported([])`) or `NotReported`.
+
+## Waiting for several things
+
+```roc
+match Wait.first!([
+	WsClient.when_ready($trades, Trades),
+	WsClient.when_ready($news, News),
+	Wait.after!(Duration.seconds(30), Quiet),
+])? {
+	Trades => {
+		(conn, got) = WsClient.receive_ready!($trades)?
+		$trades = conn
+		# got is Message(message), or Incomplete: wait again
+	}
+	News => ...
+	Quiet => ...
+}
+```
+
+`examples/wait.roc` is a whole program, with an HTTP request (`Http.start!`) in the same wait.
+`WsServer` has no such source yet.
 
 ## wss:// (TLS)
 
@@ -103,9 +133,9 @@ terminate TLS in front of the server (a proxy that forwards the plain stream).
 
 ```roc
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+	pf: platform "https://github.com/Karakatiza666/basic-cli/releases/download/0.30.0-net.1/FpdNLYzK8haJVpDQyyXBVXhZoAc6McMogLc1FrPa4iyX.tar.zst",
 	ws: "https://github.com/Karakatiza666/roc-websocket/releases/download/0.0.9/6x7K92Jb2rHE9oVei1DSqTwfjNm9UBwzF2ewEkpBKH62.tar.zst",
-	cli_ws: "https://github.com/Karakatiza666/roc-basic-cli-websocket/releases/download/0.0.6/43d75dC7FnDEyYLGwrxPtasPnCm1WPnrjhvZxxQW7ohH.tar.zst",
+	cli_ws: "https://github.com/Karakatiza666/basic-cli/releases/download/websocket-0.0.7-net.1/9udkEg5F6yPsRZbZFk6Ksxx1vwcWZkndN36uFjzjw5ym.tar.zst",
 }
 
 import pf.Duration
@@ -154,8 +184,7 @@ main! = |_args| {
   `WsServer.Route = [Accept(Ws.AcceptOptions), Refuse(Ws.Refusal)]`.
 - `WsServer.serve_many! : Tcp.Listener, WsServer.Options, WsServer.Service(s), U64, s => (s, Try({}, WsServer.Error))`
   serves several connections in turns, polling each for at most `slice`
-  milliseconds (`receive_within!`). basic-cli has no readiness primitive and no
-  threads, so a turn over `n` idle connections takes about `n` slices, and a
+  milliseconds (`receive_within!`). It does not use `Wait`, so a turn over `n` idle connections takes about `n` slices, and a
   new client's handshake holds the turn for up to `handshake_timeout`.
 
 The handlers share one state `s`, and `on_close!` gets the connection as in
@@ -211,7 +240,7 @@ A write that times out may have sent a prefix of its bytes: it is the error
 
 ## Limitations
 
-- **One thread, no readiness primitive.** `serve_many!` polls each
+- **`serve_many!` does not use `Wait`.** It polls each
   connection in turn; latency grows with the number of idle connections.
 - **`WsServer` is `ws://` only.** basic-cli has no TLS listener; terminate TLS in front.
 - **TLS settings.** Only `trust` (`Default`, `AddPem`, `DangerAcceptInvalidCerts`): no client
@@ -221,6 +250,12 @@ A write that times out may have sent a prefix of its bytes: it is the error
   source, as the key and the masks need.
 
 ## Changes
+
+### 0.0.7-net.1
+
+Added: `WsClient.when_ready` and `WsClient.receive_ready!`, on basic-cli 0.30.0-net.1 of the fork.
+`WsClient.Link` gains the field `drained`, and `deadline` the tags `Once` and `Never`: code that builds
+a link by hand must follow. `WsServer` did not change.
 
 ### 0.0.6
 
@@ -357,10 +392,10 @@ answers. Each server stops after at most 300 s (the silent one after 60 s).
 `version` RPCs to SurrealDB at `ws://127.0.0.1:8000/rpc`; `--e2e` runs it when
 SurrealDB answers on that port).
 
-The release URL (`<hash>` above) is printed by `scripts/bundle.sh 0.0.6` and in the
-release notes of each [release](https://github.com/Karakatiza666/roc-basic-cli-websocket/releases).
+The release URL (`<hash>` above) is printed by `scripts/bundle.sh websocket-0.0.7-net.1` and in the
+release notes of each [release](https://github.com/Karakatiza666/basic-cli/releases).
 
 ```sh
-ROC=/path/to/roc scripts/bundle.sh 0.0.6  # dist/<hash>.tar.zst and its release URL
+ROC=/path/to/roc scripts/bundle.sh websocket-0.0.7-net.1  # dist/<hash>.tar.zst and its release URL
 ROC=/path/to/roc scripts/test_bundle.sh   # checks the examples against the bundle
 ```

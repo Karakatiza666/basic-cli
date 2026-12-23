@@ -1,8 +1,9 @@
 name: Tests
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Disabled in the basic-cli fork: run scripts/all_tests.sh --e2e locally. Uncomment to re-enable.
+  # push:
+  #   branches: [main]
+  # pull_request:
   workflow_dispatch:
     inputs:
       roc-nightly:

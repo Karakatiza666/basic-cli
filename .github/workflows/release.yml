@@ -2,10 +2,12 @@
 # the bundle and the docs, then run the examples against the published URL.
 name: Release
 on:
-  push:
-    tags:
-      - "[0-9]+.[0-9]+.[0-9]+"
-      - "[0-9]+.[0-9]+.[0-9]+-*"
+  # Disabled in the basic-cli fork: its releases are made by hand, see "Checks" in README.md.
+  # push:
+  #   tags:
+  #     - "[0-9]+.[0-9]+.[0-9]+"
+  #     - "[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
 permissions: {}
 concurrency:
   group: release
