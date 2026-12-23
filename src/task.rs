@@ -141,7 +141,7 @@ struct Outcome {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum State {
+pub(crate) enum State {
     #[default]
     Running,
     /// It returned from its closure.
@@ -265,7 +265,7 @@ fn end_program() -> ! {
 }
 
 impl Task {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             token: Token::new(),
             scopes: Mutex::default(),
@@ -300,7 +300,7 @@ impl Task {
         self.token.is_marked()
     }
 
-    fn end(&self, state: State) {
+    pub(crate) fn end(&self, state: State) {
         lock(&self.outcome).state = state;
         self.ended.wake();
     }

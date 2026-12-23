@@ -641,6 +641,19 @@ impl Activity {
     }
 }
 
+/// Close the connection that has been idle longest. False if none is.
+fn evict_idle(open: &mut Vec<Arc<Activity>>) -> bool {
+    let oldest = open
+        .iter()
+        .enumerate()
+        .filter_map(|(index, activity)| Some(((*activity.idle_since())?, index)))
+        .min();
+    if let Some((_, index)) = oldest {
+        open.swap_remove(index).evicted.notify_one();
+    }
+    oldest.is_some()
+}
+
 async fn accept(
     listener: TcpListener,
     queue: Arc<Queue>,
@@ -651,45 +664,42 @@ async fn accept(
     let mut open: Vec<Arc<Activity>> = Vec::new();
     // Tells that a connection has become idle.
     let idle = Arc::new(Notify::new());
+    // Accepted, but without a place yet.
+    let mut client = None;
     loop {
-        let full = connections.len() >= limits.connections;
-        if full {
+        // Which connection is idle can change while this waits for a client, so
+        // it is decided once there is one.
+        let mut has_place = || connections.len() < limits.connections || evict_idle(&mut open);
+        if let Some(stream) = client.take_if(|_| has_place()) {
             // The others belong to connections that have ended.
-            open.retain(|activity| Arc::strong_count(activity) > 1);
+            if open.len() > 2 * connections.len() {
+                open.retain(|activity| Arc::strong_count(activity) > 1);
+            }
+            let activity = Arc::new(Activity::default());
+            open.push(activity.clone());
+            connections.spawn(serve(
+                stream,
+                queue.clone(),
+                limits,
+                stopped.clone(),
+                activity,
+                idle.clone(),
+            ));
         }
-        let oldest = open
-            .iter()
-            .enumerate()
-            .filter_map(|(index, activity)| Some(((*activity.idle_since())?, index)))
-            .min()
-            .filter(|_| full);
         tokio::select! {
             biased;
             _ = stopped.changed() => break,
             Some(_) = connections.join_next() => {}
-            _ = idle.notified(), if full && oldest.is_none() => {}
-            accepted = listener.accept(), if !full || oldest.is_some() => match accepted {
-                Ok((stream, _)) => {
-                    if let Some((_, index)) = oldest {
-                        open.swap_remove(index).evicted.notify_one();
-                    }
-                    let activity = Arc::new(Activity::default());
-                    open.push(activity.clone());
-                    connections.spawn(serve(
-                        stream,
-                        queue.clone(),
-                        limits,
-                        stopped.clone(),
-                        activity,
-                        idle.clone(),
-                    ));
-                }
+            _ = idle.notified(), if client.is_some() => {}
+            accepted = listener.accept(), if client.is_none() => match accepted {
+                Ok((stream, _)) => client = Some(stream),
                 // Either one client gave up early or the process is out of
                 // descriptors, which a retry at once would only spin on.
                 Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
             },
         }
     }
+    drop(client);
     drop(listener);
     let _ = tokio::time::timeout(STOP_GRACE, async {
         while connections.join_next().await.is_some() {}
@@ -724,9 +734,8 @@ async fn serve(
         *activity.idle_since() = None;
         let answering = Answering {
             client: client.clone(),
-            activity: activity.clone(),
-            idle: idle.clone(),
         };
+        client.state().answered = false;
         let (client, queue, handover) = (client.clone(), queue.clone(), handover.clone());
         let stopped = stopping.clone();
         Box::pin(async move {
@@ -743,6 +752,8 @@ async fn serve(
                 client: client.clone(),
                 timeout: limits.client_timeout,
                 blocked: None,
+                activity: activity.clone(),
+                idle,
             },
             service,
         );
@@ -790,6 +801,8 @@ async fn serve(
     }
 
     let received = connection.into_parts().read_buf;
+    // Nothing below ends for another client.
+    *activity.idle_since() = None;
     let Some(client) = Arc::into_inner(client) else {
         // Only a request that is being answered holds it too.
         return;
@@ -849,6 +862,8 @@ struct ClientState {
     ahead: BytesMut,
     /// The request has been read in full and is being answered.
     watched: bool,
+    /// Hyper has the whole response, but may not have sent it yet.
+    answered: bool,
     /// Hyper may believe that only the socket can bring more input. Wake it
     /// once it has sent the response.
     unannounced: bool,
@@ -934,6 +949,9 @@ struct ClientIo {
     client: Arc<Client>,
     timeout: Duration,
     blocked: Option<Pin<Box<tokio::time::Sleep>>>,
+    activity: Arc<Activity>,
+    /// Told when `activity` becomes idle.
+    idle: Arc<Notify>,
 }
 
 impl ClientIo {
@@ -996,6 +1014,11 @@ impl hyper::rt::Write for ClientIo {
             state.flush = Flush::Done;
             wake = true;
         }
+        // Not sooner: a client that does not read its response still has a place.
+        if std::mem::take(&mut state.answered) {
+            *self.activity.idle_since() = Some(Instant::now());
+            self.idle.notify_one();
+        }
         if !state.watched && state.unannounced {
             state.unannounced = false;
             wake = true;
@@ -1030,15 +1053,13 @@ impl hyper::rt::Write for ClientIo {
 /// response, which hyper lets go of after it has taken the last of it.
 struct Answering {
     client: Arc<Client>,
-    activity: Arc<Activity>,
-    idle: Arc<Notify>,
 }
 
 impl Drop for Answering {
     fn drop(&mut self) {
-        self.client.state().watched = false;
-        *self.activity.idle_since() = Some(Instant::now());
-        self.idle.notify_one();
+        let mut state = self.client.state();
+        state.watched = false;
+        state.answered = true;
     }
 }
 
@@ -2406,6 +2427,55 @@ mod tests {
         assert_eq!(finish(another).1, b"another");
         exchange.answer(text("busy"));
         assert_eq!(finish(busy).1, b"busy");
+    }
+
+    #[test]
+    fn only_an_idle_connection_makes_room_for_another() {
+        const PLAIN: &str = "GET / HTTP/1.1\r\nHost: test\r\n\r\n";
+        const ASK: &str =
+            "GET / HTTP/1.1\r\nHost: test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n";
+        let limits = Limits {
+            connections: 1,
+            client_timeout: Duration::from_millis(500),
+            ..LIMITS
+        };
+        let waits = |server: &Server| {
+            let _next = send(server, PLAIN);
+            let started = Instant::now();
+            next(server);
+            assert!(started.elapsed() > Duration::from_millis(200));
+        };
+
+        // Its response has not been sent yet.
+        let server = start(limits);
+        let _stalled = send(&server, PLAIN);
+        let big = Bytes::from(vec![0; BIG as usize]);
+        let response = hyper::Response::new(Body::Bytes(big));
+        next(&server).1.answer(Reply::Respond(response));
+        std::thread::sleep(Duration::from_millis(50));
+        waits(&server);
+
+        // The server has ended it, but the client has not.
+        let server = start(limits);
+        let mut refused = send(&server, "GET / HTTP/1.1\r\n\r\n");
+        refused.read_exact(&mut [0; 12]).unwrap();
+        waits(&server);
+
+        // It belongs to a handler.
+        let server = start(limits);
+        let _upgraded = send(&server, ASK);
+        let (_, exchange) = next(&server);
+        let task = Task::new();
+        exchange.handler.bind(&task);
+        let switch = custom_response(Purpose::Upgrade, 101, std::iter::empty(), b"");
+        let _stream = exchange.upgrade(switch).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(400));
+                task.end(crate::task::State::Ended);
+            });
+            waits(&server);
+        });
     }
 
     #[test]
