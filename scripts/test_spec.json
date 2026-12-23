@@ -948,11 +948,18 @@
     },
     {
       "path": "tests/child-tasks.roc",
-      "platforms": { "windows": { "run": false } },
-      "reason": "Runs shell scripts",
       "cases": [
         {
+          "name": "on-any-system",
+          "args": ["on-any-system"],
+          "live_handles": 0,
+          "timeout": 60,
+          "temp_cwd": true,
+          "stdout_contains": ["read, write, wait and stop: ok\npause_when_full: ok\ncanceled run: ok\n"]
+        },
+        {
           "name": "several-tasks-and-ways-to-end",
+          "platforms": { "windows": { "enabled": false } },
           "live_handles": 0,
           "timeout": 60,
           "temp_cwd": true,
@@ -1124,7 +1131,6 @@
       "cases": [
         {
           "name": "results-stopping-and-shared-values",
-          "platforms": { "windows": { "enabled": false } },
           "timeout": 60,
           "live_handles": 0,
           "stdout_contains": ["results: ok\nstopping: ok\nshared: ok\nawaiting each other: ok\n"],
@@ -1136,6 +1142,16 @@
           "args": ["signal"],
           "live_handles": 0,
           "stdout_contains": ["main: Err(Interrupted) [Interrupt]\ntask: Ok({})\ndone\n"]
+        },
+        {
+          "name": "a-signal-from-the-terminal",
+          "args": ["signal-from-terminal"],
+          "pty": true,
+          "await_raw_mode": true,
+          "send_signal": "SIGINT",
+          "exit_code": 0,
+          "live_handles": 0,
+          "contains": ["from terminal: ok"]
         },
         {
           "name": "a-signal-wins-over-a-result",

@@ -1,5 +1,5 @@
-## Children that several tasks use at once, and how they end. The children are
-## shell scripts, so this runs on Unix only.
+## Children that several tasks use at once, and how they end. Most children are
+## shell scripts, for Unix only. With `on-any-system` they are this program.
 app [main!] { pf: platform "../platform/main.roc" }
 
 import pf.Cmd
@@ -10,6 +10,7 @@ import pf.OsStr
 import pf.Path
 import pf.Shared
 import pf.Signal
+import pf.Stdin
 import pf.Stdout
 import pf.System
 import pf.Task
@@ -17,6 +18,14 @@ import pf.Wait
 
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
+	match args.map(OsStr.display) {
+		["on-any-system"] => return on_any_system!()
+		["echo"] => return echo!()
+		["write", count] => return Stdout.write_bytes!(List.repeat(120, U64.from_str(count)?))
+		["beat", file] => return beat!(Path.from_os_str(OsStr.from_str(file)))
+		["parent-of-beat", file] => return Cmd.new(Env.exe_path!()?.to_os_str()).args(["beat", OsStr.from_str(file)]).call!()
+		_ => {}
+	}
 	unix = match System.target!().os() {
 		Linux(os) => os.unix()
 		MacOS(os) => os.unix()
@@ -283,3 +292,100 @@ interrupted! = ||
 			Duration.seconds(60).sleep!()
 		},
 	)
+
+echo! : () => Try({}, _)
+echo! = || {
+	for! line in Stdin.lines() {
+		Stdout.line!("got ${line?}")?
+	}
+	Ok({})
+}
+
+# Shows for a minute that it is alive.
+beat! : Path => Try({}, _)
+beat! = |file| {
+	for _ in 0.U64..<1200 {
+		file.append_bytes!([46])?
+		Duration.millis(50).sleep!()?
+	}
+	Ok({})
+}
+
+on_any_system! : () => Try({}, _)
+on_any_system! = || {
+	this = Env.exe_path!()?.to_os_str()
+
+	# One task writes, one waits, and `main!` reads and stops the child.
+	child = Cmd.new(this).arg("echo").manage_tree(True).stdin(Pipe).stdout(Pipe).spawn!()?
+	check(Wait.first!([child.when_ready(Child), Wait.after!(Duration.millis(100), Time)])? == Time, "quiet child")?
+	Task.scope!(
+		|scope| {
+			writer = Task.spawn!(
+				scope,
+				|_| {
+					for n in 1.U64..=200 {
+						child.write_utf8!("line ${n.to_str()}\n", Duration.seconds(20))?
+					}
+					Ok({})
+				},
+			)
+			check(Wait.first!([child.when_ready(Child), Wait.after!(Duration.seconds(20), Time)])? == Child, "output")?
+			var $text = ""
+			while !$text.contains("got line 200") {
+				match child.read!(Duration.seconds(20))? {
+					Stdout(chunk) => {
+						$text = $text.concat(Str.from_utf8_lossy(chunk))
+					}
+					Stderr(_) => {}
+				}
+			}
+			writer.await!()?
+			# Not earlier, as `wait!` closes the input.
+			waiter = Task.spawn!(scope, |_| child.wait!())
+			child.stop!(Duration.seconds(20))?
+			check(waiter.await!()?.status != Exited(0), "status after stop")?
+			_ = read_all!(child)?
+			check(child.read!(Duration.zero) == Err(EndOfInput), "the end of its output")
+		},
+	)?
+	Stdout.line!("read, write, wait and stop: ok")?
+
+	paused = Cmd.new(this).args(["write", "5000000"]).stdout(Pipe).pending_limit(10000).pause_when_full(True).spawn!()?
+	Duration.millis(300).sleep!()?
+	check(paused.poll!()? == Running, "waits for its reader")?
+	check(read_all!(paused)?.count_utf8_bytes() == 5000000, "all bytes")?
+	check(paused.wait!()?.status == Exited(0), "paused child")?
+	Stdout.line!("pause_when_full: ok")?
+
+	# Canceling a task ends the command that it runs, and the one which that started.
+	file : Path
+	file = "child-tasks-beat.txt"
+	file.write_bytes!([])?
+	Task.scope!(
+		|scope| {
+			run = Task.spawn!(scope, |_| Cmd.new(this).args(["parent-of-beat", file.to_os_str()]).manage_tree(True).run!())
+			while file.size_in_bytes!()? == 0 {
+				Duration.millis(20).sleep!()?
+			}
+			run.cancel!()
+			check(
+				match run.await!() {
+					Err(Canceled) => True
+					_ => False
+				},
+				"canceled",
+			)
+		},
+	)?
+	var $size = 0
+	for _ in 0.U64..<50 {
+		if file.size_in_bytes!()? != $size {
+			$size = file.size_in_bytes!()?
+			Duration.millis(200).sleep!()?
+		}
+	}
+	size = $size
+	Duration.millis(500).sleep!()?
+	check(file.size_in_bytes!()? == size, "canceled command")?
+	Stdout.line!("canceled run: ok")
+}

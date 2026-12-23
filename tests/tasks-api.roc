@@ -8,6 +8,7 @@ import pf.Signal
 import pf.Sleep
 import pf.Stdout
 import pf.Task
+import pf.Tty
 import pf.Wait
 
 main! : List(OsStr) => Try({}, _)
@@ -20,6 +21,7 @@ main! = |args|
 			awaiting_each_other!()
 		}
 		["signal"] => signal!()
+		["signal-from-terminal"] => signal_from_terminal!()
 		["signal-in-await"] => signal_in_await!()
 		["insist"] => insist!()
 		["insist-before"] => insist_before!()
@@ -224,6 +226,28 @@ signal! = || {
 		},
 	)?
 	Stdout.line!("done")
+}
+
+# The same with a signal that scripts/test.py sends, as Windows has no `kill`. It
+# waits for raw mode.
+signal_from_terminal! : () => Try({}, _)
+signal_from_terminal! = || {
+	Signal.catch!([Interrupt])?
+	stop = Shared.new!(False)
+	Task.scope!(
+		|scope| {
+			worker = Task.spawn!(scope, |_| stop.update_when!(NoTimeout, |set| if (set) Ok((set, "undisturbed")) else Err(NotYet)))
+			sleeper = Task.spawn!(scope, |_| Sleep.seconds!(60))
+			Tty.enable_raw_mode!()?
+			waited = sleeper.await!()
+			Tty.disable_raw_mode!()?
+			check(waited == Err(Interrupted), "a signal ends await!")?
+			check(Signal.poll!() == [Interrupt], "which signal")?
+			stop.update!(|_| (True, {}))
+			check(worker.await!()? == "undisturbed", "a task goes on")
+		},
+	)?
+	Stdout.line!("from terminal: ok")
 }
 
 # A pending signal wins over a task that has ended: the exit code is that of Ctrl-C.
