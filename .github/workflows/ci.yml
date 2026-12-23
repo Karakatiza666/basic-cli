@@ -269,3 +269,8 @@ jobs:
       - name: Stop a real systemd service and verify application cleanup
         if: matrix.target == 'x64musl' || matrix.target == 'arm64musl'
         run: sudo python3 scripts/test_systemd_cleanup.py dist/example-binaries/${{ matrix.target }}/tests-signal-cleanup
+
+      - name: Trust the system's certificates as a standard user
+        if: matrix.target == 'x64win'
+        shell: pwsh
+        run: ./scripts/test_windows_standard_user.ps1 dist/example-binaries/x64win/tests-tls-roots.exe

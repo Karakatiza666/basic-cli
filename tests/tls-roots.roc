@@ -1,6 +1,7 @@
 ## Print what the default trust makes of the server of
 ## scripts/tls_test_server.py. scripts/test.py sets `SSL_CERT_FILE` and
-## `SSL_CERT_DIR`. The argument is the PEM file of the server's certificate.
+## `SSL_CERT_DIR`. The argument is the PEM file of the server's certificate, or
+## the URL of a public server, for scripts/test_windows_standard_user.ps1.
 app [main!] {
 	http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
 	pf: platform "../platform/main.roc",
@@ -19,6 +20,7 @@ import http.Request
 main! : List(OsStr) => Try({}, _)
 main! = |args| {
 	ca = match args {
+		[url] if url.display().starts_with("https:") => return Stdout.line!("https System: ${http!(url.display(), System)}")
 		[file] => Path.from_os_str(file).read_bytes!()?
 		_ => {
 			return Err(MissingCaFile)
