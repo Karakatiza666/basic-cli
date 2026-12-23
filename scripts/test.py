@@ -265,9 +265,12 @@ def helper_server(name: str | None) -> Iterator[None]:
 
 def pipe_process(
     args: list[str], cwd: Path, env: dict[str, str] | dict[bytes, bytes],
-    stdin: bytes, timeout: float, *, detach_terminal: bool = False,
+    stdin: bytes, timeout: float, *, detach_terminal: bool = False, own_console: bool = False,
 ) -> tuple[int, str, str]:
     detach: dict[str, object] = {}
+    if own_console and os.name != "posix":
+        # Ctrl-C reaches every process of a console, so keep it from this one.
+        detach["creationflags"] = subprocess.CREATE_NEW_CONSOLE
     if detach_terminal:
         # A process can reach its terminal without using the standard streams,
         # so leave it with no controlling terminal or console at all.
@@ -604,6 +607,7 @@ def run_binary(
                 exit_code, stdout, stderr = pipe_process(
                     args, cwd, env, stdin, timeout,
                     detach_terminal=bool(run_spec.get("detach_terminal")),
+                    own_console="client" in run_spec,
                 )
         if stdout:
             print(stdout, end="" if stdout.endswith("\n") else "\n")

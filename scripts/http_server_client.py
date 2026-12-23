@@ -3,8 +3,9 @@
 
 scripts/test.py runs `http_server_client.py SCENARIO PROGRAM [ARGS...]` for a
 case with a "client". This script starts the program, waits for the address it
-prints, checks its answers, stops it with SIGINT, and passes on its output and
-exit code. A failed check exits with 1 and says what was wrong.
+prints, checks its answers, stops it with SIGINT or Ctrl-C, and passes on its
+output and exit code. A failed check exits with 1 and says what was wrong. On
+Windows this script needs a console that it shares only with the program.
 """
 from __future__ import annotations
 
@@ -28,6 +29,9 @@ SOON = 15.0
 BIG_BYTES = 512 * 1024 * 1024
 # The largest resident size a server that streams `BIG_BYTES` may reach.
 MAX_RESIDENT_KIB = 128 * 1024
+WINDOWS = os.name != "posix"
+# How Windows reports a program that Ctrl-C ended.
+STATUS_CONTROL_C_EXIT = 0xC000013A
 
 
 class Response:
@@ -49,9 +53,17 @@ class Response:
 
 
 class Server:
-    def __init__(self, process: subprocess.Popen[bytes], port: int) -> None:
+    def __init__(self, process: subprocess.Popen[bytes], port: int, output: list[bytes]) -> None:
         self.process = process
         self.port = port
+        self.output = output
+
+    def interrupt(self) -> None:
+        if WINDOWS:
+            # To everything on this console. `main` made this script ignore it.
+            os.kill(0, signal.CTRL_C_EVENT)
+        else:
+            self.process.send_signal(signal.SIGINT)
 
     def connect(self) -> socket.socket:
         return socket.create_connection(("127.0.0.1", self.port), timeout=SOON)
@@ -110,6 +122,12 @@ def check_replies(server: Server) -> None:
         check((response.status, body), (500, b"500 Internal Server Error\n"), target)
         check("set-cookie" in response.headers, False, "injected header")
 
+    # The program's error line shows this escaped.
+    forged = b"a\nGET / failed: forged\x1b[2J"
+    check(server.fetch("/api/reject", method="POST", body=forged)[0].status, 500, "rejection")
+    _, body = server.fetch("/api/echo?q=100%")
+    check(json.loads(body)["query"], ["q=100%"], "a lone percent sign")
+
     check(server.fetch("/api/echo", method="POST", body=b"x" * 1001)[0].status, 413, "large body")
 
     # One connection carries several requests.
@@ -117,6 +135,29 @@ def check_replies(server: Server) -> None:
         for _ in range(3):
             check(Response(server.send("/api/html", stream=stream)).body(), b"<p>made</p>",
                   "kept-alive connection")
+
+
+def check_descriptors(command: list[str]) -> Server:
+    """With few descriptors, a full house still leaves some to open files with."""
+    import resource
+
+    def limit() -> None:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
+
+    with running(command, preexec_fn=limit) as server, Streams() as streams:
+        first = streams.keep(server.connect())
+        # Those that are not accepted wait, and past the listen queue not even
+        # connecting completes.
+        for _ in range(300):
+            waiting = streams.keep(socket.socket())
+            waiting.setblocking(False)
+            waiting.connect_ex(("127.0.0.1", server.port))
+        time.sleep(0.5)
+        response = Response(server.send("/", stream=first))
+        check((response.status, response.body()), (200, b"home"), "a file with 256 descriptors")
+        server.interrupt()
+        server.process.wait(SOON)
+    return server
 
 
 def check_files(server: Server, directory: Path) -> None:
@@ -230,14 +271,19 @@ def check_signals(server: Server) -> None:
         time.sleep(0.2)
         check(Response(server.send("/", stream=stream)).body(), b"home",
               "the same connection after the signal")
+    check(b"interrupted: [User1]\n" in server.output, True, "SIGUSR1 interrupted the server")
 
 
 def stop(server: Server) -> None:
     """SIGINT ends the program promptly, whatever its clients are doing."""
-    with server.connect(), server.send("/big") as stalled, server.connect() as idle:
+    with (server.connect(), server.send("/big") as stalled, server.connect() as idle,
+          server.connect() as sleeping):
         check(Response(stalled).status, 200, "a download in progress")
         check(Response(server.send("/", stream=idle)).body(), b"home", "an idle connection")
-        server.process.send_signal(signal.SIGINT)
+        # The handler's error must be reported although a signal is pending.
+        server.send("/api/sleep", stream=sleeping)
+        time.sleep(0.2)
+        server.interrupt()
         quickly("stopping", lambda: server.process.wait(SOON))
     with contextlib.suppress(ConnectionRefusedError):
         server.connect().close()
@@ -257,15 +303,15 @@ def served_directory() -> Iterator[Path]:
         (directory / "docs" / "index.html").write_text("docs")
         (directory / "caf\u00e9.txt").write_text("accent")
         (directory / "link.txt").symlink_to("../secret.txt")
-        (directory / "linked").symlink_to("..")
+        (directory / "linked").symlink_to("..", target_is_directory=True)
         with (directory / "big").open("wb") as big:
             big.truncate(BIG_BYTES)
         yield directory
 
 
 @contextlib.contextmanager
-def running(command: list[str]) -> Iterator[Server]:
-    process = subprocess.Popen(command, stdout=subprocess.PIPE)
+def running(command: list[str], **options: object) -> Iterator[Server]:
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, **options)
     lines: list[bytes] = []
     port: list[int] = []
     ready = threading.Event()
@@ -284,7 +330,7 @@ def running(command: list[str]) -> Iterator[Server]:
         ready.wait(SOON)
         if not port:
             raise AssertionError("the program did not print its address")
-        yield Server(process, port[0])
+        yield Server(process, port[0], lines)
     finally:
         if process.poll() is None:
             process.kill()
@@ -296,18 +342,29 @@ def running(command: list[str]) -> Iterator[Server]:
 
 def main() -> int:
     scenario, *command = sys.argv[1:]
+    if WINDOWS:
+        import ctypes
+
+        # Undo an inherited "ignore Ctrl-C", which the program would inherit
+        # too, and then ignore it in a way that is not inherited.
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     if scenario == "everything":
         with served_directory() as directory, running([*command, str(directory)]) as server:
             check_replies(server)
             check_files(server, directory)
             check_concurrency(server)
             check_large_file(server, resident=os.path.basename(command[0]) != "valgrind")
-            check_signals(server)
+            if not WINDOWS:
+                check_signals(server)
             stop(server)
+    elif scenario == "few-descriptors":
+        with served_directory() as directory:
+            server = check_descriptors([*command, str(directory)])
     elif scenario == "file-server-example":
         with served_directory() as directory, running([*command, str(directory)]) as server:
             check_files(server, directory)
-            server.process.send_signal(signal.SIGINT)
+            server.interrupt()
             server.process.wait(SOON)
     elif scenario == "http-server-example":
         with running(command) as server:
@@ -319,11 +376,13 @@ def main() -> int:
             check(json.loads(body), {"greeting": "Hello, a&b!"}, "greeting")
             check(server.fetch("/api/shout", method="POST", body=b"hey")[1], b"HEY", "shout")
             check(server.fetch("/api/missing")[0].status, 404, "missing API")
-            server.process.send_signal(signal.SIGINT)
+            server.interrupt()
             server.process.wait(SOON)
     else:
         raise SystemExit(f"Unknown scenario: {scenario}")
     code = server.process.returncode
+    if code == STATUS_CONTROL_C_EXIT:
+        return 130
     # Report death by a signal as a shell does.
     return code if code >= 0 else 128 - code
 

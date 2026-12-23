@@ -88,6 +88,7 @@ handle! = |request, directory|
 			Ok(Respond(HttpServer.text(200, "slept")))
 		}
 		"/api/fail" => Err(BrokenOnPurpose(42.U64))
+		"/api/reject" => Err(Rejected(Str.from_utf8(request.body())?))
 		"/api/bad-header" => Ok(Respond(HttpServer.text(200, "x").add_header("X-Bad", "a\r\nSet-Cookie: b")))
 		"/api/bad-status" => Ok(Respond(HttpServer.text(101, "x")))
 		_ => Ok(ServeDir(directory))

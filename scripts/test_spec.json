@@ -371,12 +371,7 @@
           "timeout": 30,
           "live_handles": 0,
           "exit_code": 130,
-          "stdout_contains": ["Listening on http://127.0.0.1:8000/\nshouting hey\n"],
-          "platforms": {
-            "windows": {
-              "enabled": false
-            }
-          }
+          "stdout_contains": ["Listening on http://127.0.0.1:8000/\nshouting hey\n"]
         }
       ]
     },
@@ -388,12 +383,7 @@
           "client": "file-server-example",
           "timeout": 30,
           "exit_code": 130,
-          "stdout_contains": [" on http://127.0.0.1:8000/\n"],
-          "platforms": {
-            "windows": {
-              "enabled": false
-            }
-          }
+          "stdout_contains": [" on http://127.0.0.1:8000/\n"]
         }
       ]
     },
@@ -1247,13 +1237,21 @@
           "live_handles": 0,
           "stdout_contains": [
             "inspect hides the handle: True\nsecond listen: Err(HttpServerErr(AddrInUse)), equal: True\n",
-            "interrupted: [User1]\ninterrupted: [Interrupt]\n"
+            "interrupted: [Interrupt]\n"
           ],
           "stderr_contains": [
             "GET /api/fail failed: BrokenOnPurpose(42)\n",
             "GET /api/bad-header failed: the response has the invalid header",
-            "GET /api/bad-status failed: the response has the invalid status 101\n"
-          ],
+            "GET /api/bad-status failed: the response has the invalid status 101\n",
+            "POST /api/reject failed: Rejected(\"a\\nGET / failed: forged\\u{1b}[2J\")\n",
+            "GET /api/sleep failed: Interrupted\n"
+          ]
+        },
+        {
+          "name": "few-descriptors",
+          "client": "few-descriptors",
+          "timeout": 60,
+          "live_handles": 0,
           "platforms": {
             "windows": {
               "enabled": false
