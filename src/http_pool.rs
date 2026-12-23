@@ -29,8 +29,8 @@ const MAX_CONNECTIONS: usize = 128;
 /// one is closed.
 const YIELD_IDLE: Duration = Duration::from_millis(100);
 
-/// How long a connection may take to finish what is left of a request once its response has been
-/// read, and again to close.
+/// How long a connection may take to be ready for the next request once a response has been read,
+/// and to send what is left of a request and close.
 const RELEASE_BUDGET: Duration = Duration::from_millis(100);
 
 /// A background request's turn. Hold it until its response needs no more of the network.
@@ -217,11 +217,14 @@ impl Pool {
         // has acted on the request. So only a request that may be repeated uses one (RFC 9110,
         // section 9.2.2).
         let repeatable = request.method().is_safe() || request.method().as_str() == "QUERY";
-        // After these a server may send a body by mistake, which hyper does not read. It would be
-        // taken for the next response.
-        let is_head = request.method() == hyper::Method::HEAD;
+        // Two kinds of leftovers would spoil the next exchange on a connection. A server may answer
+        // without reading the request's body, and nothing tells: it then takes the body for the
+        // next request, or reads nothing more. And it may send a body by mistake where there is
+        // none, which hyper does not read and would take for the next response.
+        let leaves_nothing =
+            request.body().is_end_stream() && request.method() != hyper::Method::HEAD;
         let keepable = move |response: &hyper::Response<Incoming>| {
-            !is_head && !matches!(response.status().as_u16(), 204 | 304)
+            leaves_nothing && !matches!(response.status().as_u16(), 204 | 304)
         };
         if let Some(mut connection) = repeatable.then(|| self.take(&origin)).flatten() {
             let sent = connection.sender.try_send_request(request.clone()).await;
@@ -287,15 +290,16 @@ impl Pool {
         let (unread, wanted) = oneshot::channel();
         let kept = tokio::spawn(async move {
             let _ = wanted.await;
-            // A server may answer before it has read all of the request, and never read the rest.
             let ready = tokio::time::timeout(RELEASE_BUDGET, connection.sender.ready()).await;
-            match origin {
+            let excess = match origin {
                 Some(origin) if matches!(ready, Ok(Ok(()))) => {
-                    if let Some(excess) = self.put(origin, connection, slot.is_some()) {
-                        excess.close().await;
-                    }
+                    self.put(origin, connection, slot.is_some())
                 }
-                _ => connection.close().await,
+                _ => Some(connection),
+            };
+            // The server may have stopped reading the request, so this has a limit.
+            if let Some(excess) = excess {
+                excess.close().await;
             }
             drop(slot);
         });
@@ -655,7 +659,7 @@ mod tests {
     use crate::runtime;
     use crate::tls::{client_config, default_config, testing::LOCALHOST_PEM, Trust};
     use http_body_util::BodyExt;
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
     fn block<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -896,26 +900,84 @@ mod tests {
 
     #[test]
     fn a_large_upload_answered_early_does_not_hold_its_place() {
-        // Answers from the head of the request alone, and never reads the body.
+        // Answers from the start of the request alone and reads no more, until the test is over.
+        // Over TLS a body takes many sends, so it cannot be finished even on Windows, which may
+        // take a single send of any size.
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let early = move |stream: &mut dyn Write| {
+            ok(stream);
+            let _ = held.lock().unwrap().recv();
+        };
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let uri = format!("http://{}/", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut head = [0; 16];
-            stream.read_exact(&mut head).unwrap();
-            ok(&mut stream);
-            stream
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for https in [false, true] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut head = [0; 16];
+                if https {
+                    let config = crate::tls::testing::server_config();
+                    let session = rustls::ServerConnection::new(config).unwrap();
+                    let mut stream = rustls::StreamOwned::new(session, socket);
+                    stream.read_exact(&mut head).unwrap();
+                    early(&mut stream);
+                } else {
+                    socket.read_exact(&mut head).unwrap();
+                    early(&mut socket);
+                }
+            }
         });
-        let request = hyper::Request::post(uri)
-            .body(Full::from(vec![0; 64 << 20]))
-            .unwrap();
-        let pool = Pool::leaked(1);
-        let slot = block(pool.slot());
-        let sent = exchange(pool, request, default_config(), Some(slot));
-        assert_eq!(block(sent).unwrap(), "ok");
-        assert_eq!((pool.free_slots(), pool.idle()), (1, 0));
-        eventually("it is closed", || pool.sockets().now() == 0);
-        drop(server.join().unwrap());
+        for scheme in ["http", "https"] {
+            let request = hyper::Request::post(format!("{scheme}://localhost:{port}/"))
+                .body(Full::from(vec![0; 64 << 20]))
+                .unwrap();
+            let pool = Pool::leaked(1);
+            let slot = block(pool.slot());
+            let trust = client_config(&Trust::DangerAcceptInvalidCerts).unwrap();
+            let sent = exchange(pool, request, trust, Some(slot));
+            assert_eq!(block(sent).unwrap(), "ok");
+            // The socket is closed before the place is free.
+            assert_eq!(pool.sockets().now(), 0);
+            assert_eq!((pool.free_slots(), pool.idle()), (1, 0));
+            release.send(()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_body_the_server_did_not_read_does_not_disturb_the_next_request() {
+        // It answers from the head alone. Then it reads no more, or takes the body for a request.
+        for stops_reading in [true, false] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let uri = format!("http://{}/", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let mut stopped = Vec::new();
+                for stream in listener.incoming() {
+                    let mut stream = std::io::BufReader::new(stream.unwrap());
+                    let mut line = String::new();
+                    while std::io::BufRead::read_line(&mut stream, &mut line).is_ok_and(|n| n > 0) {
+                        if line.ends_with("\r\n\r\n") {
+                            let known = line.starts_with("GET") || line.starts_with("POST");
+                            answer(stream.get_mut(), if known { 200 } else { 400 }, "", b"");
+                            if stops_reading {
+                                stopped.push(stream);
+                                break;
+                            }
+                            line.clear();
+                        }
+                    }
+                }
+            });
+            let pool = Pool::leaked(8);
+            let post = hyper::Request::post(&uri).body("body".into()).unwrap();
+            send(pool, post).unwrap();
+            let get = hyper::Request::get(&uri).body(Full::default()).unwrap();
+            let sent = async {
+                let sent = pool.send(get, default_config(), None);
+                tokio::time::timeout(Duration::from_secs(5), sent).await
+            };
+            let (response, _) = block(sent).expect("no answer").unwrap();
+            assert_eq!(response.status(), 200);
+        }
     }
 
     #[test]

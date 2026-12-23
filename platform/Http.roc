@@ -34,8 +34,10 @@ import http.Response
 ## streamed). HTTPS validates server certificates using [Tls.Trust] defaults
 ## (bundled WebPKI roots, ignoring the OS trust store and `SSL_CERT_FILE`).
 ##
-## Connections are reused: a finished request leaves its connection open for up
-## to 30 seconds for the next one to the same scheme, host, port and [Tls.Trust].
+## Connections are reused: a finished request without a body leaves its
+## connection open for up to 30 seconds for the next one to the same scheme, host,
+## port and [Tls.Trust]. After a request with a body the connection is closed,
+## because nothing tells whether the server has read all of the body.
 ## An idle connection is closed earlier when a new one to the same host and port
 ## is needed, as some servers handle one connection at a time.
 ##
@@ -311,7 +313,7 @@ Http :: [].{
 	## An unwanted body does not need to be read. Releasing the last reference to
 	## the response and its streams, and to the [Pending] it came from if there is
 	## one, closes the connection, unless the rest of the body had already arrived.
-	## After the whole body has been read the connection is kept for reuse. A
+	## After the whole body has been read the connection may be kept for reuse. A
 	## terminal failure (such as `BadBody` or the request deadline expiring) closes
 	## it.
 	StreamingResponse :: {
