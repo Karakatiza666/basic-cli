@@ -35,14 +35,14 @@ Lines :: { partial : List(U8), limit : U64, skipping : Bool }.{
 		while !$left.is_empty() {
 			match $left.split_first('\n') {
 				Ok({ before, after }) => {
-					$found = $found.append(item($partial.concat(before), limit, $skipping))
+					$found = $found.append(item(without_cr($partial.concat(before)), limit, $skipping))
 					$partial = []
 					$skipping = False
 					$left = after
 				}
 				Err(NotFound) => {
 					# One more byte than the limit may be the `\r` of the terminator.
-					if $skipping or $partial.len() + $left.len() > limit + 1 {
+					if $skipping or $partial.len() + $left.len() > limit.plus_saturated(1) {
 						$partial = []
 						$skipping = True
 					} else {
@@ -55,7 +55,8 @@ Lines :: { partial : List(U8), limit : U64, skipping : Bool }.{
 		{ rest: Lines.{ partial: $partial, limit, skipping: $skipping }, found: $found }
 	}
 
-	## The last line of a stream that ended without a final `\n`.
+	## The last line of a stream that ended without a final `\n`. It is returned
+	## as it is: a `\r` at its end belongs to it.
 	finish : Lines -> Try(Lines.Item, [NoMore])
 	finish = |lines|
 		if lines.partial.is_empty() and !lines.skipping {
@@ -65,13 +66,16 @@ Lines :: { partial : List(U8), limit : U64, skipping : Bool }.{
 		}
 }
 
-# A whole line without its `\n`. `skipping`: its start was dropped already.
-item : List(U8), U64, Bool -> Lines.Item
-item = |bytes, limit, skipping| {
-	line = match bytes {
+without_cr : List(U8) -> List(U8)
+without_cr = |bytes|
+	match bytes {
 		[.. as rest, '\r'] => rest
 		_ => bytes
 	}
+
+# A whole line without its terminator. `skipping`: its start was dropped already.
+item : List(U8), U64, Bool -> Lines.Item
+item = |line, limit, skipping|
 	if skipping or line.len() > limit {
 		Err(ReadLimitExceeded(limit))
 	} else {
@@ -80,7 +84,6 @@ item = |bytes, limit, skipping| {
 			Err(BadUtf8(problem)) => Err(BadUtf8(problem))
 		}
 	}
-}
 
 # Every item of a stream that arrives as these chunks.
 all_lines : U64, List(Str) -> List(Lines.Item)
@@ -106,6 +109,10 @@ expect all_lines(9, ["a\r", "\nb\r\n"]) == [Ok("a"), Ok("b")]
 expect all_lines(3, ["abc\r\nabcd\nx\n"]) == [Ok("abc"), Err(ReadLimitExceeded(3)), Ok("x")]
 expect all_lines(3, ["abc", "\r", "\nabcd", "\r", "\nx"]) == [Ok("abc"), Err(ReadLimitExceeded(3)), Ok("x")]
 expect all_lines(3, ["abcde", "f", "gh\nok\n", "abcdef"]) == [Err(ReadLimitExceeded(3)), Ok("ok"), Err(ReadLimitExceeded(3))]
+# Without a terminator, `\r` is part of the line, as in `Tcp.Connection.lines`.
+expect all_lines(3, ["a\r\nb\r"]) == [Ok("a"), Ok("b\r")]
+expect all_lines(3, ["abc\r"]) == [Err(ReadLimitExceeded(3))]
+expect all_lines(18446744073709551615, ["a", "b\nc"]) == [Ok("ab"), Ok("c")]
 expect {
 	first = Lines.new(9).push([0xC3])
 	second = first.rest.push([0xA9, '\n', 0xFF, '\n', 'a', '\n'])
