@@ -5,7 +5,7 @@ WebSocket clients and servers for [threaded-cli](../README.md), as a Roc package
 ```roc
 app [main!] {
 	pf: platform "https://github.com/Karakatiza666/threaded-cli/releases/download/threaded-cli-0.1.0/BCmVqSd2DEiQLAwuiZazASsWmxanNUMZqroN5UdS93h2.tar.zst",
-	websocket: "https://github.com/Karakatiza666/threaded-cli/releases/download/websocket-0.1.0/websocket-4S43hDmeNh2iwHuoUovYHazxGRsgoHFT4Wyn4YkW8o3G.tar.zst",
+	websocket: "https://github.com/Karakatiza666/threaded-cli/releases/download/websocket-0.1.1/websocket-5gH6UDNwU67hgGevWpuyAFckQez53U13NjQNjGi43EPU.tar.zst",
 }
 ```
 
