@@ -13,6 +13,7 @@ The app must name exactly the platform release that the package was made for:
 
 | websocket | threaded-cli | Targets |
 | --- | --- | --- |
+| `websocket-0.1.1` | `threaded-cli-0.1.0` | Linux x64 and ARM64, Windows x64 |
 | `websocket-0.1.0` | `threaded-cli-0.1.0` | Linux x64 and ARM64, Windows x64 |
 
 ## Server
@@ -63,6 +64,7 @@ ws.close!()?
 - **A slow client holds up whoever sends to it**, for up to `write_timeout`. To send to many clients, give each a queue and a task, as [chat-server.roc](examples/chat-server.roc) does.
 - **Dead connections are found with pings** after 30 to 60 quiet seconds (`keep_alive`).
 - **Messages have a limit**, `max_message_bytes`: 1 MiB for a server, 16 MiB for a client.
+- **`close!` waits for the peer's answer**, up to `close_timeout` (5 seconds), or until `max_message_bytes` came instead. With `Duration.zero` it only sends the Close.
 - **A server holds at most 512 connections**, WebSockets and requests together. That is the platform's limit, and lower where `ulimit -n` is.
 - **Quiet connections cost some CPU time** with threaded-cli 0.1.0: 200 of them took about a tenth of a processor core.
 - **No compression**, and no `wss://` server: put a reverse proxy in front.
@@ -73,6 +75,14 @@ ws.close!()?
 - [client.roc](examples/client.roc): a client for the terminal
 
 Each release has the API documentation as `websocket-docs.tar.gz`. For a checkout, run `roc docs package/main.roc`.
+
+## Changes
+
+0.1.1:
+
+- **Breaking:** `connect!` returns `Refused({ status, body })`, not `Refused(status)`. `body` is what the server said about it.
+- The option `close_timeout` bounds all of `close!`, also while another task sends.
+- `close!` gives up on a peer that sends more than `max_message_bytes` instead of an answer. Before, it kept all of it in memory.
 
 ## From roc-basic-cli-websocket
 

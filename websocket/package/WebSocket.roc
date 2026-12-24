@@ -95,6 +95,7 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 	## - `write_timeout`: how long the peer may leave a message unread. The
 	##   connection is lost after that.
 	## - `max_message_bytes`: a longer message ends the connection with code 1009.
+	## - `close_timeout`: bounds all of [`close!`](#WebSocket.close!).
 	ConnectOptions := {
 		protocols : List(Str) ?? [],
 		headers : List((Str, Str)) ?? [],
@@ -103,6 +104,7 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 		write_timeout : Duration ?? Duration.seconds(30),
 		keep_alive : KeepAlive ?? Every(Duration.seconds(30)),
 		max_message_bytes : U64 ?? 16_777_216,
+		close_timeout : Duration ?? Duration.seconds(5),
 	}
 
 	## Options for [WebSocket.upgrade]. `{}` selects the defaults. Those not
@@ -123,6 +125,7 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 		write_timeout : Duration ?? Duration.seconds(30),
 		keep_alive : KeepAlive ?? Every(Duration.seconds(30)),
 		max_message_bytes : U64 ?? 1_048_576,
+		close_timeout : Duration ?? Duration.seconds(5),
 	}
 
 	## Connect to a `ws://` or `wss://` URL.
@@ -133,10 +136,12 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 	##   `Sec-WebSocket-Protocol`.
 	## - `TcpErr`, `TlsErr`: as from `Tcp.connect_tls!`. `TcpErr(TimedOut)` is
 	##   `connect_timeout`.
-	## - `Refused(status)`: the server answered with this HTTP status, such as 401
-	##   or 404. Redirects are not followed.
+	## - `Refused`: the server answered with this HTTP status, such as 401 or 404.
+	##   Redirects are not followed. `body` has at most the first 64 KiB that came
+	##   within `connect_timeout`, with replacements for what is not UTF-8. It is
+	##   `""` if the answer has no `Content-Length`.
 	## - `HandshakeFailed(why)`: the answer was not that of a WebSocket server.
-	connect! : Str, ConnectOptions => Try(WebSocket, [BadUrl(Str), BadHeader(Str), BadPem(Str), TcpErr(IOErr), TlsErr(Tls.Err), RandomErr(IOErr), Refused(U16), HandshakeFailed(Str), Interrupted])
+	connect! : Str, ConnectOptions => Try(WebSocket, [BadUrl(Str), BadHeader(Str), BadPem(Str), TcpErr(IOErr), TlsErr(Tls.Err), RandomErr(IOErr), Refused({ status : U16, body : Str }), HandshakeFailed(Str), Interrupted])
 	connect! = |address, options| {
 		started = Monotonic.now!()
 		url = check_url(address)?
@@ -162,12 +167,13 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 		answer = read_head!(tcp, options.connect_timeout, started)?
 		status = status_of(answer.head)?
 		if status != 101 {
-			return Err(Refused(status))
+			body = read_body!(tcp, options.connect_timeout, started, answer.rest, body_length(status, answer.head))?
+			return Err(Refused({ status, body: Str.from_utf8_lossy(body) }))
 		}
 		agreed = Handshake.check_response(answer.head, request).map_err(|Refused(why)| HandshakeFailed(why))?
 
-		settings = { write_timeout: options.write_timeout, keep_alive: options.keep_alive }
-		Ok(open!(tcp, Client, options.max_message_bytes, agreed.protocol, settings, answer.rest))
+		settings = { write_timeout: options.write_timeout, keep_alive: options.keep_alive, max_message_bytes: options.max_message_bytes, close_timeout: options.close_timeout }
+		Ok(open!(tcp, Client, agreed.protocol, settings, answer.rest))
 	}
 
 	## The reply that turns `request` into a WebSocket and gives it to `use!`,
@@ -203,11 +209,11 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 				.add_header("Upgrade", "websocket")
 				.add_header("Sec-WebSocket-Accept", Handshake.accept_key(asked.key))
 		response = if (chosen == "") switching else switching.add_header("Sec-WebSocket-Protocol", chosen)
-		settings = { write_timeout: options.write_timeout, keep_alive: options.keep_alive }
+		settings = { write_timeout: options.write_timeout, keep_alive: options.keep_alive, max_message_bytes: options.max_message_bytes, close_timeout: options.close_timeout }
 		Upgrade(
 			response,
 			|tcp| {
-				ws = open!(tcp, Server, options.max_message_bytes, chosen, settings, [])
+				ws = open!(tcp, Server, chosen, settings, [])
 				match use!(ws) {
 					Ok({}) => ws.close!()
 					Err(Closed(_)) => Ok({})
@@ -314,9 +320,16 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 				},
 		)
 
-	## Say goodbye with code 1000, and wait up to 5 seconds for the peer to
-	## answer. Messages that still come go to `receive!`. A connection that has
-	## ended is `Ok({})`.
+	## Say goodbye with code 1000, and wait for the peer to answer. Messages that
+	## still come go to `receive!`. A connection that has ended is `Ok({})`.
+	##
+	## This takes no longer than the option `close_timeout`, and gives up earlier
+	## if the peer sends more than `max_message_bytes` instead of an answer. With
+	## `Duration.zero` it does not wait: it sends the Close if that is possible at
+	## once.
+	##
+	## If another task is still sending when the time is over, no Close is sent,
+	## and the connection counts as lost, with code 1006.
 	close! : WebSocket => Try({}, [Interrupted])
 	close! = |ws| finish!(ws, 1000, "")
 
@@ -334,7 +347,7 @@ WebSocket :: { tcp : Tcp.Connection, cell : Shared(State), role : [Client, Serve
 		}
 }
 
-Settings : { write_timeout : Duration, keep_alive : [Off, Every(Duration)] }
+Settings : { write_timeout : Duration, keep_alive : [Off, Every(Duration)], max_message_bytes : U64, close_timeout : Duration }
 
 End : { code : U16, reason : Str, clean : Bool, by : [Peer, Us, Transport] }
 
@@ -359,19 +372,26 @@ State : {
 	pinged : [NotPinged, PingedAt(Monotonic)],
 }
 
-# How long to wait for the peer's Close. No read waits longer either, so that
-# every reader soon sees that the connection has ended.
-close_wait : Duration
-close_wait = Duration.seconds(5)
+# No read waits longer, so that every reader soon sees that the connection has
+# ended.
+longest_read : Duration
+longest_read = Duration.seconds(5)
+
+# The host does not even try with a timeout of zero.
+shortest_try : Duration
+shortest_try = Duration.millis(1)
 
 max_head : U64
 max_head = 65_536
 
+max_body : U64
+max_body = 65_536
+
 # A connection after the handshake. `rest` came right behind it.
-open! : Tcp.Connection, [Client, Server], U64, Str, Settings, List(U8) => WebSocket
-open! = |tcp, role, max_message, protocol, settings, rest| {
+open! : Tcp.Connection, [Client, Server], Str, Settings, List(U8) => WebSocket
+open! = |tcp, role, protocol, settings, rest| {
 	state = {
-		machine: Protocol.new(role, max_message),
+		machine: Protocol.new(role, settings.max_message_bytes),
 		inbox: [],
 		end: Open,
 		held: [],
@@ -419,7 +439,7 @@ next! = |ws, timeout| {
 				}
 			}
 			Read(pinged, heard) => {
-				read!(ws, pinged, heard, left)?
+				_ = read!(ws, pinged, heard, left)?
 				$has_read = True
 			}
 		}
@@ -433,29 +453,32 @@ left! = |timeout, started|
 		After(duration) => After(duration.minus(started.elapsed!()))
 	}
 
-# Read once, for the task that has set `reading`. An end of the connection is not
-# an error here: it is in the state afterwards.
-read! : WebSocket, [NotPinged, PingedAt(Monotonic)], Monotonic, [NoTimeout, After(Duration)] => Try({}, [Interrupted])
+# Read once, for the task that has set `reading`, and return how many bytes came.
+# An end of the connection is not an error here: it is in the state afterwards.
+read! : WebSocket, [NotPinged, PingedAt(Monotonic)], Monotonic, [NoTimeout, After(Duration)] => Try(U64, [Interrupted])
 read! = |ws, pinged, heard, timeout| {
 	quiet_since = match pinged {
 		NotPinged => heard
 		PingedAt(at) => at
 	}
 	until_ping = match ws.settings.keep_alive {
-		Off => close_wait
+		Off => longest_read
 		Every(interval) => interval.minus(quiet_since.elapsed!())
 	}
 	limit = match timeout {
-		NoTimeout => close_wait
-		After(duration) => shortest(duration, close_wait)
+		NoTimeout => longest_read
+		After(duration) => shortest(duration, longest_read)
 	}
-	# A timeout of zero would not even look.
-	match ws.tcp.with_timeout(longest(shortest(until_ping, limit), Duration.millis(1))).read_up_to!(65_536) {
+	count = match ws.tcp.with_timeout(longest(shortest(until_ping, limit), shortest_try)).read_up_to!(65_536) {
 		Ok(bytes) => {
 			now = Monotonic.now!()
 			ws.cell.update!(|state| ({ ..feed(state, bytes), reading: False, heard: now, pinged: NotPinged }, {}))
+			bytes.len()
 		}
-		Err(EndOfInput) => ws.cell.update!(|state| ({ ..lose(state, "the peer ended the connection without a Close frame"), reading: False }, {}))
+		Err(EndOfInput) => {
+			ws.cell.update!(|state| ({ ..lose(state, "the peer ended the connection without a Close frame"), reading: False }, {}))
+			0
+		}
 		Err(Interrupted) => {
 			ws.cell.update!(|state| ({ ..state, reading: False }, {}))
 			return Err(Interrupted)
@@ -463,12 +486,16 @@ read! = |ws, pinged, heard, timeout| {
 		Err(TcpErr(TimedOut)) => {
 			now = Monotonic.now!()
 			ws.cell.update!(|state| ({ ..keep_alive(state, ws.settings.keep_alive, now), reading: False }, {}))
+			0
 		}
-		Err(TcpErr(err)) => ws.cell.update!(|state| ({ ..lose(state, IOErr.to_str(err)), reading: False }, {}))
+		Err(TcpErr(err)) => {
+			ws.cell.update!(|state| ({ ..lose(state, IOErr.to_str(err)), reading: False }, {}))
+			0
+		}
 	}
 	match write_queued_if_free!(ws) {
 		Err(Interrupted) => Err(Interrupted)
-		_ => Ok({})
+		_ => Ok(count)
 	}
 }
 
@@ -477,8 +504,13 @@ keep_alive : State, [Off, Every(Duration)], Monotonic -> State
 keep_alive = |state, setting, now|
 	match (setting, state.pinged) {
 		(Every(interval), PingedAt(at)) if now.since(at) >= interval => lose(state, "the peer did not answer a ping")
-		(Every(interval), NotPinged) if now.since(state.heard) >= interval and state.machine.is_open() =>
-			{ ..state, pinged: PingedAt(now), queued: state.queued.append(Frame.ping([])) }
+		(Every(interval), NotPinged) if now.since(state.heard) >= interval =>
+			if state.machine.is_open() {
+				{ ..state, pinged: PingedAt(now), queued: state.queued.append(Frame.ping([])) }
+			} else {
+				# No ping may follow a Close. Without this, every read would be the shortest.
+				{ ..state, heard: now }
+			}
 		_ => state
 	}
 
@@ -603,9 +635,12 @@ write_queued! = |ws| {
 		if frames.is_empty() {
 			return Ok({})
 		}
+		# One write, so that one timeout bounds all of it.
+		var $bytes = []
 		for frame in frames {
-			write!(ws, encode!(ws, frame)?)?
+			$bytes = $bytes.concat(encode!(ws, frame)?)
 		}
+		write!(ws, $bytes)?
 	}
 }
 
@@ -627,8 +662,9 @@ write_queued_if_free! = |ws| {
 
 finish! : WebSocket, U16, Str => Try({}, [Interrupted])
 finish! = |ws, code, reason| {
+	started = Monotonic.now!()
 	turn = ws.cell.update_when!(
-		NoTimeout,
+		After(ws.settings.close_timeout),
 		|state|
 			if !state.held.is_empty() {
 				# The peer has closed, and this side answers.
@@ -645,35 +681,43 @@ finish! = |ws, code, reason| {
 				}
 			},
 	)
+	left = ws.settings.close_timeout.minus(started.elapsed!())
+	hurried = { ..ws, tcp: ws.tcp.with_timeout(longest(left, shortest_try)) }
 	sent = match turn {
 		Ok(Say(frame)) =>
-			match encode!(ws, frame) {
+			match encode!(hurried, frame) {
 				Ok(bytes) =>
-					match write!(ws, bytes) {
-						Ok({}) => write_queued!(ws)
+					match write!(hurried, bytes) {
+						Ok({}) => write_queued!(hurried)
 						Err(err) => Err(err)
 					}
 				Err(Closed(closure)) => Err(Closed(closure))
 			}
-		Ok(Answer) => write_queued_if_free!(ws)
+		Ok(Answer) => write_queued_if_free!(hurried)
 		Ok(Nothing) => Ok({})
 		Err(Interrupted) => Err(Interrupted)
-		Err(TimedOut) => crash "WebSocket.close!: there is no timeout"
+		# A Close now would cut the message of the other task in half.
+		Err(TimedOut) => Err(Closed(give_up!(ws, "another task was still sending at the end of close_timeout")))
 	}
 	match sent {
-		Ok({}) => wait_for_end!(ws)
+		Ok({}) => wait_for_end!(ws, started)
 		Err(Closed(_)) => Ok({})
 		Err(Interrupted) => Err(Interrupted)
 	}
 }
 
-# Wait for the peer's Close. Another task may be the one that reads it.
-wait_for_end! : WebSocket => Try({}, [Interrupted])
-wait_for_end! = |ws| {
-	started = Monotonic.now!()
-	while started.elapsed!() < close_wait {
+# Wait for the peer's Close, until `close_timeout` after `started`. Another task
+# may be the one that reads it.
+#
+# Nobody has to be in `receive!` to take the messages that are read here, so
+# their size is limited too.
+wait_for_end! : WebSocket, Monotonic => Try({}, [Interrupted])
+wait_for_end! = |ws, started| {
+	{ close_timeout, max_message_bytes, .. } = ws.settings
+	var $count = 0
+	while $count <= max_message_bytes and started.elapsed!() < close_timeout {
 		turn = ws.cell.update_when!(
-			left!(After(close_wait), started),
+			left!(After(close_timeout), started),
 			|state|
 				match state.end {
 					Ended(_) => Ok((state, Stop))
@@ -683,7 +727,9 @@ wait_for_end! = |ws| {
 		)
 		match turn {
 			Ok(Stop) => return Ok({})
-			Ok(Read(pinged, heard)) => read!(ws, pinged, heard, left!(After(close_wait), started))?
+			Ok(Read(pinged, heard)) => {
+				$count = $count.plus_saturated(read!(ws, pinged, heard, left!(After(close_timeout), started))?)
+			}
 			Err(Interrupted) => return Err(Interrupted)
 			Err(TimedOut) => {}
 		}
@@ -749,6 +795,43 @@ read_head! = |tcp, timeout, started| {
 		}
 	}
 	Err(HandshakeFailed("the head of the answer is longer than ${max_head.to_str()} bytes"))
+}
+
+# The bytes of the body to read, or 0 if its length is not known.
+body_length : U16, Str -> U64
+body_length = |status, head| {
+	fields = head.split_on("\r\n").drop_first(1).map(
+		|line| {
+			{ before, after } = line.split_first(":") ?? { before: line, after: "" }
+			(before.with_ascii_lowercased(), after.trim())
+		},
+	)
+	is_chunked = fields.any(|(name, _)| name == "transfer-encoding")
+	lengths = fields.keep_if(|(name, _)| name == "content-length").map(|(_, value)| value)
+	# These have no body, whatever their headers say.
+	is_empty = status < 200 or status == 204 or status == 304
+	match lengths {
+		[length] if !is_chunked and !is_empty => U64.from_str(length) ?? 0
+		_ => 0
+	}
+}
+
+# The body of a refusal, of which `have` came with the head. The status is worth
+# more than the body, so if the rest does not come, this is what did.
+read_body! : Tcp.Connection, Duration, Monotonic, List(U8), U64 => Try(List(U8), [Interrupted])
+read_body! = |tcp, timeout, started, have, length| {
+	wanted = if (length < max_body) length else max_body
+	var $body = have
+	while $body.len() < wanted {
+		match tcp.with_timeout(timeout.minus(started.elapsed!())).read_up_to!(wanted - $body.len()) {
+			Ok(bytes) => {
+				$body = $body.concat(bytes)
+			}
+			Err(Interrupted) => return Err(Interrupted)
+			Err(EndOfInput) | Err(TcpErr(_)) => break
+		}
+	}
+	Ok($body.take_first(wanted))
 }
 
 status_of : Str -> Try(U16, [HandshakeFailed(Str)])
@@ -833,6 +916,11 @@ expect bytes_of(0x0102, 4) == [2, 1, 0, 0]
 expect status_of("HTTP/1.1 404 Not Found\r\n\r\n") == Ok(404)
 expect status_of("HTTP/1.0 200\r\n\r\n") == Ok(200)
 expect status_of("SSH-2.0-x\r\n\r\n").is_err()
+expect body_length(404, "HTTP/1.1 404 X\r\nA: b\r\ncontent-LENGTH: 12 \r\n\r\n") == 12
+expect body_length(404, "HTTP/1.1 404 X\r\n\r\n") == 0
+expect body_length(404, "HTTP/1.1 404 X\r\nContent-Length: -1\r\n\r\n") == 0
+expect body_length(404, "HTTP/1.1 404 X\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n") == 0
+expect body_length(304, "HTTP/1.1 304 X\r\nContent-Length: 5\r\n\r\n") == 0
 expect check_url("wss://example.com/a?b").is_ok()
 expect check_url("ws://example.com/a\r\nEvil: 1").is_err()
 expect check_headers([("Authorization", "Bearer x"), ("Cookie", "a=b; c=\t")]) == Ok({})

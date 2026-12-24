@@ -355,6 +355,38 @@ class ServerSide(unittest.TestCase):
         self.assertTrue(peer.ended())
         self.assertTrue(4 < time.monotonic() - started < 8)
 
+    def test_close_timeout(self):
+        for path, least, most in [("/end-soon", 0.8, 3), ("/end-now", 0, 0.7)]:
+            with self.subTest(path):
+                peer = SERVER.connect(path)
+                started = time.monotonic()
+                self.assertEqual(peer.close_code(), 1000)
+                self.assertTrue(peer.ended())
+                self.assertTrue(least <= time.monotonic() - started < most)
+
+    def test_close_while_another_task_sends(self):
+        peer = SERVER.connect("/end-busy")
+        waited = int(SERVER.wait_for("closed after ").split()[-1])
+        self.assertTrue(900 <= waited < 3000, waited)
+        line = SERVER.wait_for("Err(Closed(")
+        self.assertIn("code: 1006", line)
+        self.assertIn("still sending", line)
+        peer.drop()
+
+    def test_close_does_not_collect_messages_without_limit(self):
+        peer = SERVER.connect("/end-count")
+        self.assertEqual(peer.close_code(), 1000)
+        data = peer.frame(BINARY, bytes(1000)) * 1000
+        with self.assertRaises(ConnectionError):
+            for _ in range(2000):
+                peer.sock.sendall(data)
+        self.assertLess(int(SERVER.wait_for("closed after ").split()[-1]), 3000)
+        # What came is still there: the limit is 1 MiB, and one more read of 64 KiB.
+        received = int(SERVER.wait_for("received ").split()[-1])
+        self.assertTrue(900_000 < received <= 1_048_576 + 65_536, received)
+        SERVER.wait_for("Ok({})")
+        peer.drop()
+
     def test_receive_within(self):
         peer = SERVER.connect("/within")
         self.assertEqual(peer.receive(), (TEXT, b"now"))
@@ -542,10 +574,20 @@ class ClientSide(unittest.TestCase):
         self.check_server()
 
     def test_answers_that_are_no_handshake(self):
+        def refused(status, body):
+            return f'Refused({{ body: "{body}", status: {status} }})\n'
+
         good = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
         for head, expected in [
-            ("HTTP/1.1 401 Unauthorized\r\n\r\n", "Refused(401)"),
-            ("HTTP/1.1 404\r\n\r\n", "Refused(404)"),
+            ("HTTP/1.1 401 Unauthorized\r\n\r\n", refused(401, "")),
+            ("HTTP/1.1 404\r\n\r\n", refused(404, "")),
+            ("HTTP/1.1 400 X\r\ncontent-length: 4\r\n\r\nwhy?more", refused(400, "why?")),
+            # Shorter than it says, chunked, of unknown length, without a body by definition, and long.
+            ("HTTP/1.1 400 X\r\nContent-Length: 9\r\n\r\nwhy?", refused(400, "why?")),
+            ("HTTP/1.1 400 X\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nwhy?\r\n0\r\n\r\n", refused(400, "")),
+            ("HTTP/1.1 400 X\r\n\r\nwhy?", refused(400, "")),
+            ("HTTP/1.1 304 X\r\nContent-Length: 4\r\n\r\n", refused(304, "")),
+            ("HTTP/1.1 500 X\r\nContent-Length: 70000\r\n\r\n" + "x" * 70_000, refused(500, "x" * 65_536)),
             ("SSH-2.0-x\r\n\r\n", "HandshakeFailed("),
             (good + "\r\n", "HandshakeFailed("),
             (good + "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n", "HandshakeFailed("),
@@ -556,7 +598,47 @@ class ClientSide(unittest.TestCase):
         ]:
             with self.subTest(head[:60]):
                 url = self.serve(lambda peer, _, answer: peer.sock.sendall(answer), head=head)
-                self.assertTrue(self.client("connect", url).stdout.startswith(expected))
+                out = self.client("connect", url).stdout
+                self.assertTrue(out.startswith(expected), out[:200])
+
+    def test_the_body_of_a_refusal(self):
+        head = "HTTP/1.1 403 X\r\nContent-Length: 14\r\n\r\n"
+
+        # In pieces, and with a byte that is not UTF-8.
+        def talk(peer, _, answer):
+            peer.sock.sendall(answer + b"no ")
+            time.sleep(0.2)
+            peer.sock.sendall("grüße! ".encode() + b"\xff" + b"!")
+            peer.ended()
+
+        out = self.client("connect", self.serve(talk, head=head)).stdout
+        self.check_server()
+        self.assertIn("no grüße! \ufffd", out)
+        self.assertIn("403", out)
+
+        # The status is reported also when the body does not come.
+        def stop(peer, _, answer):
+            peer.sock.sendall(answer + b"part")
+            peer.ended()
+
+        out = self.client("connect", self.serve(stop, head=head)).stdout
+        self.check_server()
+        self.assertIn('"part"', out)
+        self.assertIn("403", out)
+
+    def test_the_close_timeout_of_a_client(self):
+        def talk(peer, _, answer):
+            peer.sock.sendall(answer)
+            self.assertEqual(peer.close_code(), 1000)
+            peer.ended()
+
+        for millis, most in [(0, 500), (700, 2500)]:
+            with self.subTest(millis):
+                waited, end = self.client("close", self.serve(talk), str(millis)).stdout.splitlines()
+                self.check_server()
+                self.assertTrue(millis <= int(waited) < most, waited)
+                self.assertIn("code: 1000", end)
+                self.assertIn("clean: False", end)
 
     def test_a_server_that_does_not_answer(self):
         done = threading.Event()

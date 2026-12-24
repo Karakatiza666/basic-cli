@@ -5,6 +5,7 @@ app [main!] {
 }
 
 import pf.Duration
+import pf.Monotonic
 import pf.OsStr
 import pf.Path
 import pf.Stdout
@@ -17,6 +18,7 @@ main! = |args|
 		["echo-tls", url, pem] => echo!(WebSocket.connect!(url, { trust: AddPem(Path.utf8(pem).read_bytes!()?) })?)
 		# Windows needs 2 seconds to give up on the IPv6 address of localhost.
 		["connect", url] => show!(WebSocket.connect!(url, { connect_timeout: Duration.seconds(5), keep_alive: Every(Duration.millis(300)) }))
+		["close", url, millis] => close!(WebSocket.connect!(url, { close_timeout: Duration.millis(U64.from_str(millis)?) })?)
 		["wrong"] => wrong!()
 		["autobahn", url] => autobahn!(url)
 		_ => Err(UnknownMode)
@@ -33,6 +35,14 @@ echo! = |ws| {
 		Stdout.line!("${size.to_str()} ${Str.inspect(ws.receive!() == Ok(Binary(bytes)))}")?
 	}
 	ws.close_with!(4000, "done")?
+	Stdout.line!(Str.inspect(ws.receive!()))
+}
+
+close! : WebSocket => Try({}, _)
+close! = |ws| {
+	started = Monotonic.now!()
+	ws.close!()?
+	Stdout.line!(started.elapsed!().to_millis().to_str())?
 	Stdout.line!(Str.inspect(ws.receive!()))
 }
 

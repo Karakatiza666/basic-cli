@@ -8,6 +8,7 @@ app [main!] {
 
 import pf.Duration
 import pf.HttpServer
+import pf.Monotonic
 import pf.OsStr
 import pf.Shared
 import pf.Sleep
@@ -41,6 +42,10 @@ handle! = |request| {
 			"/quick" => WebSocket.upgrade(request, quick, |ws| note!(name, echo!(ws)))
 			"/idle" => WebSocket.upgrade(request, quick, |ws| note!(name, idle!(ws)))
 			"/end" => WebSocket.upgrade(request, {}, |_| Ok({}))
+			"/end-soon" => WebSocket.upgrade(request, { close_timeout: Duration.seconds(1) }, |_| Ok({}))
+			"/end-now" => WebSocket.upgrade(request, { close_timeout: Duration.zero }, |_| Ok({}))
+			"/end-busy" => WebSocket.upgrade(request, { close_timeout: Duration.seconds(1), write_timeout: Duration.seconds(8) }, |ws| note!(name, busy!(name, ws)))
+			"/end-count" => WebSocket.upgrade(request, {}, |ws| note!(name, close_and_count!(name, ws)))
 			"/fail" => WebSocket.upgrade(request, {}, |_| Err(Boom("a\nb")))
 			"/close" => WebSocket.upgrade(request, {}, |ws| note!(name, close!(ws)))
 			"/within" => WebSocket.upgrade(request, {}, |ws| note!(name, within!(ws)))
@@ -96,6 +101,45 @@ close! = |ws| {
 	check(ws.send_text!("x").is_err(), "send! after close!")?
 	ws.close!()?
 	_ = ws.receive!()?
+	Ok({})
+}
+
+# Close while another task is stuck in a send.
+busy! : Str, WebSocket => Try({}, _)
+busy! = |name, ws|
+	Task.scope!(
+		|scope| {
+			sending = Task.spawn!(scope, |_| flood!(ws))
+			Sleep.millis!(500)?
+			close_and_note!(name, ws)?
+			sending.cancel!()
+			_ = ws.receive!()?
+			Ok({})
+		},
+	)
+
+# Close, and count the bytes that came instead of an answer.
+close_and_count! : Str, WebSocket => Try({}, _)
+close_and_count! = |name, ws| {
+	close_and_note!(name, ws)?
+	var $count = 0.U64
+	for! message in ws.messages() {
+		match message? {
+			Binary(bytes) => {
+				$count = $count + bytes.len()
+			}
+			Text(_) => {}
+		}
+	}
+	Stdout.line!("${name} received ${$count.to_str()}") ?? {}
+	Ok({})
+}
+
+close_and_note! : Str, WebSocket => Try({}, _)
+close_and_note! = |name, ws| {
+	started = Monotonic.now!()
+	ws.close!()?
+	Stdout.line!("${name} closed after ${started.elapsed!().to_millis().to_str()}") ?? {}
 	Ok({})
 }
 
